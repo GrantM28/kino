@@ -290,6 +290,9 @@ export function ActivitySettings() {
           <>
             <Row label="Encoder"><span className="mono">{encoder ? encoder.encoder ?? 'none' : 'checking…'}</span></Row>
             <Row label="Hardware"><span>{encoder ? (encoder.hardware ? 'GPU' : 'CPU only') : '—'}</span></Row>
+            <Row label="HDR tone mapping" note="Converted HDR video is mapped to SDR so it doesn't look washed out.">
+              <span className="mono">{encoder ? encoder.toneMapping ?? 'unavailable' : '—'}</span>
+            </Row>
             <Row label="ffmpeg"><span className="mono">{encoder?.version ?? '—'}</span></Row>
             <Row label="Metadata sources" note="Tried in this order. TMDB joins when TMDB_API_KEY is set.">
               <span>{activity.metadataSources?.length ? activity.metadataSources.map(source => `${source.label} (${source.kinds.map(kind => (kind === 'movie' ? 'movies' : 'TV')).join(', ')})`).join(' → ') : 'none'}</span>

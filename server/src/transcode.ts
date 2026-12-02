@@ -40,11 +40,27 @@ const RESUME_AHEAD = 20;
 
 export type VideoEncoder = 'libx264' | 'h264_nvenc' | 'h264_qsv' | 'h264_vaapi';
 
+/** How HDR is mapped to SDR: Jellyfin ffmpeg's SIMD `tonemapx`, or the standard `zscale` + `tonemap` chain. */
+export type ToneMapper = 'tonemapx' | 'zscale';
+
 export interface EncoderInfo {
   ffmpeg: boolean;
   version: string | null;
   encoder: VideoEncoder | null;
   hardware: boolean;
+  /** Null when this ffmpeg has no working tone mapping; HDR then converts with washed-out color. */
+  toneMapping: ToneMapper | null;
+}
+
+/**
+ * The filter chain that turns HDR10 or HLG frames into SDR BT.709 8-bit
+ * frames. BT.2390 (tonemapx) and Hable (tonemap) both roll highlights off
+ * rather than clipping them; desaturation is off so colors keep their hue.
+ */
+export function toneMapFilter(mapper: ToneMapper): string {
+  return mapper === 'tonemapx'
+    ? 'tonemapx=tonemap=bt2390:desat=0:peak=100:t=bt709:m=bt709:p=bt709:format=yuv420p'
+    : 'zscale=t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,tonemap=tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv,format=yuv420p';
 }
 
 interface Job {
@@ -68,6 +84,7 @@ interface Session {
   segmentCount: number;
   videoIndex: number | null;
   sourceHeight: number | null;
+  hdr: boolean;
   audioOrder: number | null;
   target: QualityLevel;
   reasons: string[];
@@ -89,11 +106,15 @@ export interface SessionActivity {
   paused: boolean;
 }
 
-/** The encoder-specific arguments: what goes before `-i`, and the video options after it. */
-export function encoderArgs(encoder: VideoEncoder, target: QualityLevel, renderDevice: string, sourceHeight: number | null): { input: string[]; video: string[] } {
+/**
+ * The encoder-specific arguments: what goes before `-i`, and the video options
+ * after it. `toneMap`, when given, runs on the CPU before scaling, so it works
+ * the same ahead of every encoder, hardware ones included.
+ */
+export function encoderArgs(encoder: VideoEncoder, target: QualityLevel, renderDevice: string, sourceHeight: number | null, toneMap: string | null = null): { input: string[]; video: string[] } {
   const height = Math.min(target.height, sourceHeight || target.height);
   const evenHeight = height - (height % 2);
-  const scale = `scale=-2:${evenHeight}`;
+  const scale = `${toneMap ? `${toneMap},` : ''}scale=-2:${evenHeight}`;
   const bitrate = String(target.videoBitrate);
   const buffer = String(target.videoBitrate * 2);
   switch (encoder) {
@@ -131,9 +152,10 @@ export function ffmpegArgs(options: {
   audioOrder: number | null;
   target: QualityLevel;
   sourceHeight: number | null;
+  toneMap?: string | null;
 }): string[] {
   const start = options.startSegment * SEGMENT_SECONDS;
-  const { input, video } = encoderArgs(options.encoder, options.target, options.renderDevice, options.sourceHeight);
+  const { input, video } = encoderArgs(options.encoder, options.target, options.renderDevice, options.sourceHeight, options.toneMap ?? null);
   const args = ['-hide_banner', '-nostdin', '-loglevel', 'error', '-protocol_whitelist', 'file', ...input];
   if (start > 0) args.push('-ss', String(start));
   args.push('-i', options.file);
@@ -199,7 +221,7 @@ export class Transcoder {
 
   private async runDetection(): Promise<EncoderInfo> {
     const version = await run(this.config.ffmpegPath, ['-hide_banner', '-version'], 10_000);
-    if (!version.ok) return { ffmpeg: false, version: null, encoder: null, hardware: false };
+    if (!version.ok) return { ffmpeg: false, version: null, encoder: null, hardware: false, toneMapping: null };
     const versionLine = version.stdout.split('\n')[0]?.replace(/^ffmpeg version\s*/, '').split(' ')[0] ?? null;
     const encoders = (await run(this.config.ffmpegPath, ['-hide_banner', '-encoders'], 10_000)).stdout;
     const wanted: HardwareAcceleration = this.config.hardwareAcceleration;
@@ -210,11 +232,22 @@ export class Transcoder {
       const test = await run(this.config.ffmpegPath, ['-hide_banner', '-loglevel', 'error', ...input, '-f', 'lavfi', '-i', 'color=c=black:s=256x144:d=0.2', ...video, '-frames:v', '1', '-f', 'null', '-'], 20_000);
       if (test.ok) {
         console.log(`[transcode] Using hardware encoder ${encoder}.`);
-        return { ffmpeg: true, version: versionLine, encoder, hardware: true };
+        return { ffmpeg: true, version: versionLine, encoder, hardware: true, toneMapping: await this.detectToneMapping() };
       }
       if (wanted !== 'auto') console.warn(`[transcode] ${encoder} was requested but a test encode failed; using the CPU (x264) instead.`);
     }
-    return { ffmpeg: true, version: versionLine, encoder: encoders.includes('libx264') ? 'libx264' : null, hardware: false };
+    return { ffmpeg: true, version: versionLine, encoder: encoders.includes('libx264') ? 'libx264' : null, hardware: false, toneMapping: await this.detectToneMapping() };
+  }
+
+  /** The first tone mapper that converts a one-frame HDR10 test picture without error. */
+  private async detectToneMapping(): Promise<ToneMapper | null> {
+    const hdrFrame = 'color=c=gray:s=256x144:d=0.2,format=yuv420p10le,setparams=color_primaries=bt2020:color_trc=smpte2084:colorspace=bt2020nc:range=tv';
+    for (const mapper of ['tonemapx', 'zscale'] as const) {
+      const test = await run(this.config.ffmpegPath, ['-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', hdrFrame, '-vf', toneMapFilter(mapper), '-frames:v', '1', '-f', 'null', '-'], 20_000);
+      if (test.ok) return mapper;
+    }
+    console.warn('[transcode] This ffmpeg has no working tone mapping; converted HDR video will look washed out.');
+    return null;
   }
 
   async start(options: {
@@ -250,6 +283,7 @@ export class Transcoder {
       segmentCount: Math.max(1, Math.ceil(options.info.duration / SEGMENT_SECONDS)),
       videoIndex: options.info.video?.index ?? null,
       sourceHeight: options.info.video?.height ?? null,
+      hdr: options.info.video?.hdr ?? false,
       audioOrder: options.audioOrder,
       target: options.target,
       reasons: options.reasons,
@@ -319,6 +353,7 @@ export class Transcoder {
       audioOrder: session.audioOrder,
       target: session.target,
       sourceHeight: session.sourceHeight,
+      toneMap: session.hdr && this.info!.toneMapping ? toneMapFilter(this.info!.toneMapping) : null,
     });
     const child = spawn(this.config.ffmpegPath, args, { stdio: ['ignore', 'ignore', 'pipe'], windowsHide: true });
     const job: Job = { process: child, startSegment, latest: startSegment - 1, paused: false, exited: false, failed: false };

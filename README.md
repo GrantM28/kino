@@ -10,6 +10,7 @@ A self-hosted media server for your movies and TV shows. Point it at your folder
 **Watching**
 - **Plays everything:** Kino checks what each browser can decode. Files it can play are sent as-is; the rest are converted to HLS on the fly with the bundled ffmpeg. Seeking is instant either way.
 - **GPU acceleration:** NVIDIA NVENC, Intel Quick Sync and VA-API (Intel/AMD), detected automatically, with fallback to the CPU.
+- **HDR on SDR screens:** HDR10 and HLG are tone mapped to SDR when converted, so colors don't wash out. Devices that play HDR get the original file.
 - **Custom player:**
   - a seek bar showing the buffer and a preview of the time under the pointer
   - menus for quality, audio track and subtitles
@@ -137,7 +138,7 @@ The web app is React in `web/src`. Pages are in `pages/` and the custom player i
 ## Roadmap
 
 1. **Keyframe-aware remuxing:** when only the container or audio needs changing, copy the video instead of re-encoding it.
-2. **HDR to SDR tone mapping** for converted HDR video. Today it plays with washed-out colors.
+2. **Hardware tone mapping** (OpenCL/VPP) to take HDR conversion off the CPU on GPU servers.
 3. **Profiles:** avatars and quick switching between people on one device.
 4. **Collections, NFO files, and trailers.**
 5. **Music and audiobooks** libraries.
