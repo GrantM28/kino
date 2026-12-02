@@ -3,6 +3,8 @@
  * requesting user's watch progress.
  */
 import path from 'node:path';
+import { scopeSql } from './access.ts';
+import type { User } from './auth.ts';
 import type { Db } from './db.ts';
 import type { MediaInfo } from './probe.ts';
 
@@ -127,12 +129,12 @@ function view(row: Row): ItemView {
   };
 }
 
-export function libraryItems(db: Db, userId: number, libraryId: number): ItemView[] {
-  return (db.prepare(`${SELECT.replace('FROM items i', SHOW_COUNTS + ' FROM items i')} WHERE i.library_id = :library AND i.kind IN ('movie', 'show') ORDER BY i.sort_title, i.year`).all({ user: userId, library: libraryId }) as unknown as Row[]).map(view);
+export function libraryItems(db: Db, viewer: User, libraryId: number): ItemView[] {
+  return (db.prepare(`${SELECT.replace('FROM items i', SHOW_COUNTS + ' FROM items i')} WHERE i.library_id = :library AND i.kind IN ('movie', 'show')${scopeSql(viewer)} ORDER BY i.sort_title, i.year`).all({ user: viewer.id, library: libraryId }) as unknown as Row[]).map(view);
 }
 
-export function getItem(db: Db, userId: number, id: number): ItemView | null {
-  const row = db.prepare(`${SELECT.replace('FROM items i', SHOW_COUNTS + ' FROM items i')} WHERE i.id = :id`).get({ user: userId, id }) as Row | undefined;
+export function getItem(db: Db, viewer: User, id: number): ItemView | null {
+  const row = db.prepare(`${SELECT.replace('FROM items i', SHOW_COUNTS + ' FROM items i')} WHERE i.id = :id${scopeSql(viewer)}`).get({ user: viewer.id, id }) as Row | undefined;
   return row ? view(row) : null;
 }
 
@@ -158,27 +160,28 @@ export function setInList(db: Db, userId: number, itemId: number, inList: boolea
   else db.prepare('DELETE FROM my_list WHERE user_id = ? AND item_id = ?').run(userId, itemId);
 }
 
-export function myList(db: Db, userId: number, limit = 60): ItemView[] {
+export function myList(db: Db, viewer: User, limit = 60): ItemView[] {
   return (db
-    .prepare(`${SELECT.replace('FROM items i', SHOW_COUNTS + ' FROM items i')} JOIN my_list ml ON ml.item_id = i.id AND ml.user_id = :user ORDER BY ml.added_at DESC LIMIT :limit`)
-    .all({ user: userId, limit }) as unknown as Row[]).map(view);
+    .prepare(`${SELECT.replace('FROM items i', SHOW_COUNTS + ' FROM items i')} JOIN my_list ml ON ml.item_id = i.id AND ml.user_id = :user WHERE 1${scopeSql(viewer)} ORDER BY ml.added_at DESC LIMIT :limit`)
+    .all({ user: viewer.id, limit }) as unknown as Row[]).map(view);
 }
 
 /** Every genre in the libraries with how many movies and shows have it, most common first. */
-export function genreCounts(db: Db): { name: string; count: number }[] {
+export function genreCounts(db: Db, viewer: User): { name: string; count: number }[] {
   const counts = new Map<string, number>();
-  for (const row of db.prepare("SELECT genres FROM items WHERE kind IN ('movie', 'show') AND genres IS NOT NULL").all() as { genres: string }[]) {
+  const rows = db.prepare(`SELECT i.genres FROM items i LEFT JOIN items s ON s.id = i.parent_id WHERE i.kind IN ('movie', 'show') AND i.genres IS NOT NULL${scopeSql(viewer)}`).all() as { genres: string }[];
+  for (const row of rows) {
     for (const genre of parseList(row.genres)) counts.set(genre, (counts.get(genre) ?? 0) + 1);
   }
   return [...counts].map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
 }
 
-export function byGenre(db: Db, userId: number, genre: string, limit = 200): ItemView[] {
+export function byGenre(db: Db, viewer: User, genre: string, limit = 200): ItemView[] {
   // Genres are stored as a JSON array of strings, so match the quoted name.
   const pattern = `%${JSON.stringify(genre).replace(/[\\%_]/g, char => '\\' + char)}%`;
   return (db
-    .prepare(`${SELECT.replace('FROM items i', SHOW_COUNTS + ' FROM items i')} WHERE i.kind IN ('movie', 'show') AND i.genres LIKE :pattern ESCAPE '\\' ORDER BY i.sort_title LIMIT :limit`)
-    .all({ user: userId, pattern, limit }) as unknown as Row[]).map(view);
+    .prepare(`${SELECT.replace('FROM items i', SHOW_COUNTS + ' FROM items i')} WHERE i.kind IN ('movie', 'show') AND i.genres LIKE :pattern ESCAPE '\\'${scopeSql(viewer)} ORDER BY i.sort_title LIMIT :limit`)
+    .all({ user: viewer.id, pattern, limit }) as unknown as Row[]).map(view);
 }
 
 export function itemPath(db: Db, id: number): string | null {
@@ -186,17 +189,17 @@ export function itemPath(db: Db, id: number): string | null {
   return row?.path ?? null;
 }
 
-export function episodes(db: Db, userId: number, showId: number): ItemView[] {
-  return (db.prepare(`${SELECT} WHERE i.parent_id = :show ORDER BY i.season, i.episode, i.title`).all({ user: userId, show: showId }) as unknown as Row[]).map(view);
+export function episodes(db: Db, viewer: User, showId: number): ItemView[] {
+  return (db.prepare(`${SELECT} WHERE i.parent_id = :show${scopeSql(viewer)} ORDER BY i.season, i.episode, i.title`).all({ user: viewer.id, show: showId }) as unknown as Row[]).map(view);
 }
 
 /** The episode after `episodeId` in its show, crossing into the next season. */
-export function nextEpisode(db: Db, userId: number, episodeId: number): ItemView | null {
+export function nextEpisode(db: Db, viewer: User, episodeId: number): ItemView | null {
   const current = db.prepare("SELECT parent_id, season, episode FROM items WHERE id = ? AND kind = 'episode'").get(episodeId) as { parent_id: number; season: number; episode: number } | undefined;
   if (!current) return null;
   const row = db
-    .prepare(`${SELECT} WHERE i.parent_id = :show AND (i.season > :season OR (i.season = :season AND i.episode > :episode)) ORDER BY i.season, i.episode LIMIT 1`)
-    .get({ user: userId, show: current.parent_id, season: current.season, episode: current.episode }) as Row | undefined;
+    .prepare(`${SELECT} WHERE i.parent_id = :show AND (i.season > :season OR (i.season = :season AND i.episode > :episode))${scopeSql(viewer)} ORDER BY i.season, i.episode LIMIT 1`)
+    .get({ user: viewer.id, show: current.parent_id, season: current.season, episode: current.episode }) as Row | undefined;
   return row ? view(row) : null;
 }
 
@@ -204,8 +207,9 @@ export function nextEpisode(db: Db, userId: number, episodeId: number): ItemView
  * Items started but not finished, plus, for shows where the last thing watched
  * was finished, the episode that comes next ("up next").
  */
-export function continueWatching(db: Db, userId: number, limit = 20): ItemView[] {
-  const inProgress = (db.prepare(`${SELECT} WHERE p.watched = 0 AND p.position >= 30 ORDER BY p.updated_at DESC LIMIT :limit`).all({ user: userId, limit }) as unknown as Row[]).map(view);
+export function continueWatching(db: Db, viewer: User, limit = 20): ItemView[] {
+  const userId = viewer.id;
+  const inProgress = (db.prepare(`${SELECT} WHERE p.watched = 0 AND p.position >= 30${scopeSql(viewer)} ORDER BY p.updated_at DESC LIMIT :limit`).all({ user: userId, limit }) as unknown as Row[]).map(view);
   const finished = db
     .prepare(
       `SELECT i.id, i.parent_id, MAX(p.updated_at) AS at FROM progress p JOIN items i ON i.id = p.item_id
@@ -219,27 +223,27 @@ export function continueWatching(db: Db, userId: number, limit = 20): ItemView[]
     const latest = db.prepare(
       `SELECT i.id FROM progress p JOIN items i ON i.id = p.item_id WHERE p.user_id = ? AND i.parent_id = ? AND p.watched = 1 ORDER BY i.season DESC, i.episode DESC LIMIT 1`,
     ).get(userId, row.parent_id) as { id: number };
-    const next = nextEpisode(db, userId, latest.id);
+    const next = nextEpisode(db, viewer, latest.id);
     if (next && !next.progress?.watched) upNext.push(next);
   }
   return [...inProgress, ...upNext].slice(0, limit);
 }
 
-export function recentlyAdded(db: Db, userId: number, kind: 'movie' | 'show', limit = 20): ItemView[] {
+export function recentlyAdded(db: Db, viewer: User, kind: 'movie' | 'show', limit = 20): ItemView[] {
   if (kind === 'movie') {
-    return (db.prepare(`${SELECT} WHERE i.kind = 'movie' ORDER BY i.added_at DESC LIMIT :limit`).all({ user: userId, limit }) as unknown as Row[]).map(view);
+    return (db.prepare(`${SELECT} WHERE i.kind = 'movie'${scopeSql(viewer)} ORDER BY i.added_at DESC LIMIT :limit`).all({ user: viewer.id, limit }) as unknown as Row[]).map(view);
   }
   // A show counts as recent when any of its episodes was added recently.
   return (db
-    .prepare(`${SELECT.replace('FROM items i', SHOW_COUNTS + ' FROM items i')} WHERE i.kind = 'show' ORDER BY (SELECT MAX(e.added_at) FROM items e WHERE e.parent_id = i.id) DESC LIMIT :limit`)
-    .all({ user: userId, limit }) as unknown as Row[]).map(view);
+    .prepare(`${SELECT.replace('FROM items i', SHOW_COUNTS + ' FROM items i')} WHERE i.kind = 'show'${scopeSql(viewer)} ORDER BY (SELECT MAX(e.added_at) FROM items e WHERE e.parent_id = i.id) DESC LIMIT :limit`)
+    .all({ user: viewer.id, limit }) as unknown as Row[]).map(view);
 }
 
-export function search(db: Db, userId: number, query: string, limit = 40): ItemView[] {
+export function search(db: Db, viewer: User, query: string, limit = 40): ItemView[] {
   const pattern = `%${query.replace(/[\\%_]/g, char => '\\' + char)}%`;
   return (db
-    .prepare(`${SELECT.replace('FROM items i', SHOW_COUNTS + ' FROM items i')} WHERE i.kind IN ('movie', 'show') AND i.title LIKE :pattern ESCAPE '\\' ORDER BY i.sort_title LIMIT :limit`)
-    .all({ user: userId, pattern, limit }) as unknown as Row[]).map(view);
+    .prepare(`${SELECT.replace('FROM items i', SHOW_COUNTS + ' FROM items i')} WHERE i.kind IN ('movie', 'show') AND i.title LIKE :pattern ESCAPE '\\'${scopeSql(viewer)} ORDER BY i.sort_title LIMIT :limit`)
+    .all({ user: viewer.id, pattern, limit }) as unknown as Row[]).map(view);
 }
 
 /** Records playback position; past 90% of the runtime counts as watched. */

@@ -8,6 +8,8 @@ export interface User {
   username: string;
   isAdmin: boolean;
   twoFactor: boolean;
+  maxRating: string | null;
+  libraries: number[] | null;
 }
 
 export type Theme = 'midnight' | 'oled' | 'slate' | 'light';
@@ -238,7 +240,7 @@ export const api = {
 
   users: () => request<User[]>('GET', '/api/users'),
   addUser: (username: string, password: string, isAdmin: boolean) => request<User>('POST', '/api/users', { username, password, isAdmin }),
-  updateUser: (id: number, changes: { isAdmin?: boolean; password?: string; resetTwoFactor?: boolean }) => request<User>('PATCH', `/api/users/${id}`, changes),
+  updateUser: (id: number, changes: { isAdmin?: boolean; password?: string; resetTwoFactor?: boolean; maxRating?: string | null; libraries?: number[] | null }) => request<User>('PATCH', `/api/users/${id}`, changes),
   removeUser: (id: number) => request<{ ok: true }>('DELETE', `/api/users/${id}`),
   signOutUser: (id: number) => request<{ revoked: number }>('POST', `/api/users/${id}/revoke-sessions`),
   events: () => request<SecurityEvent[]>('GET', '/api/admin/events'),

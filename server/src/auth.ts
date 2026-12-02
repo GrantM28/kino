@@ -30,6 +30,10 @@ export interface User {
   username: string;
   isAdmin: boolean;
   twoFactor: boolean;
+  /** Highest age rating this user may see (see `access.ts`), or null for no limit. */
+  maxRating: string | null;
+  /** Library ids this user may see, or null for all of them. */
+  libraries: number[] | null;
 }
 
 export interface SessionInfo {
@@ -47,10 +51,31 @@ interface UserRow {
   password_hash: string;
   is_admin: number;
   totp_secret: string | null;
+  max_rating: string | null;
+  library_access: string | null;
 }
 
-const USER_COLUMNS = 'id, username, password_hash, is_admin, totp_secret';
-const toUser = (row: UserRow): User => ({ id: row.id, username: row.username, isAdmin: row.is_admin === 1, twoFactor: !!row.totp_secret });
+const USER_COLUMNS = 'id, username, password_hash, is_admin, totp_secret, max_rating, library_access';
+
+function parseLibraries(json: string | null): number[] | null {
+  if (!json) return null;
+  try {
+    const value: unknown = JSON.parse(json);
+    return Array.isArray(value) ? value.filter((id): id is number => Number.isSafeInteger(id) && id > 0) : null;
+  } catch {
+    // A damaged value must not widen access: no libraries rather than all.
+    return [];
+  }
+}
+
+const toUser = (row: UserRow): User => ({
+  id: row.id,
+  username: row.username,
+  isAdmin: row.is_admin === 1,
+  twoFactor: !!row.totp_secret,
+  maxRating: row.is_admin === 1 ? null : row.max_rating,
+  libraries: row.is_admin === 1 ? null : parseLibraries(row.library_access),
+});
 export const hashToken = (token: string): string => createHash('sha256').update(token).digest('hex');
 
 function derive(password: string, salt: Buffer, params: { N: number; r: number; p: number }): Promise<Buffer> {
@@ -123,7 +148,7 @@ export async function createUser(db: Db, username: string, password: string, isA
   const hash = await hashPassword(password);
   const now = Date.now();
   const result = db.prepare('INSERT INTO users (username, password_hash, is_admin, created_at, password_changed_at) VALUES (?, ?, ?, ?, ?)').run(username, hash, isAdmin ? 1 : 0, now, now);
-  return { id: Number(result.lastInsertRowid), username, isAdmin, twoFactor: false };
+  return { id: Number(result.lastInsertRowid), username, isAdmin, twoFactor: false, maxRating: null, libraries: null };
 }
 
 export function getUser(db: Db, id: number): User | null {
@@ -137,6 +162,11 @@ export function listUsers(db: Db): User[] {
 
 export function deleteUser(db: Db, id: number): void {
   db.prepare('DELETE FROM users WHERE id = ?').run(id);
+}
+
+/** Sets what a non-admin user may see; values are validated by the caller. */
+export function setRestrictions(db: Db, id: number, maxRating: string | null, libraries: number[] | null): void {
+  db.prepare('UPDATE users SET max_rating = ?, library_access = ? WHERE id = ?').run(maxRating, libraries ? JSON.stringify(libraries) : null, id);
 }
 
 export function setAdmin(db: Db, id: number, isAdmin: boolean): void {
@@ -179,7 +209,7 @@ export function sessionUser(db: Db, token: string | undefined): User | null {
   const now = Date.now();
   const tokenHash = hashToken(token);
   const row = db
-    .prepare(`SELECT u.id, u.username, u.password_hash, u.is_admin, u.totp_secret, s.last_seen_at FROM sessions s JOIN users u ON u.id = s.user_id
+    .prepare(`SELECT u.id, u.username, u.password_hash, u.is_admin, u.totp_secret, u.max_rating, u.library_access, s.last_seen_at FROM sessions s JOIN users u ON u.id = s.user_id
               WHERE s.token_hash = ? AND s.expires_at > ? AND s.created_at > ?`)
     .get(tokenHash, now, now - ABSOLUTE_DAYS * DAY_MS) as (UserRow & { last_seen_at: number }) | undefined;
   if (!row) return null;

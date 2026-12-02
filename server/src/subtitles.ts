@@ -113,8 +113,10 @@ export function listSubtitles(db: Db, itemId: number): SubtitleView[] {
   }));
 }
 
-export function subtitlePath(db: Db, id: number): string | null {
-  return (db.prepare('SELECT path FROM subtitles WHERE id = ?').get(id) as { path: string } | undefined)?.path ?? null;
+/** A sidecar's file and the item it belongs to, so callers can check access to the item. */
+export function subtitlePath(db: Db, id: number): { path: string; itemId: number } | null {
+  const row = db.prepare('SELECT path, item_id FROM subtitles WHERE id = ?').get(id) as { path: string; item_id: number } | undefined;
+  return row ? { path: row.path, itemId: row.item_id } : null;
 }
 
 /** Decodes subtitle bytes as UTF-8, falling back to Windows-1252, which most non-UTF-8 SRT files use. */

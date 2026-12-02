@@ -30,7 +30,7 @@ A self-hosted media server for your movies and TV shows. Point it at your folder
 
 **Built to be exposed to the internet**
 - **Sign-in:** first-run setup code, two-step verification (any authenticator app) with recovery codes, rate-limited sign-in, and a session manager.
-- **Accounts:** a security log, and roles for admins and members.
+- **Accounts:** a security log, roles for admins and members, and parental controls: limit a member to chosen libraries and a highest age rating.
 - **Browser and container hardening:** strict security headers, CSRF protection, and a locked-down container.
 
 See [SECURITY.md](SECURITY.md) for the full threat model.
@@ -134,7 +134,7 @@ The web app is React in `web/src`. Pages are in `pages/` and the custom player i
 
 1. **Keyframe-aware remuxing:** when only the container or audio needs changing, copy the video instead of re-encoding it.
 2. **HDR to SDR tone mapping** for converted HDR video. Today it plays with washed-out colors.
-3. **Profiles and parental controls:** per-user library access and age-rating limits.
+3. **Profiles:** avatars and quick switching between people on one device.
 4. **Collections, NFO files, and trailers.**
 5. **Music and audiobooks** libraries.
 6. **Watch together:** synchronized playback with friends.
