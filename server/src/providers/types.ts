@@ -84,14 +84,23 @@ export function yearOf(date: unknown): number | null {
   return Number.isInteger(year) && year > 1800 && year < 2200 ? year : null;
 }
 
-/** Plain text from the small HTML fragments TVmaze uses for summaries. */
+const ENTITIES: Record<string, string> = { amp: '&', quot: '"', '#39': "'", apos: "'", nbsp: ' ', lt: '', gt: '' };
+
+/**
+ * Plain text from the small HTML fragments TVmaze uses for summaries.
+ *
+ * Entities are decoded in one pass, so `&amp;lt;` stays `&lt;` instead of
+ * being decoded twice, and every angle bracket left afterwards is dropped, so
+ * no tag can survive whatever the input. Kino shows this as text either way.
+ */
 export function stripHtml(html: unknown): string | null {
   if (typeof html !== 'string') return null;
   const text = html
     .replace(/<br\s*\/?>/gi, '\n')
     .replace(/<\/p>\s*<p>/gi, '\n\n')
     .replace(/<[^>]*>/g, '')
-    .replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&nbsp;/g, ' ')
+    .replace(/[<>]/g, '')
+    .replace(/&(amp|quot|#39|apos|nbsp|lt|gt);/g, (_, name: string) => ENTITIES[name] ?? '')
     .trim();
   return text || null;
 }
