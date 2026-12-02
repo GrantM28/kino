@@ -121,7 +121,9 @@ test('two-factor sign-in: enrollment, codes, replay protection, and recovery cod
   assert.match(start.data.uri, /^otpauth:\/\/totp\/Kino:viewer\?secret=/);
   const secret = start.data.secret as string;
   assert.equal((await user.call('POST', '/api/account/two-factor/confirm', { code: '000000' })).status, 400);
-  const confirmed = await user.call('POST', '/api/account/two-factor/confirm', { code: codeAt(secret, currentStep()) });
+  // Pin the step used to enroll: on a slow machine the 30-second window can roll over mid-test.
+  const enrollStep = currentStep();
+  const confirmed = await user.call('POST', '/api/account/two-factor/confirm', { code: codeAt(secret, enrollStep) });
   assert.equal(confirmed.status, 200);
   const recovery = confirmed.data.recoveryCodes as string[];
   assert.equal(recovery.length, 10);
@@ -133,8 +135,8 @@ test('two-factor sign-in: enrollment, codes, replay protection, and recovery cod
   assert.equal(fresh.cookie, '');
   assert.equal((await fresh.call('POST', '/api/login/two-factor', { ticket: first.data.ticket, code: '123456' })).status, 401);
   // The code used to confirm enrollment cannot be replayed; the next one works.
-  assert.equal((await fresh.call('POST', '/api/login/two-factor', { ticket: first.data.ticket, code: codeAt(secret, currentStep()) })).status, 401);
-  const ok = await fresh.call('POST', '/api/login/two-factor', { ticket: first.data.ticket, code: codeAt(secret, currentStep() + 1) });
+  assert.equal((await fresh.call('POST', '/api/login/two-factor', { ticket: first.data.ticket, code: codeAt(secret, enrollStep) })).status, 401);
+  const ok = await fresh.call('POST', '/api/login/two-factor', { ticket: first.data.ticket, code: codeAt(secret, enrollStep + 1) });
   assert.equal(ok.status, 200);
   assert.ok(fresh.cookie);
 
