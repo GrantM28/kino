@@ -247,6 +247,7 @@ export const api = {
   updateUser: (id: number, changes: { isAdmin?: boolean; password?: string; resetTwoFactor?: boolean; maxRating?: string | null; libraries?: number[] | null }) => request<User>('PATCH', `/api/users/${id}`, changes),
   removeUser: (id: number) => request<{ ok: true }>('DELETE', `/api/users/${id}`),
   signOutUser: (id: number) => request<{ revoked: number }>('POST', `/api/users/${id}/revoke-sessions`),
+  folders: (folder: string | null) => request<{ path: string | null; parent: string | null; folders: { name: string; path: string }[]; truncated: boolean }>('GET', `/api/admin/folders${folder ? `?path=${encodeURIComponent(folder)}` : ''}`),
   events: () => request<SecurityEvent[]>('GET', '/api/admin/events'),
   activity: () => request<Activity>('GET', '/api/admin/activity'),
 };

@@ -76,6 +76,7 @@ Kino trusts its **admins** with library locations and user accounts. `LIBRARY_RO
 
 - **No paths from clients:** media is served only by item id, artwork only by file names matching `[\w-]+\.(jpg|png|webp)` inside the artwork folder, and subtitles only by id. The web app's static files are confined to their own folder after path resolution.
 - **Library locations:** libraries must resolve (symbolic links followed) inside `LIBRARY_ROOTS`. In the image this is `/media`.
+- **Folder picker:** the admin-only picker for library locations lists folder names (never files) inside `LIBRARY_ROOTS`, after resolving symbolic links. It doesn't offer symbolic links, and it skips hidden and NAS housekeeping folders.
 - **Scanning:**
   - Only video and subtitle extensions are considered.
   - Symbolic links inside libraries are not followed.

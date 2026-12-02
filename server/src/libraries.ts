@@ -12,6 +12,18 @@ import type { MetadataService } from './metadata.ts';
 import type { Library, ScanResult } from './scanner.ts';
 import { scanLibrary } from './scanner.ts';
 
+export interface FolderListing {
+  /** The folder listed, or null for the list of starting points. */
+  path: string | null;
+  parent: string | null;
+  folders: { name: string; path: string }[];
+  truncated: boolean;
+}
+
+const MAX_FOLDERS = 1000;
+// System and NAS housekeeping folders nobody keeps media in.
+const SKIPPED_FOLDERS = /^(\.|@|\$|#recycle$|lost\+found$|proc$|sys$|dev$|System Volume Information$)/i;
+
 export interface LibraryView extends Library {
   itemCount: number;
   scanning: boolean;
@@ -64,15 +76,57 @@ export class LibraryManager {
     } catch {
       throw new Error(`The server can't see a folder at ${path.resolve(folder)}. Inside Docker, use the path where the folder is mounted, such as /media/movies.`);
     }
-    if (this.roots.length) {
-      const realRoots = await Promise.all(this.roots.map(root => fs.realpath(root).catch(() => root)));
-      const inside = realRoots.some(root => resolved === root || resolved.startsWith(root.endsWith(path.sep) ? root : root + path.sep));
-      if (!inside) throw new Error(`Libraries must be inside ${this.roots.join(' or ')} (set by LIBRARY_ROOTS).`);
-    }
+    if (this.roots.length && !(await this.insideRoots(resolved))) throw new Error(`Libraries must be inside ${this.roots.join(' or ')} (set by LIBRARY_ROOTS).`);
     const result = this.db.prepare('INSERT INTO libraries (name, kind, path) VALUES (?, ?, ?)').run(name, kind, resolved);
     const library = this.get(Number(result.lastInsertRowid))!;
     this.scan(library.id);
     return library;
+  }
+
+  /** The configured roots with symbolic links resolved, or the filesystem root when none are set. */
+  private async realRoots(): Promise<string[]> {
+    if (!this.roots.length) return [path.parse(process.cwd()).root];
+    return Promise.all(this.roots.map(root => fs.realpath(root).catch(() => root)));
+  }
+
+  private async insideRoots(resolved: string): Promise<boolean> {
+    return (await this.realRoots()).some(root => resolved === root || resolved.startsWith(root.endsWith(path.sep) ? root : root + path.sep));
+  }
+
+  /**
+   * Lists the folders (never files) in one folder, for the admin's folder
+   * picker. Listing is confined to the library roots after resolving symbolic
+   * links, symbolic links themselves are not offered, and housekeeping folders
+   * are skipped. With no folder given, lists the roots.
+   */
+  async browse(folder: string | null): Promise<FolderListing> {
+    const roots = await this.realRoots();
+    if (!folder) return { path: null, parent: null, folders: roots.map(root => ({ name: root, path: root })), truncated: false };
+    let resolved: string;
+    try {
+      resolved = await fs.realpath(path.resolve(folder));
+      if (!(await fs.stat(resolved)).isDirectory()) throw new Error();
+    } catch {
+      throw new Error(`There's no folder at ${path.resolve(folder)}.`);
+    }
+    if (!(await this.insideRoots(resolved))) throw new Error('That folder is outside the allowed library folders.');
+    let entries;
+    try {
+      entries = await fs.readdir(resolved, { withFileTypes: true });
+    } catch {
+      throw new Error("The server isn't allowed to read that folder.");
+    }
+    const folders = entries
+      .filter(entry => entry.isDirectory() && !SKIPPED_FOLDERS.test(entry.name))
+      .map(entry => ({ name: entry.name, path: path.join(resolved, entry.name) }))
+      .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }));
+    const parent = path.dirname(resolved);
+    return {
+      path: resolved,
+      parent: !roots.includes(resolved) && parent !== resolved && (await this.insideRoots(parent)) ? parent : null,
+      folders: folders.slice(0, MAX_FOLDERS),
+      truncated: folders.length > MAX_FOLDERS,
+    };
   }
 
   remove(id: number): void {

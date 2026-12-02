@@ -112,6 +112,17 @@ export function adminRoutes(ctx: Context): void {
 
   // ---- Libraries --------------------------------------------------------------
 
+  router.add('GET', '/api/admin/folders', async (req, res) => {
+    ctx.requireAdmin(req);
+    const folder = new URL(req.url ?? '/', 'http://local').searchParams.get('path');
+    if (folder !== null && (folder.length > 1024 || folder.includes('\0'))) throw new HttpError(400, 'Invalid folder.');
+    try {
+      sendJson(res, 200, await libraries.browse(folder || null));
+    } catch (error) {
+      throw new HttpError(400, (error as Error).message);
+    }
+  });
+
   router.add('POST', '/api/libraries', async (req, res) => {
     const { user: admin } = ctx.requireAdmin(req);
     const body = await readJson(req);
