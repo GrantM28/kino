@@ -12,7 +12,7 @@ A self-hosted media server for your movies and TV shows. Point it at your folder
 - **GPU acceleration:** NVIDIA NVENC, Intel Quick Sync and VA-API (Intel/AMD), detected automatically, with fallback to the CPU.
 - **HDR on SDR screens:** HDR10 and HLG are tone mapped to SDR when converted, so colors don't wash out. Devices that play HDR get the original file.
 - **Custom player:**
-  - a seek bar showing the buffer and a preview of the time under the pointer
+  - a seek bar showing the buffer, with a thumbnail of the frame under the pointer (made the first time a title is played)
   - menus for quality, audio track and subtitles
   - picture-in-picture and keyboard shortcuts
   - an up-next countdown between episodes
@@ -84,6 +84,7 @@ Set `HTTPS=true`, which turns on Secure cookies and HSTS, and `TRUST_PROXY=true`
 | `LIBRARY_ROOTS` | `/media` in the image | Folders libraries must be inside, comma-separated. Empty means anywhere. |
 | `HARDWARE_ACCELERATION` | `auto` | `auto`, `none`, `nvenc`, `qsv` or `vaapi`. |
 | `MAX_TRANSCODES` | `3` | How many videos may be converted at once. `0` turns conversion off. |
+| `TRICKPLAY` | `true` | Generate seek-bar preview thumbnails on first play (key frames only, one title at a time). |
 | `RENDER_DEVICE` | `/dev/dri/renderD128` | GPU device for VA-API and Quick Sync. |
 | `SCAN_INTERVAL_MINUTES` | `60` | How often libraries are rescanned. `0` turns this off. |
 | `PORT` | `8096` | Port inside the container. |

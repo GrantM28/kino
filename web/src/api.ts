@@ -59,6 +59,16 @@ export interface Item {
   episodeCount?: number;
 }
 
+export interface TrickplayManifest {
+  interval: number;
+  width: number;
+  height: number;
+  columns: number;
+  rows: number;
+  sheets: number;
+  count: number;
+}
+
 export interface MatchCandidate {
   source: string;
   sourceLabel: string;

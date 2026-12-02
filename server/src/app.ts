@@ -24,6 +24,7 @@ import { adminRoutes } from './routes/admin.ts';
 import { mediaRoutes } from './routes/media.ts';
 import { pruneEvents, securityHeaders } from './security.ts';
 import { Transcoder } from './transcode.ts';
+import { TrickplayService } from './trickplay.ts';
 
 export interface App {
   server: http.Server;
@@ -57,8 +58,9 @@ export function createApp(config: Config): App {
   const metadata = new MetadataService(db, config.dataDir, config.tmdbKey, config.metadataSources);
   const libraries = new LibraryManager(db, metadata, config.ffprobePath, config.libraryRoots);
   const transcoder = new Transcoder(config);
+  const trickplay = new TrickplayService(config.dataDir, config.ffmpegPath, config.trickplay);
   const router = new Router();
-  const context = createContext({ db, config, router, libraries, metadata, transcoder });
+  const context = createContext({ db, config, router, libraries, metadata, transcoder, trickplay });
 
   accountRoutes(context);
   adminRoutes(context);

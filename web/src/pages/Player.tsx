@@ -17,7 +17,7 @@
  */
 import type Hls from 'hls.js';
 import { type MouseEvent as ReactMouseEvent, useCallback, useEffect, useRef, useState } from 'react';
-import { api, clock, episodeCode, type ItemDetail, type PlaybackInfo, type Quality } from '../api';
+import { api, clock, episodeCode, type ItemDetail, type PlaybackInfo, type Quality, type TrickplayManifest } from '../api';
 import { detectCapabilities } from '../capabilities';
 import { Icon } from '../components/Icon';
 import { usePreferences } from '../prefs';
@@ -72,6 +72,25 @@ export function PlayerPage({ id }: { id: number }) {
   const [audio, setAudio] = useState<number | null>(null);
   const [quality, setQuality] = useState<Quality>(preferences.quality);
   const [hover, setHover] = useState<{ x: number; time: number } | null>(null);
+  const [trickplay, setTrickplay] = useState<TrickplayManifest | null>(null);
+
+  // Seek previews: the server makes them on first play, so ask again for a while if they aren't ready.
+  useEffect(() => {
+    let cancelled = false;
+    let timer = 0;
+    let attempts = 0;
+    const load = async () => {
+      const response = await fetch(`/api/items/${id}/trickplay`, { credentials: 'same-origin' }).catch(() => null);
+      if (cancelled || !response) return;
+      if (response.status === 200) setTrickplay(((await response.json()) as { manifest: TrickplayManifest }).manifest);
+      else if (response.status === 202 && ++attempts < 30) timer = window.setTimeout(() => void load(), 10_000);
+    };
+    void load();
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [id]);
   const [countdown, setCountdown] = useState<number | null>(null);
   const [notice, setNotice] = useState('');
   const startOver = new URLSearchParams(location.search).get('start') === '0';
@@ -426,7 +445,26 @@ export function PlayerPage({ id }: { id: number }) {
             <div className="seek-played" style={{ width: `${percent}%` }} />
             <div className="seek-thumb" style={{ left: `${percent}%` }} />
           </div>
-          {hover && <div className="seek-tooltip" style={{ left: hover.x }}>{clock(hover.time)}</div>}
+          {hover && (() => {
+            const tile = trickplay ? Math.min(Math.floor(hover.time / trickplay.interval), trickplay.count - 1) : -1;
+            const perSheet = trickplay ? trickplay.columns * trickplay.rows : 1;
+            return (
+              <div className="seek-tooltip" style={{ left: hover.x }}>
+                {trickplay && tile >= 0 && (
+                  <div
+                    className="seek-thumb-preview"
+                    style={{
+                      width: trickplay.width,
+                      height: trickplay.height,
+                      backgroundImage: `url(/api/items/${id}/trickplay/${Math.floor(tile / perSheet)}.jpg)`,
+                      backgroundPosition: `-${(tile % perSheet % trickplay.columns) * trickplay.width}px -${Math.floor((tile % perSheet) / trickplay.columns) * trickplay.height}px`,
+                    }}
+                  />
+                )}
+                <span>{clock(hover.time)}</span>
+              </div>
+            );
+          })()}
         </div>
         <div className="control-row">
           <button className="icon-button" onClick={toggle} aria-label={playing ? 'Pause' : 'Play'}><Icon name={playing ? 'pause' : 'play'} size={26} /></button>
