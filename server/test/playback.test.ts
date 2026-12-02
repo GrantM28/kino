@@ -193,8 +193,10 @@ test('an HDR10 file converts to SDR BT.709', { skip: hasX265 ? false : 'ffmpeg w
     await client.call('POST', '/api/setup', { username: 'owner', password: 'correct horse battery', setupCode: server.app.context.setupCode });
     await client.call('POST', '/api/libraries', { name: 'Movies', kind: 'movies', path: media });
     await server.app.libraries.idle();
+    // ffmpeg is examined in the background at startup; wait for that to finish.
+    await server.app.context.transcoder.detect();
     const encoder = (await client.call('GET', '/api/admin/activity')).data.encoder;
-    assert.ok(encoder.toneMapping, 'this ffmpeg can tone map');
+    assert.ok(encoder.toneMapping, `this ffmpeg can tone map (${JSON.stringify(encoder)})`);
     const item = (await client.call('GET', '/api/search?q=bright')).data[0];
     const playback = await client.call('POST', `/api/items/${item.id}/playback`, { capabilities: CHROME, quality: 'auto' });
     assert.equal(playback.data.mode, 'hls');
