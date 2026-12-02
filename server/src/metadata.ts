@@ -21,6 +21,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { Db } from './db.ts';
+import { bestFrame } from './frames.ts';
 import { parseTitle, sortTitle } from './parse.ts';
 import { tmdbProvider } from './providers/tmdb.ts';
 import { tvmazeProvider } from './providers/tvmaze.ts';
@@ -72,9 +73,12 @@ export class MetadataService {
   private db: Db;
   private imageDir: string;
   private providers: Provider[];
+  /** ffmpeg, when artwork may be taken from the video itself; null turns that off. */
+  private frameFfmpeg: string | null;
 
-  constructor(db: Db, dataDir: string, tmdbKey: string | null, sources: string[]) {
+  constructor(db: Db, dataDir: string, tmdbKey: string | null, sources: string[], frameFfmpeg: string | null = null) {
     this.db = db;
+    this.frameFfmpeg = frameFfmpeg;
     this.imageDir = path.join(dataDir, 'images');
     const available: Record<string, () => Provider | null> = {
       tmdb: () => (tmdbKey ? tmdbProvider(tmdbKey) : null),
@@ -152,6 +156,7 @@ export class MetadataService {
     if (!found) {
       // An earlier automatic match that no longer holds is undone, not kept.
       if (item.metadata_source && !item.match_locked) this.clear(item, !!localPoster, !!localBackdrop);
+      await this.artworkFromVideo(item);
       return;
     }
     const { provider, details } = found;
@@ -160,6 +165,7 @@ export class MetadataService {
     if (!localPoster && details.posterUrl) await this.saveImage(item.id, 'poster', details.posterUrl, `${item.id}-poster`);
     if (!localBackdrop && details.backdropUrl) await this.saveImage(item.id, 'backdrop', details.backdropUrl, `${item.id}-backdrop`);
     if (item.kind === 'show' && provider.episodes) await this.refreshEpisodes(item.id, provider, details.id);
+    await this.artworkFromVideo(item);
   }
 
   /** The details for an item: from its pinned match, or the first source whose search finds it. */
@@ -186,6 +192,33 @@ export class MetadataService {
     }
     if (transient) throw transient;
     return null;
+  }
+
+  /**
+   * Fills gaps the sources left with frames from the files: a backdrop for a
+   * movie (from the film) or a show (from its first episode), and a still for
+   * each episode without one. Sampling points avoid openings and credits.
+   */
+  private async artworkFromVideo(item: PendingItem): Promise<void> {
+    if (!this.frameFfmpeg) return;
+    const current = this.db.prepare('SELECT backdrop FROM items WHERE id = ?').get(item.id) as { backdrop: string | null } | undefined;
+    if (!current?.backdrop) {
+      const source = this.db.prepare(
+        item.kind === 'movie'
+          ? 'SELECT path, duration FROM items WHERE id = ?'
+          : "SELECT path, duration FROM items WHERE parent_id = ? AND kind = 'episode' ORDER BY season, episode LIMIT 1",
+      ).get(item.id) as { path: string | null; duration: number | null } | undefined;
+      if (source?.path && source.duration) {
+        const name = `${item.id}-backdrop-frame.jpg`;
+        if (await bestFrame(this.frameFfmpeg, source.path, source.duration, path.join(this.imageDir, name), 1280, [0.22, 0.38, 0.52, 0.67])) this.setImage(item.id, 'backdrop', name);
+      }
+    }
+    if (item.kind !== 'show') return;
+    const episodes = this.db.prepare("SELECT id, path, duration FROM items WHERE parent_id = ? AND kind = 'episode' AND poster IS NULL AND path IS NOT NULL AND duration IS NOT NULL").all(item.id) as { id: number; path: string; duration: number }[];
+    for (const episode of episodes) {
+      const name = `${episode.id}-still-frame.jpg`;
+      if (await bestFrame(this.frameFfmpeg, episode.path, episode.duration, path.join(this.imageDir, name), 480, [0.3, 0.5])) this.setImage(episode.id, 'poster', name);
+    }
   }
 
   private clear(item: PendingItem, keepPoster: boolean, keepBackdrop: boolean): void {

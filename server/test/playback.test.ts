@@ -8,6 +8,7 @@ import { type ClientCapabilities, cleanCapabilities, decidePlayback } from '../s
 import { type MediaInfo, parseProbe, probe } from '../src/probe.ts';
 import { buildPlaylist, ffmpegArgs, SEGMENT_SECONDS, toneMapFilter } from '../src/transcode.ts';
 import { tileHeight, trickplayArgs } from '../src/trickplay.ts';
+import { frameArgs } from '../src/frames.ts';
 import { startServer } from './helpers.ts';
 
 const CHROME: ClientCapabilities = { containers: ['mp4', 'webm', 'mkv'], videoCodecs: ['h264', 'vp9', 'av1'], audioCodecs: ['aac', 'mp3', 'opus', 'flac'], tenBit: true, nativeHls: false };
@@ -246,6 +247,47 @@ test('seek-bar thumbnails are generated on first request and served as sprite sh
     assert.equal(sheet.headers.get('content-type'), 'image/jpeg');
     assert.equal((await client.call('GET', `/api/items/${item.id}/trickplay/7.jpg`)).status, 404);
     assert.equal((await client.call('GET', `/api/items/${item.id}/trickplay/..%2Fmanifest.json`)).status, 404);
+  } finally {
+    await server.close();
+    fs.rmSync(media, { recursive: true, force: true });
+  }
+});
+
+test('frames for artwork seek by key frame and read only local files', () => {
+  const args = frameArgs('/m/film.mkv', 1234.5, 1280, '/data/images/1-backdrop-frame.jpg');
+  assert.ok(args.join(' ').includes('-protocol_whitelist file -ss 1234.50 -i /m/film.mkv'));
+  assert.ok(args.includes('scale=1280:-2'));
+});
+
+test('titles without artwork get a detailed frame from the video, not a black one', { skip: hasFfmpeg ? false : 'ffmpeg is not installed here' }, async () => {
+  const media = fs.mkdtempSync(path.join(os.tmpdir(), 'kino-frames-'));
+  const movies = path.join(media, 'movies');
+  const shows = path.join(media, 'tv', 'Home Movies (2020)');
+  fs.mkdirSync(movies, { recursive: true });
+  fs.mkdirSync(shows, { recursive: true });
+  // Black for the first and last thirds, a detailed test pattern in the middle.
+  const make = (file: string) => execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error',
+    '-f', 'lavfi', '-i', 'color=c=black:s=640x360:r=24:d=10', '-f', 'lavfi', '-i', 'testsrc2=s=640x360:r=24:d=10', '-f', 'lavfi', '-i', 'color=c=black:s=640x360:r=24:d=10',
+    '-filter_complex', '[0][1][2]concat=n=3:v=1:a=0', '-c:v', 'libx264', '-g', '24', '-pix_fmt', 'yuv420p', file]);
+  make(path.join(movies, 'Untitled Thing (2019).mp4'));
+  make(path.join(shows, 'Home Movies - S01E01.mp4'));
+  const server = await startServer({ FFMPEG_PATH: 'ffmpeg', FFPROBE_PATH: 'ffprobe', LIBRARY_ROOTS: media });
+  try {
+    const client = server.client();
+    await client.call('POST', '/api/setup', { username: 'owner', password: 'correct horse battery', setupCode: server.app.context.setupCode });
+    await client.call('POST', '/api/libraries', { name: 'Movies', kind: 'movies', path: movies });
+    await client.call('POST', '/api/libraries', { name: 'TV', kind: 'shows', path: path.dirname(shows) });
+    await server.app.libraries.idle();
+    const movie = (await client.call('GET', '/api/search?q=untitled')).data[0];
+    assert.match(movie.backdrop, /backdrop-frame\.jpg$/);
+    const image = Buffer.from(await (await fetch(server.base + movie.backdrop, { headers: { cookie: client.cookie } })).arrayBuffer());
+    const black = path.join(media, 'black.jpg');
+    execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', 'color=c=black:s=1280x720', '-frames:v', '1', '-q:v', '3', black]);
+    assert.ok(image.length > fs.statSync(black).size * 5, 'the kept frame has far more detail than a black one');
+    const show = (await client.call('GET', '/api/search?q=home')).data[0];
+    const [episode] = (await client.call('GET', `/api/items/${show.id}`)).data.episodes;
+    assert.match(episode.poster, /still-frame\.jpg$/);
+    assert.match(show.backdrop, /backdrop-frame\.jpg$/);
   } finally {
     await server.close();
     fs.rmSync(media, { recursive: true, force: true });

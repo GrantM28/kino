@@ -37,6 +37,8 @@ export interface Config {
   maxTranscodes: number;
   /** Generate seek-bar preview thumbnails the first time a title is played. */
   trickplay: boolean;
+  /** Take backdrops and episode stills from the video when no source has any. */
+  videoArtwork: boolean;
 }
 
 const KNOWN_SOURCES = ['tmdb', 'tvmaze', 'wikidata'];
@@ -82,5 +84,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     renderDevice: env.RENDER_DEVICE ?? '/dev/dri/renderD128',
     maxTranscodes,
     trickplay: env.TRICKPLAY === undefined ? true : flag(env.TRICKPLAY),
+    videoArtwork: env.VIDEO_ARTWORK === undefined ? true : flag(env.VIDEO_ARTWORK),
   };
 }
