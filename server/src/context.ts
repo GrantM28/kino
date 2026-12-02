@@ -7,7 +7,7 @@
  * begins with {@link Context.requireUser} or {@link Context.requireAdmin}, and
  * the only routes without one are sign-in, first-run setup, and status.
  */
-import { randomBytes } from 'node:crypto';
+import { randomInt } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { createSession, hashToken, SESSION_MAX_AGE_SECONDS, sessionUser, type User, userCount } from './auth.ts';
 import type { Config } from './config.ts';
@@ -52,8 +52,8 @@ export interface Context {
 /** A setup code like `4KQ7-XM2P-9HRT`: easy to type from a log, 60 bits of entropy. */
 export function newSetupCode(): string {
   const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-  const bytes = randomBytes(12);
-  const chars = [...bytes].map(byte => alphabet[byte % alphabet.length]).join('');
+  // randomInt draws without modulo bias whatever the alphabet's length.
+  const chars = Array.from({ length: 12 }, () => alphabet[randomInt(alphabet.length)]).join('');
   return `${chars.slice(0, 4)}-${chars.slice(4, 8)}-${chars.slice(8, 12)}`;
 }
 
