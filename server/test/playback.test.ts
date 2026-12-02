@@ -180,7 +180,7 @@ test('an HDR10 file converts to SDR BT.709', { skip: hasX265 ? false : 'ffmpeg w
   const media = fs.mkdtempSync(path.join(os.tmpdir(), 'kino-hdr-'));
   const file = path.join(media, 'Bright (2021).mkv');
   execFileSync('ffmpeg', [
-    '-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=1280x720:rate=24:duration=7',
+    '-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=320x180:rate=24:duration=4',
     '-vf', 'format=yuv420p10le', '-c:v', 'libx265', '-preset', 'ultrafast', '-x265-params', 'log-level=error:hdr10=1:colorprim=bt2020:transfer=smpte2084:colormatrix=bt2020nc',
     '-color_primaries', 'bt2020', '-color_trc', 'smpte2084', '-colorspace', 'bt2020nc', file,
   ]);
