@@ -40,7 +40,7 @@ before(() => {
     }
     if (url.hostname === 'image.tmdb.org') {
       requested.push(url.pathname);
-      return new Response(PNG);
+      return new Response(PNG, { headers: { 'content-type': 'image/png' } });
     }
     return realFetch(input, init);
   }) as typeof fetch;
@@ -51,7 +51,7 @@ let admin: Client;
 let viewer: Client;
 
 before(async () => {
-  server = await startServer({ TMDB_API_KEY: 'test-key' });
+  server = await startServer({ TMDB_API_KEY: 'test-key', METADATA_SOURCES: 'tmdb' });
   const media = path.join(server.root, 'media');
   fs.mkdirSync(path.join(media, 'The Matrix (1999)'), { recursive: true });
   fs.writeFileSync(path.join(media, 'The Matrix (1999)', 'the matrix (1999).mp4'), 'x');
@@ -75,7 +75,7 @@ test('TMDB details fill in the title, overview, genres, rating, age rating, tagl
   assert.deepEqual(movie.genres, ['Action', 'Science Fiction']);
   assert.equal(movie.rating, 8.2);
   assert.equal(movie.contentRating, 'R');
-  assert.match(movie.poster, /^\/api\/images\/\d+-poster\.jpg$/);
+  assert.match(movie.poster, /^\/api\/images\/\d+-poster\.png$/);
   const detail = (await admin.call('GET', `/api/items/${movie.id}`)).data;
   assert.equal(detail.tagline, 'Welcome to the Real World.');
   assert.deepEqual(detail.cast[0], { name: 'Keanu Reeves', character: 'Neo' });
@@ -105,9 +105,9 @@ test('an admin can fix a wrong match, and unsafe image paths from TMDB are not f
   const [movie] = (await admin.call('GET', '/api/search?q=matrix')).data;
   assert.equal((await viewer.call('GET', `/api/items/${movie.id}/match`)).status, 403);
   const candidates = (await admin.call('GET', `/api/items/${movie.id}/match?q=matrix`)).data;
-  assert.deepEqual(candidates.map((candidate: { tmdbId: number }) => candidate.tmdbId), [603, 604]);
+  assert.deepEqual(candidates.map((candidate: { source: string; id: string }) => `${candidate.source}:${candidate.id}`), ['tmdb:603', 'tmdb:604']);
   requested.length = 0;
-  assert.equal((await admin.call('POST', `/api/items/${movie.id}/match`, { tmdbId: 604 })).status, 200);
+  assert.equal((await admin.call('POST', `/api/items/${movie.id}/match`, { source: 'tmdb', id: '604' })).status, 200);
   const detail = (await admin.call('GET', `/api/items/${movie.id}`)).data;
   assert.equal(detail.item.title, 'The Matrix Reloaded');
   assert.equal(detail.matchLocked, true);

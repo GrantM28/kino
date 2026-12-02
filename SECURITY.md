@@ -95,6 +95,22 @@ Kino trusts its **admins** with library locations and user accounts. `LIBRARY_RO
   - ffmpeg is paused when it gets far ahead of the viewer.
   - Subtitle extraction runs at most two at a time, with a timeout.
 
+### Outbound connections
+
+Kino contacts only metadata services, and only while scanning:
+- `api.tvmaze.com`
+- `www.wikidata.org` and `en.wikipedia.org`
+- `api.themoviedb.org`, only with a key
+
+Requests carry a generic `Kino` User-Agent and nothing about your server or users. `METADATA_SOURCES=none` stops them.
+
+Artwork is downloaded under these rules:
+- only over HTTPS
+- only from `image.tmdb.org`, `static.tvmaze.com`, `upload.wikimedia.org` and `commons.wikimedia.org`, with redirects checked against the same list
+- only with an image content type, and only up to 15 MB
+
+Everything else is skipped. Browsers load artwork from Kino itself, never from a third party. Text from these services is stored and shown as plain text.
+
 ### Container
 
 - **Privileges:**

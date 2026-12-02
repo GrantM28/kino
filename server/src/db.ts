@@ -122,6 +122,13 @@ const MIGRATIONS: string[] = [
   ALTER TABLE users ADD COLUMN max_rating TEXT;
   ALTER TABLE users ADD COLUMN library_access TEXT;
   `,
+  `
+  ALTER TABLE items ADD COLUMN metadata_source TEXT;
+  ALTER TABLE items ADD COLUMN metadata_id TEXT;
+  UPDATE items SET metadata_source = 'tmdb', metadata_id = CAST(tmdb_id AS TEXT) WHERE tmdb_id IS NOT NULL;
+  -- Titles looked up before the keyless sources existed get another try.
+  UPDATE items SET metadata_checked_at = NULL WHERE kind IN ('movie', 'show') AND metadata_id IS NULL;
+  `,
 ];
 
 export type Db = DatabaseSync;

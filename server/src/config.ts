@@ -15,8 +15,10 @@ export interface Config {
   host: string;
   dataDir: string;
   webDir: string;
-  /** TMDB v3 API key or v4 read access token; metadata lookups are skipped without one. */
+  /** TMDB v3 API key or v4 read access token; optional, adds TMDB ahead of the keyless sources. */
   tmdbKey: string | null;
+  /** Metadata sources to use, in order; `tmdb` only takes effect with a key. Empty turns lookups off. */
+  metadataSources: string[];
   /** Minutes between automatic library rescans; 0 turns them off. */
   scanIntervalMinutes: number;
   /** True when users reach Kino over HTTPS (directly or through a tunnel): Secure cookies and HSTS. */
@@ -33,6 +35,17 @@ export interface Config {
   /** VA-API / QSV render device. */
   renderDevice: string;
   maxTranscodes: number;
+}
+
+const KNOWN_SOURCES = ['tmdb', 'tvmaze', 'wikidata'];
+
+function parseSources(value: string | undefined): string[] {
+  if (value === undefined || !value.trim()) return KNOWN_SOURCES;
+  if (value.trim().toLowerCase() === 'none') return [];
+  const sources = value.split(',').map(source => source.trim().toLowerCase()).filter(Boolean);
+  const unknown = sources.filter(source => !KNOWN_SOURCES.includes(source));
+  if (unknown.length) throw new Error(`METADATA_SOURCES: unknown source ${unknown.join(', ')}. Use any of ${KNOWN_SOURCES.join(', ')}, or none.`);
+  return [...new Set(sources)];
 }
 
 function flag(value: string | undefined): boolean {
@@ -55,6 +68,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     dataDir,
     webDir: path.resolve(env.WEB_DIR ?? './web/dist'),
     tmdbKey: env.TMDB_API_KEY?.trim() || null,
+    metadataSources: parseSources(env.METADATA_SOURCES),
     scanIntervalMinutes: interval,
     https: flag(env.HTTPS ?? env.SECURE_COOKIES),
     trustProxy: flag(env.TRUST_PROXY),

@@ -32,7 +32,7 @@ function TechBadges({ detail }: { detail: ItemDetail }) {
   return <>{badges.map(badge => <span key={badge} className="tech">{badge}</span>)}</>;
 }
 
-/** Admin dialog for pointing a movie or show at the right TMDB entry when the automatic match was wrong. */
+/** Admin dialog for pointing a movie or show at the right entry, from any metadata source, when the automatic match was wrong. */
 function FixMatch({ item, onClose, onMatched }: { item: Item; onClose: () => void; onMatched: () => void }) {
   const [query, setQuery] = useState(item.title);
   const [year, setYear] = useState(item.year ? String(item.year) : '');
@@ -56,7 +56,7 @@ function FixMatch({ item, onClose, onMatched }: { item: Item; onClose: () => voi
 
   const choose = (candidate: MatchCandidate) => {
     setBusy(true);
-    api.setMatch(item.id, candidate.tmdbId).then(onMatched, caught => {
+    api.setMatch(item.id, candidate.source, candidate.id).then(onMatched, caught => {
       setError((caught as Error).message);
       setBusy(false);
     });
@@ -80,9 +80,9 @@ function FixMatch({ item, onClose, onMatched }: { item: Item; onClose: () => voi
         {results?.length === 0 && <p className="muted">No matches. Try a different title or remove the year.</p>}
         <ul className="match-list">
           {results?.map(candidate => (
-            <li key={candidate.tmdbId}>
+            <li key={`${candidate.source}:${candidate.id}`}>
               <button disabled={busy} onClick={() => choose(candidate)}>
-                <span><strong>{candidate.title}</strong> {candidate.year && <span className="muted">({candidate.year})</span>}</span>
+                <span><strong>{candidate.title}</strong> {candidate.year && <span className="muted">({candidate.year})</span>} <span className="pill">{candidate.sourceLabel}</span></span>
                 {candidate.overview && <span className="muted small">{candidate.overview}</span>}
               </button>
             </li>
@@ -148,7 +148,7 @@ export function DetailPage({ id, user }: { id: number; user: User }) {
             {item.year && <span>{item.year}</span>}
             {item.duration && <span>{runtime(item.duration)}</span>}
             {item.contentRating && <span className="tech">{item.contentRating}</span>}
-            {item.rating && <span className="rating" title="TMDB rating"><Icon name="star" size={14} /> {item.rating.toFixed(1)}</span>}
+            {item.rating && <span className="rating" title="Audience rating"><Icon name="star" size={14} /> {item.rating.toFixed(1)}</span>}
             {item.kind === 'show' && <span>{seasons.size} season{seasons.size === 1 ? '' : 's'} · {item.episodeCount} episodes</span>}
             <TechBadges detail={detail} />
             {showWatched && <span className="pill good"><Icon name="check" size={12} /> Watched</span>}

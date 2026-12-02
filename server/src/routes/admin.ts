@@ -107,7 +107,7 @@ export function adminRoutes(ctx: Context): void {
 
   router.add('GET', '/api/admin/activity', (req, res) => {
     ctx.requireAdmin(req);
-    sendJson(res, 200, { transcoding: ctx.transcoder.activity(), encoder: ctx.transcoder.describe(), libraryRoots: ctx.config.libraryRoots });
+    sendJson(res, 200, { transcoding: ctx.transcoder.activity(), encoder: ctx.transcoder.describe(), libraryRoots: ctx.config.libraryRoots, metadataSources: ctx.metadata.sources() });
   });
 
   // ---- Libraries --------------------------------------------------------------

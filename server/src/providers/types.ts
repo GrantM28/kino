@@ -1,0 +1,144 @@
+/**
+ * The contract every metadata source fulfils, and the HTTP helper they share.
+ *
+ * Kino works with no setup: TVmaze (shows) and Wikidata/Wikipedia (movies)
+ * need no API key. TMDB is an optional extra used first when a key is set.
+ * A provider returns plain normalized data; the metadata service decides
+ * what to store and downloads the artwork itself, from an allow-list of
+ * image hosts.
+ */
+
+export type Kind = 'movie' | 'show';
+export type SourceName = 'tmdb' | 'tvmaze' | 'wikidata';
+
+export interface Candidate {
+  source: SourceName;
+  id: string;
+  title: string;
+  year: number | null;
+  overview: string;
+}
+
+export interface Details {
+  source: SourceName;
+  id: string;
+  title: string | null;
+  year: number | null;
+  overview: string | null;
+  tagline: string | null;
+  genres: string[];
+  rating: number | null;
+  contentRating: string | null;
+  cast: { name: string; character: string | null }[];
+  posterUrl: string | null;
+  backdropUrl: string | null;
+}
+
+export interface EpisodeDetails {
+  season: number;
+  episode: number;
+  title: string | null;
+  overview: string | null;
+  stillUrl: string | null;
+}
+
+export interface Provider {
+  name: SourceName;
+  /** Shown in the fix-match dialog and in Activity. */
+  label: string;
+  kinds: Kind[];
+  search(kind: Kind, title: string, year: number | null): Promise<Candidate[]>;
+  details(kind: Kind, id: string): Promise<Details | null>;
+  /** Episode titles, descriptions and stills for the given seasons of a show. */
+  episodes?(id: string, seasons: number[]): Promise<EpisodeDetails[]>;
+}
+
+/** A failure worth retrying on a later scan (unreachable, rate limited, server error). */
+export class NetworkError extends Error {}
+
+export const USER_AGENT = 'Kino/0.2 (self-hosted media server)';
+const MAX_JSON_BYTES = 8 * 1024 * 1024;
+
+/** Fetches JSON; null for 404, {@link NetworkError} for transient failures, Error for the rest. */
+export async function getJson(url: string | URL, headers: Record<string, string> = {}): Promise<unknown> {
+  let response: Response;
+  try {
+    response = await fetch(url, { headers: { Accept: 'application/json', 'User-Agent': USER_AGENT, ...headers }, signal: AbortSignal.timeout(15_000), redirect: 'follow' });
+  } catch {
+    throw new NetworkError(`${new URL(url).hostname} unreachable`);
+  }
+  if (response.status === 404) return null;
+  if (response.status === 429 || response.status >= 500) throw new NetworkError(`${new URL(url).hostname} HTTP ${response.status}`);
+  if (!response.ok) throw new Error(`${new URL(url).hostname} HTTP ${response.status}`);
+  const text = await response.text();
+  if (text.length > MAX_JSON_BYTES) throw new Error('Metadata response too large');
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw new Error(`${new URL(url).hostname} sent something that isn't JSON`);
+  }
+}
+
+export function yearOf(date: unknown): number | null {
+  const year = typeof date === 'string' ? Number(date.replace(/^\+/, '').slice(0, 4)) : NaN;
+  return Number.isInteger(year) && year > 1800 && year < 2200 ? year : null;
+}
+
+/** Plain text from the small HTML fragments TVmaze uses for summaries. */
+export function stripHtml(html: unknown): string | null {
+  if (typeof html !== 'string') return null;
+  const text = html
+    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<\/p>\s*<p>/gi, '\n\n')
+    .replace(/<[^>]*>/g, '')
+    .replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&nbsp;/g, ' ')
+    .trim();
+  return text || null;
+}
+
+export const str = (value: unknown, max = 500): string | null => (typeof value === 'string' && value.trim() ? value.trim().slice(0, max) : null);
+
+/** Lowercase letters and digits only, without a leading article or a trailing "(US)"-style note: "The Office (US)" → "office". */
+export function normalizeTitle(value: string): string {
+  return value.toLowerCase().replace(/\s*\([^)]*\)\s*$/, '').replace(/^(the|a|an)\s+/, '').replace(/&/g, 'and').replace(/[^\p{L}\p{N}]+/gu, '');
+}
+
+/** Dice similarity of two titles' letter pairs, from 0 (nothing shared) to 1 (identical). */
+export function titleSimilarity(a: string, b: string): number {
+  const left = normalizeTitle(a);
+  const right = normalizeTitle(b);
+  if (left === right) return 1;
+  if (left.length < 2 || right.length < 2) return 0;
+  const pairs = (text: string) => {
+    const counts = new Map<string, number>();
+    for (let index = 0; index < text.length - 1; index++) counts.set(text.slice(index, index + 2), (counts.get(text.slice(index, index + 2)) ?? 0) + 1);
+    return counts;
+  };
+  const leftPairs = pairs(left);
+  let shared = 0;
+  for (const [pair, count] of pairs(right)) shared += Math.min(count, leftPairs.get(pair) ?? 0);
+  return (2 * shared) / (left.length - 1 + right.length - 1);
+}
+
+const MIN_SIMILARITY = 0.9;
+
+/**
+ * Picks the search result that is really this title, or none.
+ *
+ * Search services return loose matches ("Demo Show" finds "The Fledgling
+ * Demon Lord's Starter Shop"), and a wrong poster is worse than no poster, so
+ * a result must have a near-identical title and, when both years are known,
+ * a year within one of the file's. Among those, exact titles and years win.
+ */
+export function bestCandidate(candidates: Candidate[], title: string, year: number | null): Candidate | null {
+  const scored = candidates.flatMap((candidate, index) => {
+    const similarity = titleSimilarity(candidate.title, title);
+    if (similarity < MIN_SIMILARITY) return [];
+    if (year && candidate.year && Math.abs(candidate.year - year) > 1) return [];
+    let score = similarity * 100 - index;
+    if (year && candidate.year) score += candidate.year === year ? 50 : 20;
+    return [{ candidate, score }];
+  });
+  scored.sort((a, b) => b.score - a.score);
+  return scored[0]?.candidate ?? null;
+}

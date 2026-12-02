@@ -54,7 +54,7 @@ function checkSameSite(req: IncomingMessage): void {
 
 export function createApp(config: Config): App {
   const db = openDatabase(config.dataDir);
-  const metadata = new MetadataService(db, config.dataDir, config.tmdbKey);
+  const metadata = new MetadataService(db, config.dataDir, config.tmdbKey, config.metadataSources);
   const libraries = new LibraryManager(db, metadata, config.ffprobePath, config.libraryRoots);
   const transcoder = new Transcoder(config);
   const router = new Router();
