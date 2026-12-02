@@ -21,4 +21,33 @@ jobs:
         with:
           languages: javascript-typescript
           queries: security-extended
+      # Private repositories without GitHub Advanced Security can't receive code
+      # scanning uploads, so the results are kept as a SARIF file instead and
+      # any finding fails this job.
       - uses: github/codeql-action/analyze@v3
+        with:
+          upload: never
+          output: sarif-results
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: codeql-sarif
+          path: sarif-results
+      - name: Fail on findings
+        run: |
+          node -e '
+            const fs = require("fs");
+            const files = fs.readdirSync("sarif-results").filter(f => f.endsWith(".sarif"));
+            let count = 0;
+            for (const file of files) {
+              for (const run of JSON.parse(fs.readFileSync("sarif-results/" + file, "utf8")).runs) {
+                for (const result of run.results ?? []) {
+                  const where = result.locations?.[0]?.physicalLocation;
+                  console.log(`::error file=${where?.artifactLocation?.uri},line=${where?.region?.startLine ?? 1}::${result.ruleId}: ${result.message.text}`);
+                  count++;
+                }
+              }
+            }
+            console.log(`${count} CodeQL finding(s).`);
+            process.exit(count ? 1 : 0);
+          '
