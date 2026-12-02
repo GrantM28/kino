@@ -131,7 +131,7 @@ test('shows get TVmaze details and episode titles when TMDB has no match', async
   assert.match(show.poster, /^\/api\/images\/\d+-poster\.jpg$/);
   assert.equal(show.backdrop, null, 'artwork from a host off the allow-list is never fetched');
   const detail = (await admin.call('GET', `/api/items/${show.id}`)).data;
-  assert.deepEqual(detail.cast, [{ name: 'Adam Scott', character: 'Mark Scout' }]);
+  assert.deepEqual(detail.cast.map(({ name, character }: { name: string; character: string | null }) => ({ name, character })), [{ name: 'Adam Scott', character: 'Mark Scout' }]);
   assert.deepEqual(detail.episodes.map((episode: { title: string; overview: string | null }) => [episode.title, episode.overview]), [
     ['Good News About Hell', 'Mark is promoted.'],
     ['Half Loop', null],
@@ -148,7 +148,7 @@ test('movies get Wikidata facts and the Wikipedia description and poster when TM
   assert.match(movie.poster, /^\/api\/images\/\d+-poster\.jpg$/);
   const detail = (await admin.call('GET', `/api/items/${movie.id}`)).data;
   assert.equal(detail.item.overview, 'Arrival is a 2016 science fiction drama film.');
-  assert.deepEqual(detail.cast, [{ name: 'Amy Adams', character: 'Louise Banks' }]);
+  assert.deepEqual(detail.cast.map(({ name, character }: { name: string; character: string | null }) => ({ name, character })), [{ name: 'Amy Adams', character: 'Louise Banks' }]);
   assert.ok(calls.includes('www.wikidata.org/wiki/Special:EntityData/Q20.json'), 'the 2016 film was chosen over the 1996 one');
 });
 

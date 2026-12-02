@@ -78,7 +78,7 @@ test('TMDB details fill in the title, overview, genres, rating, age rating, tagl
   assert.match(movie.poster, /^\/api\/images\/\d+-poster\.png$/);
   const detail = (await admin.call('GET', `/api/items/${movie.id}`)).data;
   assert.equal(detail.tagline, 'Welcome to the Real World.');
-  assert.deepEqual(detail.cast[0], { name: 'Keanu Reeves', character: 'Neo' });
+  assert.deepEqual({ name: detail.cast[0].name, character: detail.cast[0].character }, { name: 'Keanu Reeves', character: 'Neo' });
   assert.ok(requested.some(entry => decodeURIComponent(entry).startsWith('/3/movie/603?append_to_response=credits,release_dates')));
   assert.ok(requested.includes('/t/p/w500/matrix.jpg'));
 });

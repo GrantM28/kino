@@ -22,6 +22,7 @@ A self-hosted media server for your movies and TV shows. Point it at your folder
 **Your library**
 - **Movies and TV libraries,** scanned on startup, on a schedule, and on demand.
 - **Metadata with zero setup:** TVmaze (shows) and Wikidata + Wikipedia (movies) need no API key. They supply artwork, descriptions, genres, ratings, age ratings, cast, and episode titles and stills. Add a TMDB key and TMDB is tried first, with the free sources as fallback. Local `poster.jpg`/`fanart.jpg` files always win.
+- **Cast with photos and person pages:** click an actor to see their age, birth date and place, a short bio from Wikipedia or TMDB, the titles you have with them, and what else they're known for.
 - **Fix match** for when TMDB picks the wrong title. Your choice survives rescans.
 
 **On every device**

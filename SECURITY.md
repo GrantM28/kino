@@ -105,14 +105,14 @@ The service worker caches only Kino's own static files: hashed `/assets/*`, the 
 
 Kino contacts only metadata services, and only while scanning:
 - `api.tvmaze.com`
-- `www.wikidata.org` and `en.wikipedia.org`
+- `www.wikidata.org`, `query.wikidata.org` and `en.wikipedia.org`
 - `api.themoviedb.org`, only with a key
 
 Requests carry a generic `Kino` User-Agent and nothing about your server or users. `METADATA_SOURCES=none` stops them.
 
 Artwork is downloaded under these rules:
 - only over HTTPS
-- only from `image.tmdb.org`, `static.tvmaze.com`, `upload.wikimedia.org` and `commons.wikimedia.org`, with redirects checked against the same list
+- only from `image.tmdb.org`, `static.tvmaze.com`, `upload.wikimedia.org`, `thumb.wikimedia.org` and `commons.wikimedia.org`, with redirects checked against the same list
 - only with an image content type, and only up to 15 MB
 
 Everything else is skipped. Browsers load artwork from Kino itself, never from a third party. Text from these services is stored and shown as plain text.

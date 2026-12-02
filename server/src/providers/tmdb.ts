@@ -3,7 +3,7 @@
  * or a v4 read access token). Movies and shows, with backdrops, ratings and
  * episode stills. Used before the keyless sources when configured.
  */
-import { type Candidate, type Details, type EpisodeDetails, getJson, type Kind, type Provider, str, yearOf } from './types.ts';
+import { type Candidate, type Details, type EpisodeDetails, getJson, isoDate, type Kind, type KnownFor, type PersonDetails, type Provider, str, yearOf } from './types.ts';
 
 const API = 'https://api.themoviedb.org/3';
 const IMAGES = 'https://image.tmdb.org/t/p';
@@ -23,8 +23,8 @@ interface TmdbDetails extends Result {
   poster_path?: string | null;
   backdrop_path?: string | null;
   genres?: { name: string }[];
-  credits?: { cast?: { name: string; character?: string }[] };
-  aggregate_credits?: { cast?: { name: string; roles?: { character?: string }[] }[] };
+  credits?: { cast?: { id?: number; name: string; character?: string; profile_path?: string | null }[] };
+  aggregate_credits?: { cast?: { id?: number; name: string; profile_path?: string | null; roles?: { character?: string }[] }[] };
   release_dates?: { results?: { iso_3166_1: string; release_dates?: { certification?: string }[] }[] };
   content_ratings?: { results?: { iso_3166_1: string; rating?: string }[] };
 }
@@ -90,7 +90,7 @@ export function tmdbProvider(key: string): Provider {
         { append_to_response: kind === 'movie' ? 'credits,release_dates' : 'aggregate_credits,content_ratings' },
       )) as TmdbDetails | null;
       if (!details) return null;
-      const credits = details.credits?.cast ?? details.aggregate_credits?.cast?.map(member => ({ name: member.name, character: member.roles?.[0]?.character })) ?? [];
+      const credits = details.credits?.cast ?? details.aggregate_credits?.cast?.map(member => ({ ...member, character: member.roles?.[0]?.character })) ?? [];
       const rating = Number(details.vote_average);
       return {
         source: 'tmdb',
@@ -102,9 +102,43 @@ export function tmdbProvider(key: string): Provider {
         genres: (details.genres ?? []).map(genre => String(genre.name)).slice(0, 8),
         rating: Number.isFinite(rating) && rating > 0 ? Math.round(rating * 10) / 10 : null,
         contentRating: certification(details),
-        cast: credits.slice(0, 12).map(member => ({ name: String(member.name).slice(0, 80), character: member.character ? String(member.character).slice(0, 80) : null })),
+        cast: credits.slice(0, 12).map(member => ({
+          name: String(member.name).slice(0, 80),
+          character: member.character ? String(member.character).slice(0, 80) : null,
+          personId: Number.isSafeInteger(member.id) ? String(member.id) : undefined,
+          photoUrl: safeImagePath(member.profile_path) ? `${IMAGES}/w185${member.profile_path}` : null,
+        })),
         posterUrl: safeImagePath(details.poster_path) ? `${IMAGES}/w500${details.poster_path}` : null,
         backdropUrl: safeImagePath(details.backdrop_path) ? `${IMAGES}/w1280${details.backdrop_path}` : null,
+      };
+    },
+
+    async person(id: string): Promise<PersonDetails | null> {
+      if (!/^\d{1,12}$/.test(id)) return null;
+      const person = (await request(`/person/${id}`, { append_to_response: 'combined_credits' })) as {
+        name?: string; birthday?: string | null; deathday?: string | null; place_of_birth?: string | null; biography?: string; profile_path?: string | null;
+        combined_credits?: { cast?: { media_type?: string; title?: string; name?: string; release_date?: string; first_air_date?: string; vote_count?: number; character?: string }[] };
+      } | null;
+      if (!person) return null;
+      const seen = new Set<string>();
+      const knownFor: KnownFor[] = [];
+      for (const credit of [...(person.combined_credits?.cast ?? [])].sort((a, b) => (b.vote_count ?? 0) - (a.vote_count ?? 0))) {
+        const title = str(credit.title ?? credit.name, 200);
+        // Talk-show and award appearances as "Self" aren't roles.
+        if (!title || /^(self|himself|herself|themselves)\b/i.test(credit.character ?? '') || seen.has(title)) continue;
+        seen.add(title);
+        knownFor.push({ title, year: yearOf(credit.release_date ?? credit.first_air_date), kind: credit.media_type === 'tv' ? 'show' : 'movie' });
+        if (knownFor.length >= 20) break;
+      }
+      return {
+        name: str(person.name, 120),
+        birthDate: isoDate(person.birthday),
+        deathDate: isoDate(person.deathday),
+        birthplace: str(person.place_of_birth, 200),
+        bio: str(person.biography, 4000),
+        bioSource: person.biography ? 'TMDB' : null,
+        photoUrl: safeImagePath(person.profile_path) ? `${IMAGES}/h632${person.profile_path}` : null,
+        knownFor,
       };
     },
 

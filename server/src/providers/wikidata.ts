@@ -8,10 +8,103 @@
  * Wikidata's language-neutral `mul` label, which many names and titles now use. Wikimedia asks automated clients for a
  * descriptive User-Agent, which {@link getJson} sends.
  */
-import { type Candidate, type Details, getJson, type Kind, type Provider, str, yearOf } from './types.ts';
+import { type Candidate, type Details, getJson, isoDate, type Kind, type KnownFor, normalizeTitle, type PersonDetails, type Provider, str, yearOf } from './types.ts';
 
 const WIKIDATA = 'https://www.wikidata.org';
 const WIKIPEDIA = 'https://en.wikipedia.org/api/rest_v1/page/summary/';
+const SPARQL = 'https://query.wikidata.org/sparql';
+
+/** Runs a SPARQL query on the Wikidata Query Service and returns its result rows. */
+async function sparql(query: string): Promise<Record<string, { value?: string }>[]> {
+  const data = (await getJson(`${SPARQL}?format=json&query=${encodeURIComponent(query)}`, { Accept: 'application/sparql-results+json' })) as { results?: { bindings?: Record<string, { value?: string }>[] } } | null;
+  return data?.results?.bindings ?? [];
+}
+
+/** A Commons file URL from the query service, as a sized HTTPS thumbnail URL. */
+function commonsThumb(url: string | undefined, width: number): string | null {
+  if (!url || !/^https?:\/\/commons\.wikimedia\.org\/wiki\/Special:FilePath\//.test(url)) return null;
+  return `${url.replace(/^http:/, 'https:')}?width=${width}`;
+}
+
+/** Portrait photos for a set of people, by Wikidata id. */
+async function photos(ids: string[]): Promise<Map<string, string>> {
+  const result = new Map<string, string>();
+  const valid = ids.filter(id => /^Q\d{1,12}$/.test(id));
+  if (!valid.length) return result;
+  for (const row of await sparql(`SELECT ?p ?img WHERE { VALUES ?p { ${valid.map(id => `wd:${id}`).join(' ')} } ?p wdt:P18 ?img }`)) {
+    const id = row.p?.value?.split('/').pop();
+    const thumb = commonsThumb(row.img?.value, 300);
+    if (id && thumb && !result.has(id)) result.set(id, thumb);
+  }
+  return result;
+}
+
+const PERFORMER = /\b(actor|actress|comedian|presenter|host|singer|performer|voice|filmmaker|director|screenwriter|model|musician|rapper|writer|dancer|stunt)/i;
+
+/**
+ * The Wikidata person behind a name credited elsewhere (TVmaze has no
+ * biographies). A wrong bio is worse than none: the label must match the name
+ * exactly and the description must be a performer's; with a known birth date
+ * the dates must agree, and without one only a single such person is accepted.
+ */
+export async function findPerson(name: string, birthDate: string | null): Promise<string | null> {
+  const data = (await getJson(`${WIKIDATA}/w/api.php?action=wbsearchentities&format=json&language=en&uselang=en&type=item&limit=10&search=${encodeURIComponent(name)}`)) as { search?: { id?: string; label?: string; description?: string }[] } | null;
+  const target = normalizeTitle(name);
+  const matches = (data?.search ?? []).filter(result => typeof result.id === 'string' && /^Q\d+$/.test(result.id) && normalizeTitle(result.label ?? '') === target && PERFORMER.test(result.description ?? ''));
+  if (!matches.length) return null;
+  if (!birthDate) return matches.length === 1 ? matches[0]!.id! : null;
+  const rows = await sparql(`SELECT ?p ?born WHERE { VALUES ?p { ${matches.map(match => `wd:${match.id}`).join(' ')} } ?p wdt:P569 ?born }`);
+  const agreeing = rows.filter(row => isoDate(row.born?.value) === birthDate).map(row => row.p?.value?.split('/').pop());
+  return agreeing.length === 1 ? agreeing[0]! : null;
+}
+
+/** A person's details from Wikidata and their English Wikipedia article. */
+export async function wikidataPerson(id: string): Promise<PersonDetails | null> {
+  if (!/^Q\d{1,12}$/.test(id)) return null;
+  const data = (await getJson(`${WIKIDATA}/wiki/Special:EntityData/${id}.json`)) as { entities?: Record<string, Entity> } | null;
+  const entity = data?.entities?.[id] ?? Object.values(data?.entities ?? {})[0];
+  if (!entity) return null;
+  const value = (property: string) => claims(entity, property)[0]?.mainsnak?.datavalue?.value;
+  const placeId = itemId(value('P19'));
+  const places = placeId ? await labels([placeId]) : new Map<string, string>();
+  let bio: string | null = null;
+  let photoUrl: string | null = null;
+  const article = entity.sitelinks?.enwiki?.title;
+  if (article) {
+    const summary = (await getJson(WIKIPEDIA + encodeURIComponent(article.replace(/ /g, '_')))) as { extract?: string; thumbnail?: { source?: string }; originalimage?: { source?: string } } | null;
+    bio = str(summary?.extract, 3000);
+    photoUrl = str(summary?.thumbnail?.source, 500) ?? str(summary?.originalimage?.source, 500);
+  }
+  const commonsFile = typeof value('P18') === 'string' ? (value('P18') as string) : null;
+  if (!photoUrl && commonsFile) photoUrl = `https://commons.wikimedia.org/wiki/Special:FilePath/${encodeURIComponent(commonsFile)}?width=500`;
+
+  // Films and series they were cast in, newest first.
+  const rows = await sparql(`SELECT ?work ?workLabel ?date ?type WHERE {
+    ?work wdt:P161 wd:${id} . ?work wdt:P31 ?type . VALUES ?type { wd:Q11424 wd:Q5398426 }
+    OPTIONAL { ?work wdt:P577 ?date }
+    SERVICE wikibase:label { bd:serviceParam wikibase:language "en,mul". }
+  } ORDER BY DESC(?date) LIMIT 80`);
+  const seen = new Set<string>();
+  const knownFor: KnownFor[] = [];
+  for (const row of rows) {
+    const work = row.work?.value ?? '';
+    const title = str(row.workLabel?.value, 200);
+    if (!title || seen.has(work) || /^Q\d+$/.test(title)) continue;
+    seen.add(work);
+    knownFor.push({ title, year: yearOf(row.date?.value), kind: row.type?.value?.endsWith('Q5398426') ? 'show' : 'movie' });
+    if (knownFor.length >= 20) break;
+  }
+  return {
+    name: str(labelOf(entity), 120),
+    birthDate: isoDate((value('P569') as { time?: string } | undefined)?.time),
+    deathDate: isoDate((value('P570') as { time?: string } | undefined)?.time),
+    birthplace: placeId ? places.get(placeId) ?? null : null,
+    bio,
+    bioSource: bio ? 'Wikipedia' : null,
+    photoUrl,
+    knownFor,
+  };
+}
 
 interface Claim {
   mainsnak?: { datavalue?: { value?: unknown } };
@@ -101,10 +194,11 @@ export function wikidataProvider(): Provider {
       const dates = claims(entity, 'P577').map(claim => (claim.mainsnak?.datavalue?.value as { time?: string } | undefined)?.time).filter((time): time is string => !!time).sort();
       const genres = [...new Set(genreIds.map(genre => names.get(genre)).filter((label): label is string => !!label).map(genreName).filter((name): name is string => !!name))].slice(0, 6);
       const contentRating = ratingIds.map(rating => mpaa(names.get(rating) ?? '')).find(Boolean) ?? null;
+      const portraits = await photos(castIds.filter((castId): castId is string => !!castId));
       const cast = castIds.flatMap((castId, index) => {
         const name = castId ? names.get(castId) : undefined;
         const role = roleIds[index] ? names.get(roleIds[index]!) : undefined;
-        return name ? [{ name: name.slice(0, 80), character: role?.slice(0, 80) ?? null }] : [];
+        return name ? [{ name: name.slice(0, 80), character: role?.slice(0, 80) ?? null, personId: castId!, photoUrl: portraits.get(castId!) ?? null }] : [];
       });
 
       // The English article gives the description and usually the poster.
@@ -134,5 +228,7 @@ export function wikidataProvider(): Provider {
         backdropUrl: null,
       };
     },
+
+    person: wikidataPerson,
   };
 }

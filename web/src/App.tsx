@@ -11,6 +11,7 @@ import { AuthPage } from './pages/Auth';
 import { DetailPage } from './pages/Detail';
 import { HomePage } from './pages/Home';
 import { LibraryPage } from './pages/Library';
+import { PersonPage } from './pages/Person';
 import { PlayerPage } from './pages/Player';
 import { SearchPage } from './pages/Search';
 import { SettingsPage } from './pages/Settings';
@@ -55,6 +56,7 @@ export function App() {
   let page;
   if (path.startsWith('/watch/')) page = <PlayerPage key={location} id={id('/watch/')} />;
   else if (path.startsWith('/library/')) page = <LibraryPage key={path} id={id('/library/')} />;
+  else if (path.startsWith('/person/')) page = <PersonPage key={path} id={id('/person/')} />;
   else if (path.startsWith('/item/')) page = <DetailPage key={path} id={id('/item/')} user={user} />;
   else if (path === '/search') page = <SearchPage key={location} />;
   else if (path.startsWith('/settings')) page = <SettingsPage user={user} tab={path.split('/')[2] ?? ''} metadataEnabled={status.metadataEnabled} onUserChanged={updated => setStatus({ ...status, user: updated })} />;

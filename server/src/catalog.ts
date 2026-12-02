@@ -7,6 +7,7 @@ import { scopeSql } from './access.ts';
 import type { User } from './auth.ts';
 import type { Db } from './db.ts';
 import type { MediaInfo } from './probe.ts';
+import { normalizeTitle } from './providers/types.ts';
 
 /** How the browser can play a file before transcoding exists. */
 export type Playability = 'direct' | 'maybe' | 'unsupported';
@@ -38,8 +39,21 @@ export interface ItemView {
 /** Fields only the detail page needs. */
 export interface ItemExtras {
   tagline: string | null;
-  cast: { name: string; character: string | null }[];
+  cast: { id: number | null; name: string; character: string | null; photo: string | null }[];
   matchLocked: boolean;
+}
+
+export interface PersonView {
+  id: number;
+  name: string;
+  photo: string | null;
+  birthDate: string | null;
+  deathDate: string | null;
+  birthplace: string | null;
+  bio: string | null;
+  bioSource: string | null;
+  inLibrary: (ItemView & { character: string | null })[];
+  knownFor: { title: string; year: number | null; kind: 'movie' | 'show' }[];
 }
 
 interface Row {
@@ -140,18 +154,80 @@ export function getItem(db: Db, viewer: User, id: number): ItemView | null {
 
 export function itemExtras(db: Db, id: number): ItemExtras {
   const row = db.prepare('SELECT tagline, cast_members, match_locked FROM items WHERE id = ?').get(id) as { tagline: string | null; cast_members: string | null; match_locked: number } | undefined;
+  const linked = db.prepare('SELECT p.id, p.name, p.photo, ip.character FROM item_people ip JOIN people p ON p.id = ip.person_id WHERE ip.item_id = ? ORDER BY ip.position').all(id) as
+    { id: number; name: string; photo: string | null; character: string | null }[];
+  if (linked.length) {
+    return {
+      tagline: row?.tagline ?? null,
+      cast: linked.map(person => ({ id: person.id, name: person.name, character: person.character, photo: person.photo ? `/api/people/${person.id}/photo` : null })),
+      matchLocked: row?.match_locked === 1,
+    };
+  }
+  // Titles looked up before people were linked keep their plain cast list until refreshed.
   let cast: ItemExtras['cast'] = [];
   try {
     const value: unknown = row?.cast_members ? JSON.parse(row.cast_members) : [];
     if (Array.isArray(value)) {
       cast = value
         .filter((member): member is { name: string; character?: string | null } => !!member && typeof member === 'object' && typeof (member as { name?: unknown }).name === 'string')
-        .map(member => ({ name: member.name, character: typeof member.character === 'string' ? member.character : null }));
+        .map(member => ({ id: null, name: member.name, character: typeof member.character === 'string' ? member.character : null, photo: null }));
     }
   } catch {
     cast = [];
   }
   return { tagline: row?.tagline ?? null, cast, matchLocked: row?.match_locked === 1 };
+}
+
+/** The titles a person appears in that `viewer` may see, as top-level movies and shows. */
+function personTitles(db: Db, viewer: User, personId: number): { id: number; character: string | null }[] {
+  const rows = db.prepare(
+    `SELECT COALESCE(i.parent_id, i.id) AS id, ip.character FROM item_people ip JOIN items i ON i.id = ip.item_id LEFT JOIN items s ON s.id = i.parent_id
+     WHERE ip.person_id = ?${scopeSql(viewer)} ORDER BY i.year DESC`,
+  ).all(personId) as { id: number; character: string | null }[];
+  const seen = new Set<number>();
+  return rows.filter(row => !seen.has(row.id) && seen.add(row.id));
+}
+
+/** Whether `viewer` may see this person: only through a title they may see. */
+export function canSeePerson(db: Db, viewer: User, personId: number): boolean {
+  return personTitles(db, viewer, personId).length > 0;
+}
+
+export function personPhoto(db: Db, personId: number): string | null {
+  return (db.prepare('SELECT photo FROM people WHERE id = ?').get(personId) as { photo: string | null } | undefined)?.photo ?? null;
+}
+
+export function getPerson(db: Db, viewer: User, personId: number): PersonView | null {
+  const row = db.prepare('SELECT id, name, photo, birth_date, death_date, birthplace, bio, bio_source, known_for FROM people WHERE id = ?').get(personId) as {
+    id: number; name: string; photo: string | null; birth_date: string | null; death_date: string | null; birthplace: string | null; bio: string | null; bio_source: string | null; known_for: string | null;
+  } | undefined;
+  if (!row) return null;
+  const titles = personTitles(db, viewer, personId);
+  if (!titles.length) return null;
+  const inLibrary = titles.flatMap(title => {
+    const item = getItem(db, viewer, title.id);
+    return item ? [{ ...item, character: title.character }] : [];
+  });
+  const owned = new Set(inLibrary.map(item => normalizeTitle(item.title)));
+  let knownFor: PersonView['knownFor'] = [];
+  try {
+    const value: unknown = row.known_for ? JSON.parse(row.known_for) : [];
+    if (Array.isArray(value)) knownFor = (value as PersonView['knownFor']).filter(work => typeof work?.title === 'string' && !owned.has(normalizeTitle(work.title)));
+  } catch {
+    knownFor = [];
+  }
+  return {
+    id: row.id,
+    name: row.name,
+    photo: row.photo ? `/api/people/${row.id}/photo` : null,
+    birthDate: row.birth_date,
+    deathDate: row.death_date,
+    birthplace: row.birthplace,
+    bio: row.bio,
+    bioSource: row.bio_source,
+    inLibrary,
+    knownFor,
+  };
 }
 
 /** Adds an item to the user's list, or takes it off. */

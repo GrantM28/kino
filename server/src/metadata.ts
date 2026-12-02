@@ -25,14 +25,16 @@ import { parseTitle, sortTitle } from './parse.ts';
 import { tmdbProvider } from './providers/tmdb.ts';
 import { tvmazeProvider } from './providers/tvmaze.ts';
 import { bestCandidate, type Candidate, type Details, type Kind, NetworkError, normalizeGenres, type Provider, type SourceName, USER_AGENT } from './providers/types.ts';
-import { wikidataProvider } from './providers/wikidata.ts';
+import { findPerson, wikidataPerson, wikidataProvider } from './providers/wikidata.ts';
+import type { CastMember, PersonDetails } from './providers/types.ts';
 
 const POSTER_NAMES = ['poster', 'folder', 'cover'];
 const BACKDROP_NAMES = ['fanart', 'backdrop', 'background'];
 const IMAGE_EXTENSIONS = ['.jpg', '.jpeg', '.png', '.webp'];
-const IMAGE_HOSTS = new Set(['image.tmdb.org', 'static.tvmaze.com', 'upload.wikimedia.org', 'commons.wikimedia.org']);
+const IMAGE_HOSTS = new Set(['image.tmdb.org', 'static.tvmaze.com', 'upload.wikimedia.org', 'thumb.wikimedia.org', 'commons.wikimedia.org']);
 const IMAGE_TYPES: Record<string, string> = { 'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '.webp' };
 const MAX_IMAGE_BYTES = 15 * 1024 * 1024;
+const PERSON_TTL_MS = 30 * 86_400_000;
 
 interface PendingItem {
   id: number;
@@ -154,6 +156,7 @@ export class MetadataService {
     }
     const { provider, details } = found;
     this.store(item.id, details);
+    await this.linkCast(item.id, details.source, details.cast);
     if (!localPoster && details.posterUrl) await this.saveImage(item.id, 'poster', details.posterUrl, `${item.id}-poster`);
     if (!localBackdrop && details.backdropUrl) await this.saveImage(item.id, 'backdrop', details.backdropUrl, `${item.id}-backdrop`);
     if (item.kind === 'show' && provider.episodes) await this.refreshEpisodes(item.id, provider, details.id);
@@ -261,13 +264,19 @@ export class MetadataService {
    * (the item keeps whatever artwork it had).
    */
   private async saveImage(itemId: number, column: 'poster' | 'backdrop', url: string, baseName: string): Promise<void> {
+    const name = await this.download(url, baseName);
+    if (name) this.setImage(itemId, column, name);
+  }
+
+  /** Downloads an image under the rules above; returns its file name, or null if it was refused. */
+  private async download(url: string, baseName: string): Promise<string | null> {
     let parsed: URL;
     try {
       parsed = new URL(url);
     } catch {
-      return;
+      return null;
     }
-    if (parsed.protocol !== 'https:' || !IMAGE_HOSTS.has(parsed.hostname)) return;
+    if (parsed.protocol !== 'https:' || !IMAGE_HOSTS.has(parsed.hostname)) return null;
     let response: Response;
     try {
       response = await fetch(parsed, { headers: { 'User-Agent': USER_AGENT, Accept: 'image/*' }, signal: AbortSignal.timeout(30_000), redirect: 'follow' });
@@ -280,13 +289,73 @@ export class MetadataService {
     const declared = Number(response.headers.get('content-length'));
     if (!response.ok || !IMAGE_HOSTS.has(finalHost) || !extension || declared > MAX_IMAGE_BYTES) {
       await response.body?.cancel().catch(() => {});
-      return;
+      return null;
     }
     const bytes = Buffer.from(await response.arrayBuffer());
-    if (bytes.length > MAX_IMAGE_BYTES || bytes.length === 0) return;
+    if (bytes.length > MAX_IMAGE_BYTES || bytes.length === 0) return null;
     const name = `${baseName}${extension}`;
     await fs.writeFile(path.join(this.imageDir, name), bytes);
-    this.setImage(itemId, column, name);
+    return name;
+  }
+
+  // ---- People -----------------------------------------------------------------
+
+  /**
+   * Links a title to its cast, creating people as needed (one per source and
+   * id), and downloads a portrait for anyone who has none yet. Cast members a
+   * source gave no id for are linked by name under that source.
+   */
+  private async linkCast(itemId: number, source: SourceName, cast: CastMember[]): Promise<void> {
+    this.db.prepare('DELETE FROM item_people WHERE item_id = ?').run(itemId);
+    for (const [position, member] of cast.entries()) {
+      const sourceId = member.personId ?? `name:${member.name.toLowerCase()}`;
+      this.db.prepare('INSERT INTO people (source, source_id, name, photo_url) VALUES (?, ?, ?, ?) ON CONFLICT (source, source_id) DO UPDATE SET name = excluded.name, photo_url = COALESCE(excluded.photo_url, photo_url)').run(
+        source, sourceId, member.name, member.photoUrl ?? null,
+      );
+      const person = this.db.prepare('SELECT id, photo, photo_url FROM people WHERE source = ? AND source_id = ?').get(source, sourceId) as { id: number; photo: string | null; photo_url: string | null };
+      this.db.prepare('INSERT OR REPLACE INTO item_people (item_id, person_id, character, position) VALUES (?, ?, ?, ?)').run(itemId, person.id, member.character, position);
+      if (!person.photo && person.photo_url) {
+        const name = await this.download(person.photo_url, `person-${person.id}`);
+        if (name) this.db.prepare('UPDATE people SET photo = ? WHERE id = ?').run(name, person.id);
+      }
+    }
+  }
+
+  /**
+   * A person's details, fetched the first time they are asked for and again
+   * after {@link PERSON_TTL_MS}. TVmaze has no biographies, so its people are
+   * matched to Wikidata (strictly; see `findPerson`) for one. Returns false if
+   * no source could be reached (try again later).
+   */
+  async refreshPerson(personId: number): Promise<boolean> {
+    const row = this.db.prepare('SELECT id, source, source_id, name, birth_date, details_checked_at, photo FROM people WHERE id = ?').get(personId) as {
+      id: number; source: string; source_id: string; name: string; birth_date: string | null; details_checked_at: number | null; photo: string | null;
+    } | undefined;
+    if (!row) return false;
+    if (row.details_checked_at && Date.now() - row.details_checked_at < PERSON_TTL_MS) return true;
+    let details: PersonDetails | null = null;
+    try {
+      const provider = this.providers.find(candidate => candidate.name === row.source) ?? (row.source === 'wikidata' ? { person: wikidataPerson } : null);
+      if (provider?.person && !row.source_id.startsWith('name:')) details = await provider.person(row.source_id);
+      if (!details?.bio) {
+        const wikidataId = row.source === 'wikidata' && !row.source_id.startsWith('name:') ? row.source_id : await findPerson(details?.name ?? row.name, details?.birthDate ?? row.birth_date);
+        const fromWikidata = wikidataId && wikidataId !== row.source_id ? await wikidataPerson(wikidataId) : null;
+        if (fromWikidata) {
+          details = details
+            ? { ...details, bio: fromWikidata.bio, bioSource: fromWikidata.bioSource, birthplace: fromWikidata.birthplace ?? details.birthplace, photoUrl: details.photoUrl ?? fromWikidata.photoUrl, knownFor: details.knownFor.length ? details.knownFor : fromWikidata.knownFor }
+            : fromWikidata;
+        }
+      }
+    } catch (error) {
+      if (error instanceof NetworkError) return false;
+      console.warn(`[metadata] person ${row.name}: ${(error as Error).message}`);
+    }
+    let photo = row.photo;
+    if (details?.photoUrl) photo = (await this.download(details.photoUrl, `person-${row.id}`).catch(() => null)) ?? photo;
+    this.db.prepare(
+      `UPDATE people SET birth_date = ?, death_date = ?, birthplace = ?, bio = ?, bio_source = ?, known_for = ?, photo = ?, details_checked_at = ? WHERE id = ?`,
+    ).run(details?.birthDate ?? row.birth_date, details?.deathDate ?? null, details?.birthplace ?? null, details?.bio ?? null, details?.bioSource ?? null, JSON.stringify(details?.knownFor ?? []), photo, Date.now(), row.id);
+    return true;
   }
 
   private async copyLocal(file: string, baseName: string): Promise<string> {
