@@ -9,7 +9,7 @@ import { api, type Preferences } from './api';
 
 export const DEFAULT_PREFERENCES: Preferences = {
   theme: 'midnight',
-  accent: '#f5b942',
+  accent: '#f5a300',
   cardSize: 'medium',
   homeRows: ['continue', 'mylist', 'recentMovies', 'recentShows', 'genres'],
   showHero: true,
@@ -20,7 +20,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   reduceMotion: false,
 };
 
-export const ACCENTS = ['#f5b942', '#ff6b6b', '#ff8fab', '#b388ff', '#6c8cff', '#38bdf8', '#2dd4bf', '#4ade80'];
+export const ACCENTS = ['#f5a300', '#ff3b30', '#ff6a00', '#e8e8e8', '#00c46a', '#00a3ff', '#3d5afe', '#e0007a'];
 
 const CARD_WIDTHS = { small: '128px', medium: '160px', large: '200px' };
 

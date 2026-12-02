@@ -20,7 +20,7 @@ export interface Preferences {
 
 export const DEFAULT_PREFERENCES: Preferences = {
   theme: 'midnight',
-  accent: '#f5b942',
+  accent: '#f5a300',
   cardSize: 'medium',
   homeRows: ['continue', 'mylist', 'recentMovies', 'recentShows', 'genres'],
   showHero: true,
