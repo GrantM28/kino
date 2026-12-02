@@ -7,6 +7,7 @@ import { test } from 'node:test';
 import { type ClientCapabilities, cleanCapabilities, decidePlayback } from '../src/playback.ts';
 import { type MediaInfo, parseProbe, probe } from '../src/probe.ts';
 import { buildPlaylist, ffmpegArgs, SEGMENT_SECONDS, toneMapFilter } from '../src/transcode.ts';
+import { tileHeight, trickplayArgs } from '../src/trickplay.ts';
 import { startServer } from './helpers.ts';
 
 const CHROME: ClientCapabilities = { containers: ['mp4', 'webm', 'mkv'], videoCodecs: ['h264', 'vp9', 'av1'], audioCodecs: ['aac', 'mp3', 'opus', 'flac'], tenBit: true, nativeHls: false };
@@ -207,6 +208,44 @@ test('an HDR10 file converts to SDR BT.709', { skip: hasX265 ? false : 'ffmpeg w
     const stream = JSON.parse(execFileSync('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=pix_fmt,color_transfer,color_primaries', '-of', 'json', out], { encoding: 'utf8' })).streams[0];
     assert.equal(stream.pix_fmt, 'yuv420p');
     assert.notEqual(stream.color_transfer, 'smpte2084', 'no longer PQ (HDR)');
+  } finally {
+    await server.close();
+    fs.rmSync(media, { recursive: true, force: true });
+  }
+});
+
+test('trickplay keeps the aspect ratio and only reads local files', () => {
+  assert.equal(tileHeight(1920, 1080), 136);
+  assert.equal(tileHeight(1920, 800), 100);
+  assert.equal(tileHeight(undefined, undefined), 136);
+  const args = trickplayArgs('/media/a b.mkv', '/data/t/sheet-%04d.jpg', 136);
+  assert.ok(args.includes('/media/a b.mkv'));
+  assert.ok(args.join(' ').includes('-protocol_whitelist file'));
+  assert.ok(args.join(' ').includes('-skip_frame nokey'));
+  assert.ok(args.includes('fps=1/10,scale=240:136,tile=10x10'));
+});
+
+test('seek-bar thumbnails are generated on first request and served as sprite sheets', { skip: hasFfmpeg ? false : 'ffmpeg is not installed here' }, async () => {
+  const media = fs.mkdtempSync(path.join(os.tmpdir(), 'kino-trick-'));
+  const file = path.join(media, 'Short (2020).mp4');
+  execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', 'testsrc=size=320x180:rate=24:duration=25', '-c:v', 'libx264', '-g', '48', '-pix_fmt', 'yuv420p', file]);
+  const server = await startServer({ FFMPEG_PATH: 'ffmpeg', FFPROBE_PATH: 'ffprobe', LIBRARY_ROOTS: media });
+  try {
+    const client = server.client();
+    await client.call('POST', '/api/setup', { username: 'owner', password: 'correct horse battery', setupCode: server.app.context.setupCode });
+    await client.call('POST', '/api/libraries', { name: 'Movies', kind: 'movies', path: media });
+    await server.app.libraries.idle();
+    const item = (await client.call('GET', '/api/search?q=short')).data[0];
+    assert.equal((await client.call('GET', `/api/items/${item.id}/trickplay`)).status, 202);
+    await server.app.context.trickplay.idle();
+    const ready = await client.call('GET', `/api/items/${item.id}/trickplay`);
+    assert.equal(ready.status, 200);
+    assert.deepEqual({ ...ready.data.manifest }, { interval: 10, width: 240, height: 136, columns: 10, rows: 10, sheets: 1, count: 3 });
+    const sheet = await fetch(`${server.base}/api/items/${item.id}/trickplay/0.jpg`, { headers: { cookie: client.cookie } });
+    assert.equal(sheet.status, 200);
+    assert.equal(sheet.headers.get('content-type'), 'image/jpeg');
+    assert.equal((await client.call('GET', `/api/items/${item.id}/trickplay/7.jpg`)).status, 404);
+    assert.equal((await client.call('GET', `/api/items/${item.id}/trickplay/..%2Fmanifest.json`)).status, 404);
   } finally {
     await server.close();
     fs.rmSync(media, { recursive: true, force: true });

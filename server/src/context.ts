@@ -17,6 +17,7 @@ import type { LibraryManager } from './libraries.ts';
 import type { MetadataService } from './metadata.ts';
 import { clientIp, RateLimiter } from './security.ts';
 import type { Transcoder } from './transcode.ts';
+import type { TrickplayService } from './trickplay.ts';
 
 export interface PendingTwoFactor {
   userId: number;
@@ -32,6 +33,7 @@ export interface Context {
   libraries: LibraryManager;
   metadata: MetadataService;
   transcoder: Transcoder;
+  trickplay: TrickplayService;
   /** Failed sign-ins per client address, and per username across all addresses. */
   loginByIp: RateLimiter;
   loginByUser: RateLimiter;
@@ -57,7 +59,7 @@ export function newSetupCode(): string {
   return `${chars.slice(0, 4)}-${chars.slice(4, 8)}-${chars.slice(8, 12)}`;
 }
 
-export function createContext(parts: Pick<Context, 'db' | 'config' | 'router' | 'libraries' | 'metadata' | 'transcoder'>): Context {
+export function createContext(parts: Pick<Context, 'db' | 'config' | 'router' | 'libraries' | 'metadata' | 'transcoder' | 'trickplay'>): Context {
   const { db, config } = parts;
   // The __Host- prefix makes browsers refuse the cookie unless it is Secure, host-only, and for path /.
   const cookieName = config.https ? '__Host-kino_session' : 'kino_session';

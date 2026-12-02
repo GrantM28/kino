@@ -35,6 +35,8 @@ export interface Config {
   /** VA-API / QSV render device. */
   renderDevice: string;
   maxTranscodes: number;
+  /** Generate seek-bar preview thumbnails the first time a title is played. */
+  trickplay: boolean;
 }
 
 const KNOWN_SOURCES = ['tmdb', 'tvmaze', 'wikidata'];
@@ -79,5 +81,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     hardwareAcceleration: acceleration as HardwareAcceleration,
     renderDevice: env.RENDER_DEVICE ?? '/dev/dri/renderD128',
     maxTranscodes,
+    trickplay: env.TRICKPLAY === undefined ? true : flag(env.TRICKPLAY),
   };
 }

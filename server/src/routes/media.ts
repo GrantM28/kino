@@ -219,6 +219,26 @@ export function mediaRoutes(ctx: Context): void {
     sendJson(res, 200, { ok: true });
   });
 
+  router.add('GET', '/api/items/:id/trickplay', (req, res, params) => {
+    const { user } = ctx.requireUser(req);
+    const file = playableFile(db, ctx.idParam(params.id));
+    if (!file) throw new HttpError(404, 'Not found.');
+    requireAccess(user, file.id);
+    const status = ctx.trickplay.status(file);
+    sendJson(res, 'manifest' in status ? 200 : status.pending ? 202 : 404, status);
+  });
+
+  router.add('GET', '/api/items/:id/trickplay/:sheet', async (req, res, params) => {
+    const { user } = ctx.requireUser(req);
+    const file = playableFile(db, ctx.idParam(params.id));
+    const match = /^(\d{1,4})\.jpg$/.exec(params.sheet ?? '');
+    if (!file || !match) throw new HttpError(404, 'Not found.');
+    requireAccess(user, file.id);
+    const sheet = ctx.trickplay.sheet(file, Number(match[1]));
+    if (!sheet) throw new HttpError(404, 'Not found.');
+    await sendFile(req, res, sheet, 'private, max-age=604800');
+  });
+
   router.add('GET', '/api/items/:id/stream', async (req, res, params) => {
     const { user } = ctx.requireUser(req);
     const file = playableFile(db, ctx.idParam(params.id));
