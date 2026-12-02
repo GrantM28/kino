@@ -177,12 +177,15 @@ export function DetailPage({ id, user }: { id: number; user: User }) {
             <div className="cast">
               <h3>Cast</h3>
               <ul>
-                {detail.cast.slice(0, 10).map(member => (
-                  <li key={member.name + (member.character ?? '')}>
-                    <span className="avatar small" aria-hidden="true">{member.name.split(' ').map(part => part[0]).slice(0, 2).join('')}</span>
-                    <span><strong>{member.name}</strong>{member.character && <span className="muted small">{member.character}</span>}</span>
-                  </li>
-                ))}
+                {detail.cast.slice(0, 12).map(member => {
+                  const body = (
+                    <>
+                      {member.photo ? <img className="cast-photo" src={member.photo} alt="" loading="lazy" /> : <span className="cast-photo initials" aria-hidden="true">{member.name.split(' ').map(part => part[0]).slice(0, 2).join('')}</span>}
+                      <span className="cast-name"><strong>{member.name}</strong>{member.character && <span className="muted small">{member.character}</span>}</span>
+                    </>
+                  );
+                  return <li key={member.name + (member.character ?? '')}>{member.id ? <Link to={`/person/${member.id}`} className="cast-link">{body}</Link> : <span className="cast-link">{body}</span>}</li>;
+                })}
               </ul>
             </div>
           )}

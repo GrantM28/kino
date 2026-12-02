@@ -29,9 +29,35 @@ export interface Details {
   genres: string[];
   rating: number | null;
   contentRating: string | null;
-  cast: { name: string; character: string | null }[];
+  cast: CastMember[];
   posterUrl: string | null;
   backdropUrl: string | null;
+}
+
+/** One credited actor: who they are at the source (for their page) and a photo if the source has one. */
+export interface CastMember {
+  name: string;
+  character: string | null;
+  personId?: string;
+  photoUrl?: string | null;
+}
+
+export interface KnownFor {
+  title: string;
+  year: number | null;
+  kind: 'movie' | 'show';
+}
+
+export interface PersonDetails {
+  name: string | null;
+  birthDate: string | null;
+  deathDate: string | null;
+  birthplace: string | null;
+  bio: string | null;
+  /** Where the biography text came from, for attribution ("Wikipedia", "TMDB"). */
+  bioSource: string | null;
+  photoUrl: string | null;
+  knownFor: KnownFor[];
 }
 
 export interface EpisodeDetails {
@@ -51,6 +77,16 @@ export interface Provider {
   details(kind: Kind, id: string): Promise<Details | null>;
   /** Episode titles, descriptions and stills for the given seasons of a show. */
   episodes?(id: string, seasons: number[]): Promise<EpisodeDetails[]>;
+  /** Details for a person this source credited in a cast. */
+  person?(id: string): Promise<PersonDetails | null>;
+}
+
+/** A date as `YYYY-MM-DD`, or null; accepts Wikidata's `+1974-08-09T00:00:00Z` form. */
+export function isoDate(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const match = /^\+?(\d{4})-(\d{2})-(\d{2})/.exec(value);
+  if (!match || match[2] === '00' || match[3] === '00') return null;
+  return `${match[1]}-${match[2]}-${match[3]}`;
 }
 
 /** A failure worth retrying on a later scan (unreachable, rate limited, server error). */

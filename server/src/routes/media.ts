@@ -7,7 +7,7 @@ import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
-  becauseYouWatched, byGenre, continueWatching, episodes, genreCounts, getItem, itemExtras, libraryItems, myList, nextEpisode, playableFile, recentlyAdded, saveProgress, search,
+  becauseYouWatched, byGenre, canSeePerson, continueWatching, getPerson, personPhoto, episodes, genreCounts, getItem, itemExtras, libraryItems, myList, nextEpisode, playableFile, recentlyAdded, saveProgress, search,
   setInList, setWatched, similar,
 } from '../catalog.ts';
 import { canAccess, canSeeLibrary } from '../access.ts';
@@ -296,6 +296,25 @@ export function mediaRoutes(ctx: Context): void {
       fs.renameSync(temporary, cached);
     }
     await sendFile(req, res, cached, 'private, max-age=3600');
+  });
+
+  router.add('GET', '/api/people/:id', async (req, res, params) => {
+    const { user } = ctx.requireUser(req);
+    const id = ctx.idParam(params.id);
+    // Hidden and missing people look the same to a restricted user.
+    if (!canSeePerson(db, user, id)) throw new HttpError(404, 'Not found.');
+    await ctx.metadata.refreshPerson(id);
+    const person = getPerson(db, user, id);
+    if (!person) throw new HttpError(404, 'Not found.');
+    sendJson(res, 200, person);
+  });
+
+  router.add('GET', '/api/people/:id/photo', async (req, res, params) => {
+    const { user } = ctx.requireUser(req);
+    const id = ctx.idParam(params.id);
+    const photo = canSeePerson(db, user, id) ? personPhoto(db, id) : null;
+    if (!photo || !/^person-\d{1,12}\.(jpg|png|webp)$/.test(photo)) throw new HttpError(404, 'Not found.');
+    await sendFile(req, res, path.join(ctx.metadata.imagesPath, photo), 'private, max-age=86400');
   });
 
   router.add('GET', '/api/images/:name', async (req, res, params) => {

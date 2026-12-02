@@ -129,6 +129,34 @@ const MIGRATIONS: string[] = [
   -- Titles looked up before the keyless sources existed get another try.
   UPDATE items SET metadata_checked_at = NULL WHERE kind IN ('movie', 'show') AND metadata_id IS NULL;
   `,
+  `
+  CREATE TABLE people (
+    id INTEGER PRIMARY KEY,
+    source TEXT NOT NULL,
+    source_id TEXT NOT NULL,
+    name TEXT NOT NULL,
+    photo TEXT,
+    photo_url TEXT,
+    birth_date TEXT,
+    death_date TEXT,
+    birthplace TEXT,
+    bio TEXT,
+    bio_source TEXT,
+    known_for TEXT,
+    details_checked_at INTEGER,
+    UNIQUE (source, source_id)
+  );
+  CREATE TABLE item_people (
+    item_id INTEGER NOT NULL REFERENCES items(id) ON DELETE CASCADE,
+    person_id INTEGER NOT NULL REFERENCES people(id) ON DELETE CASCADE,
+    character TEXT,
+    position INTEGER NOT NULL,
+    PRIMARY KEY (item_id, person_id)
+  );
+  CREATE INDEX item_people_person ON item_people(person_id);
+  -- Fetch cast again so it links to people with photos.
+  UPDATE items SET metadata_checked_at = NULL WHERE kind IN ('movie', 'show') AND metadata_id IS NOT NULL;
+  `,
 ];
 
 export type Db = DatabaseSync;

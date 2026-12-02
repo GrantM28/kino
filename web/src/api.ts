@@ -59,6 +59,19 @@ export interface Item {
   episodeCount?: number;
 }
 
+export interface Person {
+  id: number;
+  name: string;
+  photo: string | null;
+  birthDate: string | null;
+  deathDate: string | null;
+  birthplace: string | null;
+  bio: string | null;
+  bioSource: string | null;
+  inLibrary: (Item & { character: string | null })[];
+  knownFor: { title: string; year: number | null; kind: 'movie' | 'show' }[];
+}
+
 export interface TrickplayManifest {
   interval: number;
   width: number;
@@ -132,7 +145,7 @@ export interface AudioTrack {
 export interface ItemDetail {
   item: Item;
   tagline: string | null;
-  cast: { name: string; character: string | null }[];
+  cast: { id: number | null; name: string; character: string | null; photo: string | null }[];
   matchLocked: boolean;
   episodes?: Item[];
   similar?: Item[];
@@ -246,6 +259,7 @@ export const api = {
   saveProgress: (id: number, position: number, duration: number | null) => request<{ ok: true }>('PUT', `/api/items/${id}/progress`, { position, duration }),
   setWatched: (id: number, watched: boolean) => request<{ ok: true }>('PUT', `/api/items/${id}/watched`, { watched }),
   playback: (id: number, capabilities: Capabilities, quality: Quality, audio: number | null) => request<PlaybackInfo>('POST', `/api/items/${id}/playback`, { capabilities, quality, audio }),
+  person: (id: number) => request<Person>('GET', `/api/people/${id}`),
   setInList: (id: number, inList: boolean) => request<{ inList: boolean }>('PUT', `/api/items/${id}/list`, { inList }),
   myList: () => request<Item[]>('GET', '/api/mylist'),
   genres: () => request<{ name: string; count: number }[]>('GET', '/api/genres'),

@@ -6,7 +6,7 @@
  * TVmaze allows about 20 calls per 10 seconds per address, so calls are
  * spaced at least {@link SPACING_MS} apart.
  */
-import { type Candidate, type Details, type EpisodeDetails, getJson, type Kind, type Provider, str, stripHtml, yearOf } from './types.ts';
+import { type Candidate, type Details, type EpisodeDetails, getJson, isoDate, type Kind, type PersonDetails, type Provider, str, stripHtml, yearOf } from './types.ts';
 
 const API = 'https://api.tvmaze.com';
 const SPACING_MS = 550;
@@ -20,7 +20,7 @@ interface Show {
   summary?: string;
   image?: { medium?: string; original?: string } | null;
   _embedded?: {
-    cast?: { person?: { name?: string }; character?: { name?: string } }[];
+    cast?: { person?: { id?: number; name?: string; image?: { medium?: string; original?: string } | null }; character?: { name?: string } }[];
     images?: { type?: string; main?: boolean; resolutions?: { original?: { url?: string } } }[];
   };
 }
@@ -77,10 +77,40 @@ export function tvmazeProvider(): Provider {
         contentRating: null,
         cast: (show._embedded?.cast ?? []).slice(0, 12).flatMap(member => {
           const name = str(member.person?.name, 80);
-          return name ? [{ name, character: str(member.character?.name, 80) }] : [];
+          return name ? [{
+            name,
+            character: str(member.character?.name, 80),
+            personId: Number.isSafeInteger(member.person?.id) ? String(member.person!.id) : undefined,
+            photoUrl: str(member.person?.image?.medium, 500),
+          }] : [];
         }),
         posterUrl: str(show.image?.original, 500) ?? str(show.image?.medium, 500),
         backdropUrl: str(background?.resolutions?.original?.url, 500),
+      };
+    },
+
+    async person(id: string): Promise<PersonDetails | null> {
+      if (!/^\d{1,9}$/.test(id)) return null;
+      const person = (await call(`/people/${id}`)) as { name?: string; birthday?: string | null; deathday?: string | null; country?: { name?: string } | null; image?: { medium?: string; original?: string } | null } | null;
+      if (!person) return null;
+      const credits = (await call(`/people/${id}/castcredits?embed=show`)) as { _embedded?: { show?: { name?: string; premiered?: string } } }[] | null;
+      const seen = new Set<string>();
+      const knownFor = (Array.isArray(credits) ? credits : []).flatMap(credit => {
+        const title = str(credit._embedded?.show?.name, 200);
+        if (!title || seen.has(title)) return [];
+        seen.add(title);
+        return [{ title, year: yearOf(credit._embedded?.show?.premiered), kind: 'show' as const }];
+      }).slice(0, 20);
+      return {
+        name: str(person.name, 120),
+        birthDate: isoDate(person.birthday),
+        deathDate: isoDate(person.deathday),
+        // TVmaze knows only the country; Wikipedia, when matched, gives the town.
+        birthplace: str(person.country?.name, 200),
+        bio: null,
+        bioSource: null,
+        photoUrl: str(person.image?.original, 500) ?? str(person.image?.medium, 500),
+        knownFor,
       };
     },
 
