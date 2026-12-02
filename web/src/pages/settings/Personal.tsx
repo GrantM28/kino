@@ -12,6 +12,7 @@ const THEMES: { id: Theme; name: string; colors: [string, string, string] }[] = 
 
 const ROW_NAMES: Record<HomeRow, string> = {
   continue: 'Continue watching',
+  because: 'Because you watched…',
   mylist: 'My List',
   recentMovies: 'Recently added movies',
   recentShows: 'Recently updated shows',

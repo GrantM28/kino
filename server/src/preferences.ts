@@ -3,13 +3,21 @@
  * client can only store known keys with values of the right shape.
  */
 
-export const HOME_ROWS = ['continue', 'mylist', 'recentMovies', 'recentShows', 'genres'] as const;
+export const HOME_ROWS = ['continue', 'because', 'mylist', 'recentMovies', 'recentShows', 'genres'] as const;
+type HomeRow = (typeof HOME_ROWS)[number];
+/** The rows that existed before layouts recorded which rows they had seen. */
+const ORIGINAL_ROWS: HomeRow[] = ['continue', 'mylist', 'recentMovies', 'recentShows', 'genres'];
 
 export interface Preferences {
   theme: 'midnight' | 'oled' | 'slate' | 'light';
   accent: string;
   cardSize: 'small' | 'medium' | 'large';
-  homeRows: (typeof HOME_ROWS)[number][];
+  homeRows: HomeRow[];
+  /**
+   * The rows this layout knows about. A row added to Kino later is not in it,
+   * so it is added to the user's Home once; a row they turned off stays off.
+   */
+  rowsSeen: HomeRow[];
   showHero: boolean;
   autoplayNext: boolean;
   subtitleLanguage: string;
@@ -22,7 +30,8 @@ export const DEFAULT_PREFERENCES: Preferences = {
   theme: 'midnight',
   accent: '#f5a300',
   cardSize: 'medium',
-  homeRows: ['continue', 'mylist', 'recentMovies', 'recentShows', 'genres'],
+  homeRows: ['continue', 'because', 'mylist', 'recentMovies', 'recentShows', 'genres'],
+  rowsSeen: [...HOME_ROWS],
   showHero: true,
   autoplayNext: true,
   subtitleLanguage: '',
@@ -39,7 +48,20 @@ export function cleanPreferences(input: Record<string, unknown>, base: Preferenc
   if (oneOf(input.theme, ['midnight', 'oled', 'slate', 'light'] as const)) result.theme = input.theme;
   if (typeof input.accent === 'string' && /^#[0-9a-f]{6}$/i.test(input.accent)) result.accent = input.accent.toLowerCase();
   if (oneOf(input.cardSize, ['small', 'medium', 'large'] as const)) result.cardSize = input.cardSize;
-  if (Array.isArray(input.homeRows)) result.homeRows = [...new Set(input.homeRows.filter(row => oneOf(row, HOME_ROWS)))] as Preferences['homeRows'];
+  if (Array.isArray(input.homeRows)) {
+    result.homeRows = [...new Set(input.homeRows.filter(row => oneOf(row, HOME_ROWS)))] as HomeRow[];
+    // A layout someone chose covers every row that exists now; an older saved one only the original rows.
+    result.rowsSeen = Array.isArray(input.rowsSeen) ? (input.rowsSeen.filter(row => oneOf(row, HOME_ROWS)) as HomeRow[]) : base === DEFAULT_PREFERENCES ? [...ORIGINAL_ROWS] : [...HOME_ROWS];
+  }
+  for (const row of HOME_ROWS) {
+    if (!result.rowsSeen.includes(row)) {
+      // Place it after the closest row that comes before it in the default order.
+      const before = HOME_ROWS.slice(0, HOME_ROWS.indexOf(row)).reverse().find(earlier => result.homeRows.includes(earlier));
+      const at = before ? result.homeRows.indexOf(before) + 1 : 0;
+      result.homeRows = [...result.homeRows.slice(0, at), row, ...result.homeRows.slice(at)];
+      result.rowsSeen = [...result.rowsSeen, row];
+    }
+  }
   if (typeof input.showHero === 'boolean') result.showHero = input.showHero;
   if (typeof input.autoplayNext === 'boolean') result.autoplayNext = input.autoplayNext;
   if (typeof input.subtitleLanguage === 'string' && /^([a-z]{2,3}(-[A-Z]{2})?)?$/.test(input.subtitleLanguage)) result.subtitleLanguage = input.subtitleLanguage;

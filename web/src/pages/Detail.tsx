@@ -5,6 +5,7 @@
  */
 import { type FormEvent, useEffect, useMemo, useState } from 'react';
 import { api, episodeCode, type Item, type ItemDetail, type MatchCandidate, runtime, type User } from '../api';
+import { PosterCard, Row } from '../components/Cards';
 import { Icon } from '../components/Icon';
 import { Link } from '../router';
 
@@ -223,6 +224,12 @@ export function DetailPage({ id, user }: { id: number; user: User }) {
             })}
           </ol>
         </section>
+      )}
+
+      {!!detail.similar?.length && (
+        <div className="more-like-this">
+          <Row title="More like this">{detail.similar.map(similar => <PosterCard key={similar.id} item={similar} />)}</Row>
+        </div>
       )}
     </div>
   );

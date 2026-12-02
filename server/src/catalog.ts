@@ -295,3 +295,50 @@ export function playableFile(db: Db, id: number): PlayableFile | null {
   const title = row.kind === 'episode' && row.show_title ? `${row.show_title} S${String(row.season ?? 0).padStart(2, '0')}E${String(row.episode ?? 0).padStart(2, '0')}` : row.title;
   return { id: row.id, path: row.path, title, mtime: row.mtime, info };
 }
+
+/**
+ * Titles like this one, by shared genres: the overlap of the two genre sets
+ * (Jaccard), nudged up for the same kind (movie or show) and for higher
+ * ratings. Titles already watched always come after unwatched ones. Restricted titles never
+ * appear: candidates come through the viewer's scope like every list.
+ */
+export function similar(db: Db, viewer: User, itemId: number, limit = 12): ItemView[] {
+  const source = getItem(db, viewer, itemId);
+  if (!source || source.kind === 'episode' || !source.genres.length) return [];
+  const genres = new Set(source.genres);
+  const candidates = (db
+    .prepare(`${SELECT.replace('FROM items i', SHOW_COUNTS + ' FROM items i')} WHERE i.kind IN ('movie', 'show') AND i.id != :id AND i.genres IS NOT NULL${scopeSql(viewer)}`)
+    .all({ user: viewer.id, id: itemId }) as unknown as Row[]).map(view);
+  return candidates
+    .flatMap(candidate => {
+      const shared = candidate.genres.filter(genre => genres.has(genre)).length;
+      if (!shared) return [];
+      const union = new Set([...candidate.genres, ...genres]).size;
+      const watched = candidate.kind === 'show' ? candidate.unwatched === 0 && (candidate.episodeCount ?? 0) > 0 : !!candidate.progress?.watched;
+      const score = (shared / union) * 10 + (candidate.kind === source.kind ? 1 : 0) + (candidate.rating ?? 6) / 10;
+      return [{ candidate, score, watched }];
+    })
+    .sort((a, b) => Number(a.watched) - Number(b.watched) || b.score - a.score || a.candidate.title.localeCompare(b.candidate.title))
+    .slice(0, limit)
+    .map(({ candidate }) => candidate);
+}
+
+/**
+ * "Because you watched …": titles like the one this user played most
+ * recently, leaving out what they've already finished.
+ */
+export function becauseYouWatched(db: Db, viewer: User, limit = 20): { basedOn: { id: number; title: string }; items: ItemView[] } | null {
+  const latest = db
+    .prepare(
+      `SELECT COALESCE(i.parent_id, i.id) AS id FROM progress p JOIN items i ON i.id = p.item_id LEFT JOIN items s ON s.id = i.parent_id
+       WHERE p.user_id = ?${scopeSql(viewer)} ORDER BY p.updated_at DESC LIMIT 1`,
+    )
+    .get(viewer.id) as { id: number } | undefined;
+  if (!latest) return null;
+  const base = getItem(db, viewer, latest.id);
+  if (!base) return null;
+  const items = similar(db, viewer, base.id, limit * 2)
+    .filter(item => (item.kind === 'show' ? !(item.unwatched === 0 && (item.episodeCount ?? 0) > 0) : !item.progress?.watched))
+    .slice(0, limit);
+  return items.length ? { basedOn: { id: base.id, title: base.title }, items } : null;
+}

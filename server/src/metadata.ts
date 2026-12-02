@@ -24,7 +24,7 @@ import type { Db } from './db.ts';
 import { parseTitle, sortTitle } from './parse.ts';
 import { tmdbProvider } from './providers/tmdb.ts';
 import { tvmazeProvider } from './providers/tvmaze.ts';
-import { bestCandidate, type Candidate, type Details, type Kind, NetworkError, type Provider, type SourceName, USER_AGENT } from './providers/types.ts';
+import { bestCandidate, type Candidate, type Details, type Kind, NetworkError, normalizeGenres, type Provider, type SourceName, USER_AGENT } from './providers/types.ts';
 import { wikidataProvider } from './providers/wikidata.ts';
 
 const POSTER_NAMES = ['poster', 'folder', 'cover'];
@@ -80,6 +80,26 @@ export class MetadataService {
       wikidata: wikidataProvider,
     };
     this.providers = sources.map(source => available[source]?.() ?? null).filter((provider): provider is Provider => !!provider);
+  }
+
+  /** Rewrites stored genre names to the shared vocabulary; cheap, idempotent, run at startup. */
+  normalizeStoredGenres(): number {
+    let changed = 0;
+    for (const row of this.db.prepare('SELECT id, genres FROM items WHERE genres IS NOT NULL').all() as { id: number; genres: string }[]) {
+      let stored: unknown;
+      try {
+        stored = JSON.parse(row.genres);
+      } catch {
+        continue;
+      }
+      if (!Array.isArray(stored)) continue;
+      const normalized = JSON.stringify(normalizeGenres(stored.filter((genre): genre is string => typeof genre === 'string')));
+      if (normalized !== row.genres) {
+        this.db.prepare('UPDATE items SET genres = ? WHERE id = ?').run(normalized, row.id);
+        changed++;
+      }
+    }
+    return changed;
   }
 
   get imagesPath(): string {
@@ -185,7 +205,7 @@ export class MetadataService {
       details.title ? sortTitle(details.title) : null,
       details.overview,
       details.year,
-      JSON.stringify(details.genres),
+      JSON.stringify(normalizeGenres(details.genres)),
       details.rating,
       details.contentRating,
       details.tagline,

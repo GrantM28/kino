@@ -104,6 +104,9 @@ export function HomePage({ user }: { user: User }) {
     continue: home.continueWatching.length ? <Row key="continue" title="Continue watching">{home.continueWatching.map(item => <WideCard key={item.id} item={item} />)}</Row> : null,
     recentMovies: home.recentMovies.length ? <Row key="recentMovies" title="Recently added movies">{home.recentMovies.map(item => <PosterCard key={item.id} item={item} />)}</Row> : null,
     recentShows: home.recentShows.length ? <Row key="recentShows" title="Recently updated shows">{home.recentShows.map(item => <PosterCard key={item.id} item={item} />)}</Row> : null,
+    because: home.because ? (
+      <Row key="because" title={`Because you watched ${home.because.basedOn.title}`}>{home.because.items.map(item => <PosterCard key={item.id} item={item} />)}</Row>
+    ) : null,
     mylist: home.myList?.length ? <Row key="mylist" title="My List">{home.myList.map(item => <PosterCard key={item.id} item={item} />)}</Row> : null,
     genres: home.genres?.length ? (
       <section key="genres" className="row">

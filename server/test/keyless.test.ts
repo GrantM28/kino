@@ -9,7 +9,7 @@ import path from 'node:path';
 import { after, before, test } from 'node:test';
 import { fileTitle } from '../src/metadata.ts';
 import { genreName, mpaa } from '../src/providers/wikidata.ts';
-import { bestCandidate, stripHtml, titleSimilarity } from '../src/providers/types.ts';
+import { bestCandidate, normalizeGenres, stripHtml, titleSimilarity } from '../src/providers/types.ts';
 import { type Client, startServer, type TestServer } from './helpers.ts';
 
 const realFetch = globalThis.fetch;
@@ -125,7 +125,7 @@ test('shows get TVmaze details and episode titles when TMDB has no match', async
   const [show] = (await admin.call('GET', '/api/search?q=severance')).data;
   assert.equal(show.title, 'Severance');
   assert.equal(show.year, 2022, 'the 2022 show, not the 1998 one');
-  assert.deepEqual(show.genres, ['Drama', 'Science-Fiction']);
+  assert.deepEqual(show.genres, ['Drama', 'Science Fiction'], 'TVmaze genre names are normalized');
   assert.equal(show.rating, 8.4);
   assert.equal(show.overview, 'Mark leads a team of office workers whose memories have been surgically divided.');
   assert.match(show.poster, /^\/api\/images\/\d+-poster\.jpg$/);
@@ -201,4 +201,8 @@ test('searches use the title from the files, never one an earlier match stored',
   assert.deepEqual(fileTitle({ ...base, kind: 'show', folder: '/m/Demo Show (2023)', path: null }), { title: 'Demo Show', year: 2023 });
   assert.deepEqual(fileTitle({ ...base, kind: 'movie', folder: '/m/Arrival (2016)', path: '/m/Arrival (2016)/arrival.1080p.mkv' }), { title: 'Arrival', year: 2016 });
   assert.deepEqual(fileTitle({ ...base, kind: 'movie', folder: '/m', path: '/m/Ocean.Drift.2019.1080p.mkv' }), { title: 'Ocean Drift', year: 2019 });
+});
+
+test('genre names from different sources share one vocabulary', () => {
+  assert.deepEqual(normalizeGenres(['Science-Fiction', 'Sci-Fi & Fantasy', 'drama', 'Action & Adventure']), ['Science Fiction', 'Fantasy', 'Drama', 'Action', 'Adventure']);
 });
