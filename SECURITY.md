@@ -41,6 +41,7 @@ Kino trusts its **admins** with library locations and user accounts. `LIBRARY_RO
   - The 10 recovery codes are stored only as SHA-256 hashes and work once each.
   - Turning two-factor on or off, or regenerating codes, requires the password.
 - **The last admin** can't be deleted or demoted.
+- **Per-user restrictions:** an admin can limit a member to some libraries and to a highest age rating (G, PG, PG-13, R or NC-17, with TV ratings mapped alongside). The limits are enforced in the database queries behind every list, search, genre and home row, and on every request that names a title: details, streams, playback, subtitles, artwork and progress. Hidden titles answer "not found", exactly like missing ones. Titles without a known rating are hidden from rating-limited users. Admins are never restricted.
 
 ### Sessions
 
@@ -126,6 +127,5 @@ Admins see this in **Settings → Security log**.
 
 ## Known limitations
 
-- **No per-file permissions:** every signed-in user can see every library. Per-library access is on the roadmap.
 - **In-memory rate limits:** they reset when the server restarts.
 - **HDR is not tone-mapped:** converted HDR video plays with washed-out colors. This affects picture quality only, not security.

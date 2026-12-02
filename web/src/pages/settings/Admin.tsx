@@ -109,8 +109,50 @@ export function LibrarySettings({ metadataEnabled }: { metadataEnabled: boolean 
   );
 }
 
-function UserRow({ user, me, onChanged, onError }: { user: User; me: User; onChanged: () => void; onError: (message: string) => void }) {
+const RATING_LIMITS = ['G', 'PG', 'PG-13', 'R', 'NC-17'];
+
+/** What a member may see: all libraries or some, and an optional highest age rating. */
+function AccessEditor({ user, libraries, onSave, onCancel }: { user: User; libraries: Library[]; onSave: (maxRating: string | null, allowed: number[] | null) => void; onCancel: () => void }) {
+  const [maxRating, setMaxRating] = useState(user.maxRating ?? '');
+  const [all, setAll] = useState(user.libraries === null);
+  const [allowed, setAllowed] = useState<number[]>(user.libraries ?? libraries.map(library => library.id));
+  return (
+    <form className="access-editor" onSubmit={(event: FormEvent) => {
+      event.preventDefault();
+      onSave(maxRating || null, all ? null : allowed);
+    }}>
+      <Row label="Highest rating" note={maxRating ? 'Unrated titles are hidden too.' : 'TV ratings follow the matching film rating.'} htmlFor={`rating-${user.id}`}>
+        <select id={`rating-${user.id}`} value={maxRating} onChange={event => setMaxRating(event.target.value)}>
+          <option value="">No limit</option>
+          {RATING_LIMITS.map(rating => <option key={rating} value={rating}>{rating} and below</option>)}
+        </select>
+      </Row>
+      <Row label="Libraries">
+        <div className="stack tight">
+          <label className="check"><input type="checkbox" checked={all} onChange={event => setAll(event.target.checked)} /> All, including ones added later</label>
+          {!all && libraries.map(library => (
+            <label key={library.id} className="check">
+              <input type="checkbox" checked={allowed.includes(library.id)}
+                onChange={event => setAllowed(event.target.checked ? [...allowed, library.id] : allowed.filter(id => id !== library.id))} />
+              {library.name}
+            </label>
+          ))}
+        </div>
+      </Row>
+      <Row label=""><span className="status-line"><button className="primary">Save access</button><button type="button" className="link-button" onClick={onCancel}>Cancel</button></span></Row>
+    </form>
+  );
+}
+
+function describeAccess(user: User, libraries: Library[]): string {
+  if (user.isAdmin) return 'Everything';
+  const parts = [user.maxRating ? `Up to ${user.maxRating}` : 'Any rating', user.libraries ? `${user.libraries.length} of ${libraries.length} libraries` : 'all libraries'];
+  return parts.join(', ');
+}
+
+function UserRow({ user, me, libraries, onChanged, onError }: { user: User; me: User; libraries: Library[]; onChanged: () => void; onError: (message: string) => void }) {
   const [resetting, setResetting] = useState(false);
+  const [editingAccess, setEditingAccess] = useState(false);
   const [password, setPassword] = useState('');
   const act = (action: () => Promise<unknown>) => void action().then(onChanged, caught => onError((caught as Error).message));
   const isMe = user.id === me.id;
@@ -119,11 +161,13 @@ function UserRow({ user, me, onChanged, onError }: { user: User; me: User; onCha
       <tr>
         <td><strong>{user.username}</strong>{isMe && <span className="muted"> (you)</span>}</td>
         <td>{user.isAdmin ? 'Admin' : 'Member'}</td>
+        <td className={user.maxRating || user.libraries ? '' : 'muted'}>{describeAccess(user, libraries)}</td>
         <td>{user.twoFactor ? <span className="status on">On</span> : <span className="status">Off</span>}</td>
         <td className="right">
           {!isMe && (
             <Actions>
               <button className="link-button" onClick={() => act(() => api.updateUser(user.id, { isAdmin: !user.isAdmin }))}>{user.isAdmin ? 'Make member' : 'Make admin'}</button>
+              {!user.isAdmin && <button className="link-button" onClick={() => setEditingAccess(!editingAccess)}>Access</button>}
               <button className="link-button" onClick={() => setResetting(!resetting)}>Password</button>
               {user.twoFactor && <button className="link-button" onClick={() => confirm(`Turn off two-step verification for ${user.username}? Only if they lost their phone and recovery codes.`) && act(() => api.updateUser(user.id, { resetTwoFactor: true }))}>Reset 2FA</button>}
               <button className="link-button" onClick={() => act(() => api.signOutUser(user.id))}>Sign out</button>
@@ -132,9 +176,20 @@ function UserRow({ user, me, onChanged, onError }: { user: User; me: User; onCha
           )}
         </td>
       </tr>
+      {editingAccess && (
+        <tr className="detail-row">
+          <td colSpan={5}>
+            <AccessEditor user={user} libraries={libraries} onCancel={() => setEditingAccess(false)}
+              onSave={(maxRating, allowed) => act(async () => {
+                await api.updateUser(user.id, { maxRating, libraries: allowed });
+                setEditingAccess(false);
+              })} />
+          </td>
+        </tr>
+      )}
       {resetting && (
         <tr className="detail-row">
-          <td colSpan={4}>
+          <td colSpan={5}>
             <form className="inline" onSubmit={(event: FormEvent) => {
               event.preventDefault();
               act(async () => {
@@ -157,6 +212,7 @@ function UserRow({ user, me, onChanged, onError }: { user: User; me: User; onCha
 
 export function UserSettings({ me }: { me: User }) {
   const [users, setUsers] = useState<User[]>([]);
+  const [libraries, setLibraries] = useState<Library[]>([]);
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [isAdmin, setIsAdmin] = useState(false);
@@ -165,6 +221,7 @@ export function UserSettings({ me }: { me: User }) {
   const load = useCallback(() => api.users().then(setUsers, caught => setError((caught as Error).message)), []);
   useEffect(() => {
     void load();
+    api.libraries().then(setLibraries, () => {});
   }, [load]);
 
   const add = (event: FormEvent) => {
@@ -186,8 +243,8 @@ export function UserSettings({ me }: { me: User }) {
       <Section title="Users">
         <div className="table-wrap">
           <table className="data">
-            <thead><tr><th>Name</th><th>Role</th><th>Two-step</th><th /></tr></thead>
-            <tbody>{users.map(user => <UserRow key={user.id} user={user} me={me} onChanged={() => void load()} onError={setError} />)}</tbody>
+            <thead><tr><th>Name</th><th>Role</th><th>Can see</th><th>Two-step</th><th /></tr></thead>
+            <tbody>{users.map(user => <UserRow key={user.id} user={user} me={me} libraries={libraries} onChanged={() => void load()} onError={setError} />)}</tbody>
           </table>
         </div>
         {error && <p className="error" role="alert">{error}</p>}

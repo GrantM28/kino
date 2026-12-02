@@ -118,6 +118,10 @@ const MIGRATIONS: string[] = [
     PRIMARY KEY (user_id, item_id)
   );
   `,
+  `
+  ALTER TABLE users ADD COLUMN max_rating TEXT;
+  ALTER TABLE users ADD COLUMN library_access TEXT;
+  `,
 ];
 
 export type Db = DatabaseSync;

@@ -452,6 +452,10 @@ details summary { cursor: pointer; color: var(--muted); }
 .qr { width: 176px; height: 176px; background: #fff; }
 .recovery-codes { columns: 2; margin: 0; padding-left: 22px; line-height: 2; }
 
+.access-editor { border-left: 3px solid var(--accent); padding-left: 14px; }
+.access-editor .sheet-row:last-child { border-bottom: none; }
+.stack.tight { gap: 6px; }
+
 /* ---- Responsive --------------------------------------------------------------------------- */
 
 @media (max-width: 980px) {

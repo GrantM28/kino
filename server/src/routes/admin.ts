@@ -4,8 +4,9 @@
  * cannot be left without anyone able to manage it.
  */
 import {
-  adminCount, createUser, deleteUser, getUser, listUsers, passwordProblem, revokeSessions, saveTwoFactor, setAdmin, setPassword, usernameProblem,
+  adminCount, createUser, deleteUser, getUser, listUsers, passwordProblem, revokeSessions, saveTwoFactor, setAdmin, setPassword, setRestrictions, usernameProblem,
 } from '../auth.ts';
+import { RATING_LIMITS } from '../access.ts';
 import type { Context } from '../context.ts';
 import { HttpError, readJson, sendJson } from '../http.ts';
 import { listEvents, logEvent } from '../security.ts';
@@ -51,6 +52,25 @@ export function adminRoutes(ctx: Context): void {
       if (problem) throw new HttpError(400, problem);
       await setPassword(db, target.id, body.password as string, null);
       logEvent(db, 'password_reset', { userId: admin.id, username: admin.username, ip, detail: target.username });
+    }
+    if (body.maxRating !== undefined || body.libraries !== undefined) {
+      const current = getUser(db, target.id)!;
+      let maxRating = current.maxRating;
+      let allowed = current.libraries;
+      if (body.maxRating !== undefined) {
+        if (body.maxRating !== null && !(RATING_LIMITS as readonly unknown[]).includes(body.maxRating)) throw new HttpError(400, 'Choose a rating limit from the list.');
+        maxRating = body.maxRating as string | null;
+      }
+      if (body.libraries !== undefined) {
+        if (body.libraries === null) allowed = null;
+        else if (Array.isArray(body.libraries) && body.libraries.every(id => Number.isSafeInteger(id) && libraries.get(id as number))) allowed = [...new Set(body.libraries as number[])];
+        else throw new HttpError(400, 'Choose libraries from the list.');
+      }
+      setRestrictions(db, target.id, maxRating, allowed);
+      logEvent(db, 'user_access_changed', {
+        userId: admin.id, username: admin.username, ip,
+        detail: `${target.username}: ${maxRating ? `up to ${maxRating}` : 'any rating'}, ${allowed ? `${allowed.length} libraries` : 'all libraries'}`,
+      });
     }
     if (body.resetTwoFactor === true) {
       saveTwoFactor(db, target.id, null);

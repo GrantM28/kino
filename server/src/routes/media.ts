@@ -10,6 +10,8 @@ import {
   byGenre, continueWatching, episodes, genreCounts, getItem, itemExtras, libraryItems, myList, nextEpisode, playableFile, recentlyAdded, saveProgress, search,
   setInList, setWatched,
 } from '../catalog.ts';
+import { canAccess, canSeeLibrary } from '../access.ts';
+import type { User } from '../auth.ts';
 import type { Context } from '../context.ts';
 import { HttpError, readJson, sendFile, sendJson } from '../http.ts';
 import { cleanCapabilities, decidePlayback, defaultAudioOrder, type Quality } from '../playback.ts';
@@ -22,60 +24,66 @@ const extracting = new Semaphore(2, 20);
 export function mediaRoutes(ctx: Context): void {
   const { router, db, libraries, transcoder, config } = ctx;
   const subtitleCache = path.join(config.dataDir, 'subtitle-cache');
+  /** Hidden and missing titles look the same to a restricted user: not found. */
+  const requireAccess = (user: User, itemId: number) => {
+    if (!canAccess(db, user, itemId)) throw new HttpError(404, 'Not found.');
+  };
 
   router.add('GET', '/api/libraries', (req, res) => {
     const { user } = ctx.requireUser(req);
     const list = libraries.list();
     // Folder paths and scan details are for admins; everyone else needs names only.
-    sendJson(res, 200, user.isAdmin ? list : list.map(({ id, name, kind, itemCount, scanning }) => ({ id, name, kind, itemCount, scanning })));
+    sendJson(res, 200, user.isAdmin ? list : list.filter(library => canSeeLibrary(user, library.id)).map(({ id, name, kind, itemCount, scanning }) => ({ id, name, kind, itemCount, scanning })));
   });
 
   router.add('GET', '/api/libraries/:id/items', (req, res, params) => {
     const { user } = ctx.requireUser(req);
-    sendJson(res, 200, libraryItems(db, user.id, ctx.idParam(params.id)));
+    const id = ctx.idParam(params.id);
+    if (!canSeeLibrary(user, id)) throw new HttpError(404, 'Not found.');
+    sendJson(res, 200, libraryItems(db, user, id));
   });
 
   router.add('GET', '/api/home', (req, res) => {
     const { user } = ctx.requireUser(req);
     sendJson(res, 200, {
-      continueWatching: continueWatching(db, user.id),
-      myList: myList(db, user.id, 30),
-      recentMovies: recentlyAdded(db, user.id, 'movie'),
-      recentShows: recentlyAdded(db, user.id, 'show'),
-      genres: genreCounts(db).slice(0, 16),
+      continueWatching: continueWatching(db, user),
+      myList: myList(db, user, 30),
+      recentMovies: recentlyAdded(db, user, 'movie'),
+      recentShows: recentlyAdded(db, user, 'show'),
+      genres: genreCounts(db, user).slice(0, 16),
     });
   });
 
   router.add('GET', '/api/mylist', (req, res) => {
     const { user } = ctx.requireUser(req);
-    sendJson(res, 200, myList(db, user.id, 500));
+    sendJson(res, 200, myList(db, user, 500));
   });
 
   router.add('GET', '/api/genres', (req, res) => {
-    ctx.requireUser(req);
-    sendJson(res, 200, genreCounts(db));
+    const { user } = ctx.requireUser(req);
+    sendJson(res, 200, genreCounts(db, user));
   });
 
   router.add('GET', '/api/browse', (req, res) => {
     const { user } = ctx.requireUser(req);
     const genre = new URL(req.url ?? '/', 'http://local').searchParams.get('genre')?.trim() ?? '';
     if (!genre || genre.length > 60) throw new HttpError(400, 'Choose a genre.');
-    sendJson(res, 200, byGenre(db, user.id, genre));
+    sendJson(res, 200, byGenre(db, user, genre));
   });
 
   router.add('PUT', '/api/items/:id/list', async (req, res, params) => {
     const { user } = ctx.requireUser(req);
     const id = ctx.idParam(params.id);
     const body = await readJson(req);
-    const item = getItem(db, user.id, id);
+    const item = getItem(db, user, id);
     if (!item || item.kind === 'episode') throw new HttpError(404, 'Not found.');
     setInList(db, user.id, id, body.inList === true);
     sendJson(res, 200, { inList: body.inList === true });
   });
 
   router.add('GET', '/api/items/:id/match', async (req, res, params) => {
-    ctx.requireAdmin(req);
-    const item = getItem(db, 0, ctx.idParam(params.id));
+    const { user } = ctx.requireAdmin(req);
+    const item = getItem(db, user, ctx.idParam(params.id));
     if (!item || item.kind === 'episode') throw new HttpError(404, 'Not found.');
     const url = new URL(req.url ?? '/', 'http://local');
     const query = (url.searchParams.get('q') ?? item.title).trim().slice(0, 100);
@@ -104,20 +112,20 @@ export function mediaRoutes(ctx: Context): void {
   router.add('GET', '/api/search', (req, res) => {
     const { user } = ctx.requireUser(req);
     const query = new URL(req.url ?? '/', 'http://local').searchParams.get('q')?.trim() ?? '';
-    sendJson(res, 200, query ? search(db, user.id, query.slice(0, 100)) : []);
+    sendJson(res, 200, query ? search(db, user, query.slice(0, 100)) : []);
   });
 
   router.add('GET', '/api/items/:id', (req, res, params) => {
     const { user } = ctx.requireUser(req);
-    const item = getItem(db, user.id, ctx.idParam(params.id));
+    const item = getItem(db, user, ctx.idParam(params.id));
     if (!item) throw new HttpError(404, 'Not found.');
     const file = item.kind === 'show' ? null : playableFile(db, item.id);
     const info = file?.info ?? null;
     sendJson(res, 200, {
       item,
       ...itemExtras(db, item.showId ?? item.id),
-      episodes: item.kind === 'show' ? episodes(db, user.id, item.id) : undefined,
-      next: item.kind === 'episode' ? nextEpisode(db, user.id, item.id) : undefined,
+      episodes: item.kind === 'show' ? episodes(db, user, item.id) : undefined,
+      next: item.kind === 'episode' ? nextEpisode(db, user, item.id) : undefined,
       subtitles: item.kind === 'show' ? undefined : [
         ...listSubtitles(db, item.id),
         ...(info?.subtitles ?? []).filter(stream => stream.text).map(stream => ({
@@ -148,6 +156,7 @@ export function mediaRoutes(ctx: Context): void {
       throw new HttpError(400, 'Invalid position.');
     }
     if (!playableFile(db, id)) throw new HttpError(404, 'Not found.');
+    requireAccess(user, id);
     saveProgress(db, user.id, id, position, duration);
     sendJson(res, 200, { ok: true });
   });
@@ -156,7 +165,7 @@ export function mediaRoutes(ctx: Context): void {
     const { user } = ctx.requireUser(req);
     const body = await readJson(req);
     const id = ctx.idParam(params.id);
-    if (!getItem(db, user.id, id)) throw new HttpError(404, 'Not found.');
+    if (!getItem(db, user, id)) throw new HttpError(404, 'Not found.');
     setWatched(db, user.id, id, body.watched === true);
     sendJson(res, 200, { ok: true });
   });
@@ -167,6 +176,7 @@ export function mediaRoutes(ctx: Context): void {
     const { user } = ctx.requireUser(req);
     const file = playableFile(db, ctx.idParam(params.id));
     if (!file) throw new HttpError(404, 'Not found.');
+    requireAccess(user, file.id);
     const body = await readJson(req);
     const quality = QUALITIES.includes(body.quality as Quality) ? (body.quality as Quality) : 'auto';
     const audio = Number.isInteger(body.audio) && (body.audio as number) >= 0 ? (body.audio as number) : null;
@@ -208,19 +218,22 @@ export function mediaRoutes(ctx: Context): void {
   });
 
   router.add('GET', '/api/items/:id/stream', async (req, res, params) => {
-    ctx.requireUser(req);
+    const { user } = ctx.requireUser(req);
     const file = playableFile(db, ctx.idParam(params.id));
     if (!file) throw new HttpError(404, 'Not found.');
+    requireAccess(user, file.id);
     await sendFile(req, res, file.path, 'private, no-store');
   });
 
   // ---- Subtitles and artwork --------------------------------------------------
 
   router.add('GET', '/api/subtitles/:file', async (req, res, params) => {
-    ctx.requireUser(req);
+    const { user } = ctx.requireUser(req);
     const match = /^(\d{1,12})\.vtt$/.exec(params.file ?? '');
-    const file = match ? subtitlePath(db, Number(match[1])) : null;
-    if (!file) throw new HttpError(404, 'Not found.');
+    const subtitle = match ? subtitlePath(db, Number(match[1])) : null;
+    if (!subtitle) throw new HttpError(404, 'Not found.');
+    requireAccess(user, subtitle.itemId);
+    const file = subtitle.path;
     let text: string;
     try {
       text = await readAsVtt(file);
@@ -232,11 +245,12 @@ export function mediaRoutes(ctx: Context): void {
   });
 
   router.add('GET', '/api/items/:id/embedded-subtitles/:file', async (req, res, params) => {
-    ctx.requireUser(req);
+    const { user } = ctx.requireUser(req);
     const file = playableFile(db, ctx.idParam(params.id));
     const match = /^(\d{1,3})\.vtt$/.exec(params.file ?? '');
     const stream = match && file?.info?.subtitles.find(candidate => candidate.order === Number(match[1]) && candidate.text);
     if (!file || !stream) throw new HttpError(404, 'Not found.');
+    requireAccess(user, file.id);
     fs.mkdirSync(subtitleCache, { recursive: true });
     const cached = path.join(subtitleCache, `${file.id}-${stream.order}-${file.mtime ?? 0}.vtt`);
     if (!fs.existsSync(cached)) {
@@ -261,8 +275,11 @@ export function mediaRoutes(ctx: Context): void {
   });
 
   router.add('GET', '/api/images/:name', async (req, res, params) => {
-    ctx.requireUser(req);
-    if (!/^[\w-]{1,80}\.(jpg|jpeg|png|webp)$/i.test(params.name ?? '')) throw new HttpError(404, 'Not found.');
+    const { user } = ctx.requireUser(req);
+    const name = /^(\d{1,12})-[\w-]{1,60}\.(jpg|jpeg|png|webp)$/i.exec(params.name ?? '');
+    if (!name) throw new HttpError(404, 'Not found.');
+    // Artwork is named after its item, so it is as private as the item.
+    requireAccess(user, Number(name[1]));
     await sendFile(req, res, path.join(ctx.metadata.imagesPath, params.name!), 'private, max-age=86400');
   });
 }
