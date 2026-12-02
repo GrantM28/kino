@@ -175,6 +175,8 @@ test('helpers: genre names, MPAA ratings, HTML summaries, and choosing a result'
   assert.equal(mpaa('MPA rating R'), 'R');
   assert.equal(mpaa('unrated'), null);
   assert.equal(stripHtml('<p>One &amp; <b>two</b></p><p>three</p>'), 'One & two\n\nthree');
+  assert.equal(stripHtml('&amp;lt;b&amp;gt; stays text'), '&lt;b&gt; stays text', 'decoded once, not twice');
+  assert.equal(stripHtml('<scr<script>ipt>alert(1)</script>'), 'iptalert(1)', 'no tag survives');
   const candidates = [
     { source: 'tvmaze' as const, id: '1', title: 'The Office', year: 2001, overview: '' },
     { source: 'tvmaze' as const, id: '2', title: 'The Office', year: 2005, overview: '' },
