@@ -1,6 +1,5 @@
-/** Settings, as a sidebar of tabs: personal ones for everyone, server ones for admins. */
+/** Settings: a text tab bar (yours, then the server's for admins) over the chosen sheet. */
 import type { User } from '../api';
-import { Icon, type IconName } from '../components/Icon';
 import { Link } from '../router';
 import { ActivitySettings, LibrarySettings, SecurityLog, UserSettings } from './settings/Admin';
 import { AppearanceSettings, PlaybackSettings } from './settings/Personal';
@@ -9,18 +8,17 @@ import { SecuritySettings } from './settings/Security';
 interface Tab {
   id: string;
   label: string;
-  icon: IconName;
   admin?: boolean;
 }
 
 const TABS: Tab[] = [
-  { id: 'appearance', label: 'Appearance', icon: 'palette' },
-  { id: 'playback', label: 'Playback', icon: 'sliders' },
-  { id: 'security', label: 'Account & security', icon: 'shield' },
-  { id: 'libraries', label: 'Libraries', icon: 'library', admin: true },
-  { id: 'users', label: 'Users', icon: 'user', admin: true },
-  { id: 'activity', label: 'Activity', icon: 'activity', admin: true },
-  { id: 'log', label: 'Security log', icon: 'key', admin: true },
+  { id: 'appearance', label: 'Appearance' },
+  { id: 'playback', label: 'Playback' },
+  { id: 'security', label: 'Account' },
+  { id: 'libraries', label: 'Libraries', admin: true },
+  { id: 'users', label: 'Users', admin: true },
+  { id: 'activity', label: 'Activity', admin: true },
+  { id: 'log', label: 'Security log', admin: true },
 ];
 
 export function SettingsPage({ user, tab, metadataEnabled, onUserChanged }: { user: User; tab: string; metadataEnabled: boolean; onUserChanged: (user: User) => void }) {
@@ -36,19 +34,19 @@ export function SettingsPage({ user, tab, metadataEnabled, onUserChanged }: { us
     case 'log': content = <SecurityLog />; break;
     default: content = <AppearanceSettings />;
   }
+  const link = (entry: Tab) => (
+    <Link key={entry.id} to={`/settings/${entry.id}`} className={entry.id === current.id ? 'active' : ''}>{entry.label}</Link>
+  );
   return (
     <div className="settings">
-      <aside className="settings-nav" aria-label="Settings sections">
+      <header className="settings-head">
         <h1>Settings</h1>
-        <div className="settings-group">You</div>
-        {tabs.filter(entry => !entry.admin).map(entry => (
-          <Link key={entry.id} to={`/settings/${entry.id}`} className={entry.id === current.id ? 'active' : ''}><Icon name={entry.icon} size={18} /> {entry.label}</Link>
-        ))}
-        {user.isAdmin && <div className="settings-group">Server</div>}
-        {tabs.filter(entry => entry.admin).map(entry => (
-          <Link key={entry.id} to={`/settings/${entry.id}`} className={entry.id === current.id ? 'active' : ''}><Icon name={entry.icon} size={18} /> {entry.label}</Link>
-        ))}
-      </aside>
+        <nav className="settings-tabs" aria-label="Settings sections">
+          {tabs.filter(entry => !entry.admin).map(link)}
+          {user.isAdmin && <span className="tab-divider" aria-hidden="true" />}
+          {tabs.filter(entry => entry.admin).map(link)}
+        </nav>
+      </header>
       <div className="settings-content">{content}</div>
     </div>
   );

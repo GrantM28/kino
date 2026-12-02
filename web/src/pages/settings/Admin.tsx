@@ -1,8 +1,10 @@
-/** Server settings for admins: libraries, users, live activity, and the security log. */
-import { type FormEvent, useCallback, useEffect, useState } from 'react';
+/** Server settings for admins: libraries, users, live activity, and the security log, as plain tables. */
+import { type FormEvent, Fragment, useCallback, useEffect, useState } from 'react';
 import { type Activity, api, clock, type Library, type SecurityEvent, type User } from '../../api';
-import { Icon } from '../../components/Icon';
 import { LIBRARIES_CHANGED } from '../../components/NavBar';
+import { Actions, Row, Section } from '../../components/Sheet';
+
+const when = (time: number) => new Date(time).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 
 export function LibrarySettings({ metadataEnabled }: { metadataEnabled: boolean }) {
   const [libraries, setLibraries] = useState<Library[] | null>(null);
@@ -42,61 +44,68 @@ export function LibrarySettings({ metadataEnabled }: { metadataEnabled: boolean 
   };
 
   return (
-    <section className="panel">
-      <h2>Libraries</h2>
-      {!metadataEnabled && (
-        <p className="notice">
-          Posters and descriptions come from TMDB. Set the <code>TMDB_API_KEY</code> environment variable (free at themoviedb.org) and restart Kino to turn them on. Until then, Kino uses any <code>poster.jpg</code> it finds beside your files.
-        </p>
-      )}
-      {libraries?.length === 0 && <p className="muted">No libraries yet. Add your first one below.</p>}
-      <ul className="library-list">
-        {libraries?.map(library => (
-          <li key={library.id}>
-            <div className="library-head">
-              <span className="library-icon"><Icon name={library.kind === 'shows' ? 'tv' : 'film'} size={22} /></span>
-              <div className="grow">
-                <strong>{library.name}</strong>
-                <div className="muted small"><code>{library.path}</code></div>
-                <div className="muted small">{library.itemCount} titles · {library.scanning ? 'Scanning…' : library.last_scan_at ? `Scanned ${new Date(library.last_scan_at).toLocaleString()}` : 'Not scanned yet'}</div>
-              </div>
-              <div className="actions">
-                <button disabled={library.scanning} onClick={() => act(() => api.scanLibrary(library.id))}><Icon name="refresh" size={16} /> Scan</button>
-                <button disabled={library.scanning} onClick={() => act(() => api.refreshMetadata(library.id))}>Refresh artwork</button>
-                <button className="danger" onClick={() => confirm(`Remove ${library.name}? Your files stay on disk; Kino forgets them and their watch history.`) && act(() => api.removeLibrary(library.id), true)}>
-                  <Icon name="trash" size={16} /> Remove
-                </button>
-              </div>
-            </div>
-            {library.lastResult?.error && <p className="error small">{library.lastResult.error}</p>}
-            {!!library.lastResult?.skipped.length && (
-              <details className="small">
-                <summary>{library.lastResult.skipped.length} file(s) skipped in the last scan</summary>
-                <ul>{library.lastResult.skipped.slice(0, 50).map(skipped => <li key={skipped}><code>{skipped}</code></li>)}</ul>
-              </details>
-            )}
-          </li>
-        ))}
-      </ul>
-      <form className="inline-form" onSubmit={add}>
-        <h3>Add a library</h3>
-        <div className="form-row">
-          <label>Name<input value={name} onChange={event => setName(event.target.value)} placeholder="Movies" required maxLength={64} /></label>
-          <label>Type
-            <select value={kind} onChange={event => setKind(event.target.value as 'movies' | 'shows')}>
-              <option value="movies">Movies</option>
-              <option value="shows">TV Shows</option>
-            </select>
-          </label>
-          <label className="grow">Folder (as the server sees it)<input value={path} onChange={event => setPath(event.target.value)} placeholder="/media/movies" required /></label>
-          <button className="primary"><Icon name="plus" size={16} /> Add</button>
+    <>
+      <Section title="Libraries">
+        {!metadataEnabled && (
+          <p className="notice">No TMDB key: posters and descriptions come only from <code>poster.jpg</code> files beside your media. Set <code>TMDB_API_KEY</code> and restart to fetch them.</p>
+        )}
+        <div className="table-wrap">
+          <table className="data">
+            <thead><tr><th>Name</th><th>Type</th><th>Folder</th><th className="num">Titles</th><th>Last scan</th><th /></tr></thead>
+            <tbody>
+              {libraries?.length === 0 && <tr><td colSpan={6} className="muted">No libraries yet.</td></tr>}
+              {libraries?.map(library => (
+                <Fragment key={library.id}>
+                  <tr>
+                    <td><strong>{library.name}</strong></td>
+                    <td>{library.kind === 'movies' ? 'Movies' : 'TV'}</td>
+                    <td className="mono">{library.path}</td>
+                    <td className="num">{library.itemCount}</td>
+                    <td>{library.scanning ? <span className="status on">Scanning</span> : library.last_scan_at ? when(library.last_scan_at) : '—'}</td>
+                    <td className="right">
+                      <Actions>
+                        <button className="link-button" disabled={library.scanning} onClick={() => act(() => api.scanLibrary(library.id))}>Scan</button>
+                        <button className="link-button" disabled={library.scanning} onClick={() => act(() => api.refreshMetadata(library.id))}>Refresh artwork</button>
+                        <button className="link-button danger" onClick={() => confirm(`Remove ${library.name}? Files stay on disk; Kino forgets them and their watch history.`) && act(() => api.removeLibrary(library.id), true)}>Remove</button>
+                      </Actions>
+                    </td>
+                  </tr>
+                  {(library.lastResult?.error || !!library.lastResult?.skipped.length) && (
+                    <tr className="detail-row">
+                      <td colSpan={6}>
+                        {library.lastResult?.error && <span className="error">{library.lastResult.error}</span>}
+                        {!!library.lastResult?.skipped.length && (
+                          <details>
+                            <summary>{library.lastResult.skipped.length} file(s) skipped in the last scan</summary>
+                            <ul className="mono small">{library.lastResult.skipped.slice(0, 50).map(skipped => <li key={skipped}>{skipped}</li>)}</ul>
+                          </details>
+                        )}
+                      </td>
+                    </tr>
+                  )}
+                </Fragment>
+              ))}
+            </tbody>
+          </table>
         </div>
-        <p className="muted small">
-          {kind === 'movies' ? 'Movies: one file per movie, ideally in its own folder, like Movie Name (2010)/Movie Name (2010).mkv.' : 'TV: one folder per show, with episodes named like Show - S01E02.mkv (season folders optional).'}
-        </p>
-      </form>
-      {error && <p className="error" role="alert">{error}</p>}
-    </section>
+      </Section>
+      <Section title="Add library">
+        <form onSubmit={add}>
+          <Row label="Name" htmlFor="lib-name"><input id="lib-name" value={name} onChange={event => setName(event.target.value)} placeholder="Movies" required maxLength={64} /></Row>
+          <Row label="Type" htmlFor="lib-kind">
+            <select id="lib-kind" value={kind} onChange={event => setKind(event.target.value as 'movies' | 'shows')}>
+              <option value="movies">Movies</option>
+              <option value="shows">TV shows</option>
+            </select>
+          </Row>
+          <Row label="Folder" htmlFor="lib-path" note={kind === 'movies' ? 'Path inside the container. One movie per file, ideally Title (Year)/Title (Year).mkv.' : 'Path inside the container. One folder per show; episodes named like Show - S01E02.mkv.'}>
+            <input id="lib-path" className="mono" value={path} onChange={event => setPath(event.target.value)} placeholder="/media/movies" required />
+          </Row>
+          <Row label=""><button className="primary">Add and scan</button></Row>
+        </form>
+        {error && <p className="error" role="alert">{error}</p>}
+      </Section>
+    </>
   );
 }
 
@@ -106,40 +115,43 @@ function UserRow({ user, me, onChanged, onError }: { user: User; me: User; onCha
   const act = (action: () => Promise<unknown>) => void action().then(onChanged, caught => onError((caught as Error).message));
   const isMe = user.id === me.id;
   return (
-    <li>
-      <div className="user-line">
-        <span className="avatar small">{user.username.slice(0, 1).toUpperCase()}</span>
-        <span className="grow">
-          <strong>{user.username}</strong>{isMe && <span className="muted"> (you)</span>}
-          <span className="pills">
-            {user.isAdmin && <span className="pill">Admin</span>}
-            {user.twoFactor && <span className="pill good">2FA</span>}
-          </span>
-        </span>
-        {!isMe && (
-          <div className="actions">
-            <button className="small" onClick={() => act(() => api.updateUser(user.id, { isAdmin: !user.isAdmin }))}>{user.isAdmin ? 'Make member' : 'Make admin'}</button>
-            <button className="small" onClick={() => setResetting(!resetting)}>Reset password</button>
-            {user.twoFactor && <button className="small" onClick={() => confirm(`Turn off two-step verification for ${user.username}? Do this only if they lost their phone and recovery codes.`) && act(() => api.updateUser(user.id, { resetTwoFactor: true }))}>Reset 2FA</button>}
-            <button className="small" onClick={() => act(() => api.signOutUser(user.id))}>Sign out</button>
-            <button className="small danger" onClick={() => confirm(`Delete ${user.username} and their watch history?`) && act(() => api.removeUser(user.id))}>Delete</button>
-          </div>
-        )}
-      </div>
+    <>
+      <tr>
+        <td><strong>{user.username}</strong>{isMe && <span className="muted"> (you)</span>}</td>
+        <td>{user.isAdmin ? 'Admin' : 'Member'}</td>
+        <td>{user.twoFactor ? <span className="status on">On</span> : <span className="status">Off</span>}</td>
+        <td className="right">
+          {!isMe && (
+            <Actions>
+              <button className="link-button" onClick={() => act(() => api.updateUser(user.id, { isAdmin: !user.isAdmin }))}>{user.isAdmin ? 'Make member' : 'Make admin'}</button>
+              <button className="link-button" onClick={() => setResetting(!resetting)}>Password</button>
+              {user.twoFactor && <button className="link-button" onClick={() => confirm(`Turn off two-step verification for ${user.username}? Only if they lost their phone and recovery codes.`) && act(() => api.updateUser(user.id, { resetTwoFactor: true }))}>Reset 2FA</button>}
+              <button className="link-button" onClick={() => act(() => api.signOutUser(user.id))}>Sign out</button>
+              <button className="link-button danger" onClick={() => confirm(`Delete ${user.username} and their watch history?`) && act(() => api.removeUser(user.id))}>Delete</button>
+            </Actions>
+          )}
+        </td>
+      </tr>
       {resetting && (
-        <form className="form-row" onSubmit={(event: FormEvent) => {
-          event.preventDefault();
-          act(async () => {
-            await api.updateUser(user.id, { password });
-            setPassword('');
-            setResetting(false);
-          });
-        }}>
-          <label className="grow">New password for {user.username}<input type="password" value={password} onChange={event => setPassword(event.target.value)} minLength={10} required autoComplete="new-password" /></label>
-          <button className="primary">Set password</button>
-        </form>
+        <tr className="detail-row">
+          <td colSpan={4}>
+            <form className="inline" onSubmit={(event: FormEvent) => {
+              event.preventDefault();
+              act(async () => {
+                await api.updateUser(user.id, { password });
+                setPassword('');
+                setResetting(false);
+              });
+            }}>
+              <label htmlFor={`reset-${user.id}`}>New password for {user.username}</label>
+              <input id={`reset-${user.id}`} type="password" value={password} onChange={event => setPassword(event.target.value)} minLength={10} required autoComplete="new-password" />
+              <button className="primary">Set</button>
+              <button type="button" className="link-button" onClick={() => setResetting(false)}>Cancel</button>
+            </form>
+          </td>
+        </tr>
       )}
-    </li>
+    </>
   );
 }
 
@@ -170,20 +182,27 @@ export function UserSettings({ me }: { me: User }) {
   };
 
   return (
-    <section className="panel">
-      <h2>Users</h2>
-      <ul className="user-list">{users.map(user => <UserRow key={user.id} user={user} me={me} onChanged={() => void load()} onError={setError} />)}</ul>
-      <form className="inline-form" onSubmit={add}>
-        <h3>Add a user</h3>
-        <div className="form-row">
-          <label>Username<input value={username} onChange={event => setUsername(event.target.value)} required maxLength={32} autoComplete="off" /></label>
-          <label>Password<input type="password" value={password} onChange={event => setPassword(event.target.value)} required minLength={10} autoComplete="new-password" /></label>
-          <label className="check"><input type="checkbox" checked={isAdmin} onChange={event => setIsAdmin(event.target.checked)} /> Admin</label>
-          <button className="primary"><Icon name="plus" size={16} /> Add</button>
+    <>
+      <Section title="Users">
+        <div className="table-wrap">
+          <table className="data">
+            <thead><tr><th>Name</th><th>Role</th><th>Two-step</th><th /></tr></thead>
+            <tbody>{users.map(user => <UserRow key={user.id} user={user} me={me} onChanged={() => void load()} onError={setError} />)}</tbody>
+          </table>
         </div>
-      </form>
-      {error && <p className="error" role="alert">{error}</p>}
-    </section>
+        {error && <p className="error" role="alert">{error}</p>}
+      </Section>
+      <Section title="Add user">
+        <form onSubmit={add}>
+          <Row label="Username" htmlFor="new-user"><input id="new-user" value={username} onChange={event => setUsername(event.target.value)} required maxLength={32} autoComplete="off" /></Row>
+          <Row label="Password" note="10 characters or more." htmlFor="new-password"><input id="new-password" type="password" value={password} onChange={event => setPassword(event.target.value)} required minLength={10} autoComplete="new-password" /></Row>
+          <Row label="Admin" note="Can manage libraries and users.">
+            <input type="checkbox" role="switch" className="switch" checked={isAdmin} onChange={event => setIsAdmin(event.target.checked)} aria-label="Admin" />
+          </Row>
+          <Row label=""><button className="primary">Add user</button></Row>
+        </form>
+      </Section>
+    </>
   );
 }
 
@@ -207,44 +226,47 @@ export function ActivitySettings() {
   const encoder = activity.encoder;
   return (
     <>
-      <section className="panel">
-        <h2>Video conversion</h2>
-        {!encoder ? <p className="muted">Checking ffmpeg…</p> : !encoder.ffmpeg ? (
+      <Section title="Video conversion">
+        {encoder && !encoder.ffmpeg ? (
           <p className="notice">ffmpeg wasn't found, so files a browser can't play directly won't play. The Docker image includes it; outside Docker, install ffmpeg or set <code>FFMPEG_PATH</code>.</p>
         ) : (
-          <div className="stat-grid">
-            <div className="stat"><span className="muted small">Encoder</span><strong>{encoder.encoder ?? 'None'}</strong></div>
-            <div className="stat"><span className="muted small">Hardware acceleration</span><strong>{encoder.hardware ? 'On (GPU)' : 'Off (CPU)'}</strong></div>
-            <div className="stat"><span className="muted small">ffmpeg</span><strong>{encoder.version ?? 'Found'}</strong></div>
-            <div className="stat"><span className="muted small">Library folders allowed</span><strong>{activity.libraryRoots.length ? activity.libraryRoots.join(', ') : 'Anywhere'}</strong></div>
-          </div>
+          <>
+            <Row label="Encoder"><span className="mono">{encoder ? encoder.encoder ?? 'none' : 'checking…'}</span></Row>
+            <Row label="Hardware"><span>{encoder ? (encoder.hardware ? 'GPU' : 'CPU only') : '—'}</span></Row>
+            <Row label="ffmpeg"><span className="mono">{encoder?.version ?? '—'}</span></Row>
+            <Row label="Library folders" note="Set by LIBRARY_ROOTS."><span className="mono">{activity.libraryRoots.length ? activity.libraryRoots.join(', ') : 'anywhere'}</span></Row>
+          </>
         )}
-      </section>
-      <section className="panel">
-        <h2>Now converting</h2>
-        {activity.transcoding.length === 0 ? <p className="muted">Nothing is being converted. Files that play directly don't appear here.</p> : (
-          <ul className="activity-list">
-            {activity.transcoding.map(session => (
-              <li key={session.id}>
-                <Icon name="activity" size={20} />
-                <div className="grow">
-                  <strong>{session.title}</strong> <span className="pill">{session.quality}</span> {session.paused && <span className="pill">Paused ahead</span>}
-                  <div className="muted small">{session.username} · at {clock(session.position)} · {session.reasons.join(', ')}</div>
-                </div>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
+      </Section>
+      <Section title="Converting now">
+        <div className="table-wrap">
+          <table className="data">
+            <thead><tr><th>Title</th><th>User</th><th>Quality</th><th className="num">Position</th><th>Why</th></tr></thead>
+            <tbody>
+              {activity.transcoding.length === 0 && <tr><td colSpan={5} className="muted">Nothing. Files that play directly don't appear here.</td></tr>}
+              {activity.transcoding.map(session => (
+                <tr key={session.id}>
+                  <td><strong>{session.title}</strong>{session.paused && <span className="pill">Ahead</span>}</td>
+                  <td>{session.username}</td>
+                  <td className="mono">{session.quality}</td>
+                  <td className="num mono">{clock(session.position)}</td>
+                  <td className="muted">{session.reasons.join('; ')}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </Section>
     </>
   );
 }
 
 const EVENT_LABELS: Record<string, string> = {
   setup: 'Server set up', login: 'Signed in', login_failed: 'Failed sign-in', login_blocked: 'Sign-in blocked', logout: 'Signed out',
-  two_factor_failed: 'Wrong 2FA code', two_factor_enabled: '2FA turned on', two_factor_disabled: '2FA turned off', recovery_code_used: 'Recovery code used',
+  two_factor_failed: 'Wrong 2FA code', two_factor_enabled: '2FA on', two_factor_disabled: '2FA off', recovery_code_used: 'Recovery code used',
   password_changed: 'Password changed', password_reset: 'Password reset', user_created: 'User added', user_deleted: 'User deleted',
   user_role_changed: 'Role changed', sessions_revoked: 'Sessions ended', library_added: 'Library added', library_removed: 'Library removed',
+  user_access_changed: 'Access changed',
 };
 const WARNING_EVENTS = new Set(['login_failed', 'login_blocked', 'two_factor_failed', 'recovery_code_used', 'two_factor_disabled']);
 
@@ -259,29 +281,25 @@ export function SecurityLog() {
   if (!events) return <div className="spinner" />;
   const shown = onlyWarnings ? events.filter(event => WARNING_EVENTS.has(event.type)) : events;
   return (
-    <section className="panel">
-      <div className="panel-head">
-        <h2>Security log</h2>
-        <label className="check"><input type="checkbox" checked={onlyWarnings} onChange={event => setOnlyWarnings(event.target.checked)} /> Warnings only</label>
-      </div>
-      <p className="muted small">Sign-ins, account changes, and library changes from the last 180 days.</p>
+    <Section title="Security log" aside={<label className="check"><input type="checkbox" checked={onlyWarnings} onChange={event => setOnlyWarnings(event.target.checked)} /> Warnings only</label>}>
       <div className="table-wrap">
-        <table className="log">
+        <table className="data">
           <thead><tr><th>When</th><th>Event</th><th>Account</th><th>Address</th><th>Details</th></tr></thead>
           <tbody>
+            {shown.length === 0 && <tr><td colSpan={5} className="muted">Nothing to show.</td></tr>}
             {shown.map(event => (
               <tr key={event.id} className={WARNING_EVENTS.has(event.type) ? 'warn' : ''}>
-                <td>{new Date(event.at).toLocaleString()}</td>
+                <td className="mono nowrap">{when(event.at)}</td>
                 <td>{EVENT_LABELS[event.type] ?? event.type}</td>
                 <td>{event.username ?? '—'}</td>
-                <td className="mono small">{event.ip ?? '—'}</td>
-                <td className="small">{event.detail ?? ''}</td>
+                <td className="mono">{event.ip ?? '—'}</td>
+                <td className="muted">{event.detail ?? ''}</td>
               </tr>
             ))}
           </tbody>
         </table>
-        {shown.length === 0 && <p className="muted">Nothing to show.</p>}
       </div>
-    </section>
+      <p className="small muted">Kept for 180 days.</p>
+    </Section>
   );
 }

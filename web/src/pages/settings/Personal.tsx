@@ -1,13 +1,13 @@
 /** Appearance and playback preferences, saved per user on the server as soon as they change. */
 import type { HomeRow, Preferences, Quality, Theme } from '../../api';
-import { Icon } from '../../components/Icon';
+import { Row, Section } from '../../components/Sheet';
 import { ACCENTS, DEFAULT_PREFERENCES, usePreferences } from '../../prefs';
 
 const THEMES: { id: Theme; name: string; colors: [string, string, string] }[] = [
-  { id: 'midnight', name: 'Midnight', colors: ['#0d0f14', '#161a22', '#eef1f6'] },
-  { id: 'oled', name: 'OLED black', colors: ['#000000', '#0c0c0e', '#f2f2f2'] },
-  { id: 'slate', name: 'Slate', colors: ['#1b2230', '#252e3f', '#e8edf5'] },
-  { id: 'light', name: 'Daylight', colors: ['#f4f5f8', '#ffffff', '#151a23'] },
+  { id: 'midnight', name: 'Midnight', colors: ['#0b0b0c', '#1b1b1e', '#f4f4f5'] },
+  { id: 'oled', name: 'OLED black', colors: ['#000000', '#121212', '#f5f5f5'] },
+  { id: 'slate', name: 'Slate', colors: ['#12161c', '#1f252e', '#eef1f5'] },
+  { id: 'light', name: 'Daylight', colors: ['#f3f2ee', '#ffffff', '#111111'] },
 ];
 
 const ROW_NAMES: Record<HomeRow, string> = {
@@ -18,19 +18,11 @@ const ROW_NAMES: Record<HomeRow, string> = {
   genres: 'Browse by genre',
 };
 
-function Toggle({ label, hint, checked, onChange }: { label: string; hint?: string; checked: boolean; onChange: (value: boolean) => void }) {
-  return (
-    <label className="toggle-row">
-      <span>
-        <span className="toggle-label">{label}</span>
-        {hint && <span className="hint">{hint}</span>}
-      </span>
-      <input type="checkbox" role="switch" className="switch" checked={checked} onChange={event => onChange(event.target.checked)} />
-    </label>
-  );
+function Switch({ checked, onChange, label }: { checked: boolean; onChange: (value: boolean) => void; label: string }) {
+  return <input type="checkbox" role="switch" className="switch" checked={checked} onChange={event => onChange(event.target.checked)} aria-label={label} />;
 }
 
-function Segmented<T extends string>({ value, options, onChange, label }: { value: T; options: { value: T; label: string }[]; onChange: (value: T) => void; label: string }) {
+function Choice<T extends string>({ value, options, onChange, label }: { value: T; options: { value: T; label: string }[]; onChange: (value: T) => void; label: string }) {
   return (
     <div className="segmented" role="radiogroup" aria-label={label}>
       {options.map(option => (
@@ -59,65 +51,63 @@ export function AppearanceSettings() {
 
   return (
     <>
-      <section className="panel">
-        <h2>Theme</h2>
-        <div className="theme-grid">
-          {THEMES.map(theme => (
-            <button key={theme.id} className={preferences.theme === theme.id ? 'theme-card active' : 'theme-card'} onClick={() => set({ theme: theme.id })} aria-pressed={preferences.theme === theme.id}>
-              <span className="theme-preview" style={{ background: theme.colors[0] }}>
-                <span style={{ background: theme.colors[1] }} />
-                <span style={{ background: preferences.accent }} />
-                <span style={{ background: theme.colors[2] }} />
-              </span>
-              <span>{theme.name}</span>
-            </button>
-          ))}
-        </div>
-        <h3>Accent color</h3>
-        <div className="swatches">
-          {ACCENTS.map(color => (
-            <button key={color} className={preferences.accent === color ? 'swatch active' : 'swatch'} style={{ background: color }} onClick={() => set({ accent: color })} aria-label={`Accent ${color}`} aria-pressed={preferences.accent === color}>
-              {preferences.accent === color && <Icon name="check" size={16} />}
-            </button>
-          ))}
-          <label className="swatch custom" title="Custom color">
-            <input type="color" value={preferences.accent} onChange={event => set({ accent: event.target.value })} aria-label="Custom accent color" />
-            <Icon name="plus" size={16} />
-          </label>
-        </div>
-      </section>
+      <Section title="Appearance">
+        <Row label="Theme">
+          <div className="option-list" role="radiogroup" aria-label="Theme">
+            {THEMES.map(theme => (
+              <button key={theme.id} role="radio" aria-checked={preferences.theme === theme.id} className={preferences.theme === theme.id ? 'option active' : 'option'} onClick={() => set({ theme: theme.id })}>
+                <span className="theme-chips" aria-hidden="true">
+                  {theme.colors.map(color => <i key={color} style={{ background: color }} />)}
+                </span>
+                {theme.name}
+              </button>
+            ))}
+          </div>
+        </Row>
+        <Row label="Accent" note={<span className="mono">{preferences.accent.toUpperCase()}</span>}>
+          <div className="swatches">
+            {ACCENTS.map(color => (
+              <button key={color} className={preferences.accent === color ? 'swatch active' : 'swatch'} style={{ background: color }} onClick={() => set({ accent: color })} aria-label={`Accent ${color}`} aria-pressed={preferences.accent === color} />
+            ))}
+            <label className="swatch custom" title="Pick any color">
+              <input type="color" value={preferences.accent} onChange={event => set({ accent: event.target.value })} aria-label="Custom accent color" />
+              …
+            </label>
+          </div>
+        </Row>
+        <Row label="Poster size">
+          <Choice label="Poster size" value={preferences.cardSize} onChange={cardSize => set({ cardSize })} options={[{ value: 'small', label: 'S' }, { value: 'medium', label: 'M' }, { value: 'large', label: 'L' }]} />
+        </Row>
+        <Row label="Featured banner" note="Rotating backdrop at the top of Home.">
+          <Switch label="Featured banner" checked={preferences.showHero} onChange={showHero => set({ showHero })} />
+        </Row>
+        <Row label="Reduce motion" note="No rotation or transitions.">
+          <Switch label="Reduce motion" checked={preferences.reduceMotion} onChange={reduceMotion => set({ reduceMotion })} />
+        </Row>
+      </Section>
 
-      <section className="panel">
-        <h2>Layout</h2>
-        <div className="field-row">
-          <span className="toggle-label">Poster size</span>
-          <Segmented label="Poster size" value={preferences.cardSize} onChange={cardSize => set({ cardSize })} options={[{ value: 'small', label: 'Small' }, { value: 'medium', label: 'Medium' }, { value: 'large', label: 'Large' }]} />
-        </div>
-        <Toggle label="Featured banner on Home" hint="The large rotating backdrop at the top of the home screen." checked={preferences.showHero} onChange={showHero => set({ showHero })} />
-        <Toggle label="Reduce motion" hint="Turns off the banner rotation and animations." checked={preferences.reduceMotion} onChange={reduceMotion => set({ reduceMotion })} />
-      </section>
-
-      <section className="panel">
-        <h2>Home rows</h2>
-        <p className="muted small">Choose which rows appear on Home and in what order.</p>
-        <ul className="row-list">
-          {rows.map(row => {
-            const enabled = preferences.homeRows.includes(row);
-            const index = preferences.homeRows.indexOf(row);
-            return (
-              <li key={row} className={enabled ? '' : 'disabled'}>
-                <input type="checkbox" checked={enabled} aria-label={`Show ${ROW_NAMES[row]}`}
-                  onChange={event => set({ homeRows: event.target.checked ? [...preferences.homeRows, row] : preferences.homeRows.filter(r => r !== row) })} />
-                <span>{ROW_NAMES[row]}</span>
-                <div className="spacer" />
-                <button className="icon-button small" disabled={!enabled || index === 0} onClick={() => moveRow(row, -1)} aria-label="Move up"><Icon name="back" size={16} className="rotate-90" /></button>
-                <button className="icon-button small" disabled={!enabled || index === preferences.homeRows.length - 1} onClick={() => moveRow(row, 1)} aria-label="Move down"><Icon name="forward" size={16} className="rotate-90" /></button>
-              </li>
-            );
-          })}
-        </ul>
-        <button className="ghost" onClick={() => set({ ...DEFAULT_PREFERENCES })}>Reset appearance to defaults</button>
-      </section>
+      <Section title="Home" aside={<button className="link-button" onClick={() => set({ homeRows: DEFAULT_PREFERENCES.homeRows })}>Reset order</button>}>
+        <table className="data">
+          <thead><tr><th style={{ width: 40 }}>#</th><th>Row</th><th style={{ width: 90 }}>Shown</th><th style={{ width: 90 }} /></tr></thead>
+          <tbody>
+            {rows.map(row => {
+              const index = preferences.homeRows.indexOf(row);
+              const enabled = index >= 0;
+              return (
+                <tr key={row} className={enabled ? '' : 'dim'}>
+                  <td className="mono muted">{enabled ? String(index + 1).padStart(2, '0') : '—'}</td>
+                  <td>{ROW_NAMES[row]}</td>
+                  <td><Switch label={`Show ${ROW_NAMES[row]}`} checked={enabled} onChange={on => set({ homeRows: on ? [...preferences.homeRows, row] : preferences.homeRows.filter(r => r !== row) })} /></td>
+                  <td className="nudge">
+                    <button className="link-button" disabled={!enabled || index === 0} onClick={() => moveRow(row, -1)} aria-label={`Move ${ROW_NAMES[row]} up`}>↑</button>
+                    <button className="link-button" disabled={!enabled || index === preferences.homeRows.length - 1} onClick={() => moveRow(row, 1)} aria-label={`Move ${ROW_NAMES[row]} down`}>↓</button>
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </Section>
     </>
   );
 }
@@ -128,35 +118,27 @@ export function PlaybackSettings() {
   const languages = ['', 'en', 'es', 'fr', 'de', 'it', 'pt', 'nl', 'sv', 'da', 'no', 'fi', 'pl', 'ru', 'ja', 'ko', 'zh', 'ar', 'hi', 'tr'];
   const names = new Intl.DisplayNames(['en'], { type: 'language' });
   return (
-    <section className="panel">
-      <h2>Playback</h2>
-      <div className="field-row">
-        <span>
-          <span className="toggle-label">Default quality</span>
-          <span className="hint">Auto plays the original file whenever this device can; lower settings save bandwidth away from home.</span>
-        </span>
-        <select value={preferences.quality} onChange={event => set({ quality: event.target.value as Quality })} aria-label="Default quality">
+    <Section title="Playback">
+      <Row label="Quality" note="Auto sends the original file when this device can play it." htmlFor="quality">
+        <select id="quality" value={preferences.quality} onChange={event => set({ quality: event.target.value as Quality })}>
           <option value="auto">Auto</option>
           <option value="original">Original</option>
           <option value="1080p">1080p</option>
           <option value="720p">720p</option>
           <option value="480p">480p</option>
         </select>
-      </div>
-      <Toggle label="Play the next episode automatically" hint="Counts down ten seconds at the end of an episode." checked={preferences.autoplayNext} onChange={autoplayNext => set({ autoplayNext })} />
-      <div className="field-row">
-        <span>
-          <span className="toggle-label">Subtitles</span>
-          <span className="hint">Turned on automatically when a track in this language exists. Forced subtitles always show.</span>
-        </span>
-        <select value={preferences.subtitleLanguage} onChange={event => set({ subtitleLanguage: event.target.value })} aria-label="Subtitle language">
+      </Row>
+      <Row label="Autoplay next episode" note="Ten-second countdown at the end of an episode.">
+        <Switch label="Autoplay next episode" checked={preferences.autoplayNext} onChange={autoplayNext => set({ autoplayNext })} />
+      </Row>
+      <Row label="Subtitles" note="On when a track in this language exists. Forced subtitles always show." htmlFor="subtitle-language">
+        <select id="subtitle-language" value={preferences.subtitleLanguage} onChange={event => set({ subtitleLanguage: event.target.value })}>
           {languages.map(code => <option key={code} value={code}>{code ? names.of(code) : 'Off'}</option>)}
         </select>
-      </div>
-      <div className="field-row">
-        <span className="toggle-label">Subtitle size</span>
-        <Segmented label="Subtitle size" value={preferences.subtitleSize} onChange={subtitleSize => set({ subtitleSize })} options={[{ value: 'small', label: 'Small' }, { value: 'medium', label: 'Medium' }, { value: 'large', label: 'Large' }]} />
-      </div>
-    </section>
+      </Row>
+      <Row label="Subtitle size">
+        <Choice label="Subtitle size" value={preferences.subtitleSize} onChange={subtitleSize => set({ subtitleSize })} options={[{ value: 'small', label: 'S' }, { value: 'medium', label: 'M' }, { value: 'large', label: 'L' }]} />
+      </Row>
+    </Section>
   );
 }
