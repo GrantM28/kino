@@ -7,8 +7,8 @@ import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
-  byGenre, continueWatching, episodes, genreCounts, getItem, itemExtras, libraryItems, myList, nextEpisode, playableFile, recentlyAdded, saveProgress, search,
-  setInList, setWatched,
+  becauseYouWatched, byGenre, continueWatching, episodes, genreCounts, getItem, itemExtras, libraryItems, myList, nextEpisode, playableFile, recentlyAdded, saveProgress, search,
+  setInList, setWatched, similar,
 } from '../catalog.ts';
 import { canAccess, canSeeLibrary } from '../access.ts';
 import type { User } from '../auth.ts';
@@ -47,6 +47,7 @@ export function mediaRoutes(ctx: Context): void {
     const { user } = ctx.requireUser(req);
     sendJson(res, 200, {
       continueWatching: continueWatching(db, user),
+      because: becauseYouWatched(db, user),
       myList: myList(db, user, 30),
       recentMovies: recentlyAdded(db, user, 'movie'),
       recentShows: recentlyAdded(db, user, 'show'),
@@ -127,6 +128,7 @@ export function mediaRoutes(ctx: Context): void {
       item,
       ...itemExtras(db, item.showId ?? item.id),
       episodes: item.kind === 'show' ? episodes(db, user, item.id) : undefined,
+      similar: item.kind === 'episode' ? undefined : similar(db, user, item.id),
       next: item.kind === 'episode' ? nextEpisode(db, user, item.id) : undefined,
       subtitles: item.kind === 'show' ? undefined : [
         ...listSubtitles(db, item.id),

@@ -151,3 +151,31 @@ export function bestCandidate(candidates: Candidate[], title: string, year: numb
   scored.sort((a, b) => b.score - a.score);
   return scored[0]?.candidate ?? null;
 }
+
+// Different sources name the same genres differently; these map to one vocabulary.
+const GENRE_ALIASES: Record<string, string[]> = {
+  'science-fiction': ['Science Fiction'],
+  'sci-fi': ['Science Fiction'],
+  'scifi': ['Science Fiction'],
+  'sci-fi & fantasy': ['Science Fiction', 'Fantasy'],
+  'action & adventure': ['Action', 'Adventure'],
+  'war & politics': ['War', 'Politics'],
+  'kids': ['Family'],
+  'children': ['Family'],
+  'anime': ['Animation', 'Anime'],
+  'suspense': ['Thriller'],
+  'romantic': ['Romance'],
+  'musical': ['Music'],
+};
+
+/** One spelling per genre, title-cased, combined genres split, duplicates removed, at most eight. */
+export function normalizeGenres(genres: string[]): string[] {
+  const result: string[] = [];
+  for (const raw of genres) {
+    const key = raw.trim().toLowerCase();
+    if (!key) continue;
+    const names = GENRE_ALIASES[key] ?? [raw.trim().replace(/\b\p{L}/gu, char => char.toUpperCase())];
+    for (const name of names) if (!result.includes(name)) result.push(name);
+  }
+  return result.slice(0, 8);
+}

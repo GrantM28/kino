@@ -13,7 +13,7 @@ export interface User {
 }
 
 export type Theme = 'midnight' | 'oled' | 'slate' | 'light';
-export type HomeRow = 'continue' | 'mylist' | 'recentMovies' | 'recentShows' | 'genres';
+export type HomeRow = 'continue' | 'because' | 'mylist' | 'recentMovies' | 'recentShows' | 'genres';
 export type Quality = 'auto' | 'original' | '1080p' | '720p' | '480p';
 
 export interface Preferences {
@@ -107,6 +107,7 @@ export interface Status {
 
 export interface Home {
   continueWatching: Item[];
+  because: { basedOn: { id: number; title: string }; items: Item[] } | null;
   myList: Item[];
   recentMovies: Item[];
   recentShows: Item[];
@@ -134,6 +135,7 @@ export interface ItemDetail {
   cast: { name: string; character: string | null }[];
   matchLocked: boolean;
   episodes?: Item[];
+  similar?: Item[];
   next?: Item | null;
   subtitles?: SubtitleTrack[];
   audioTracks?: AudioTrack[];

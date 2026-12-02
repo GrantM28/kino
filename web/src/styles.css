@@ -311,6 +311,7 @@ label input, label select { width: 100%; color: var(--text); font-weight: 400; f
 .cast .avatar { width: 36px; height: 36px; font-size: 0.75rem; }
 
 .episodes { margin-top: 52px; }
+.more-like-this { margin-top: 52px; }
 .tabs { display: flex; gap: 24px; overflow-x: auto; border-bottom: 1px solid var(--line); margin-bottom: 8px; scrollbar-width: none; }
 .tab { border: none; border-radius: 0; color: var(--muted); padding: 12px 0; position: relative; }
 .tab.active { color: var(--text); }

@@ -17,7 +17,7 @@ A self-hosted media server for your movies and TV shows. Point it at your folder
   - picture-in-picture and keyboard shortcuts
   - an up-next countdown between episodes
 - **Subtitles:** `.srt` and `.vtt` files beside your videos, plus text subtitles inside MKV/MP4 files. They turn on automatically in your preferred language.
-- **Continue watching, up next, My List, and genres.**
+- **Continue watching, up next, My List, genres, and recommendations:** "More like this" on every title and "Because you watched …" on Home, from shared genres, skipping what you've finished and respecting parental limits.
 
 **Your library**
 - **Movies and TV libraries,** scanned on startup, on a schedule, and on demand.
@@ -144,6 +144,6 @@ The web app is React in `web/src`. Pages are in `pages/` and the custom player i
 4. **Collections, NFO files, and trailers.**
 5. **Music and audiobooks** libraries.
 6. **Watch together:** synchronized playback with friends.
-7. **Intro and credits skipping**, and recommendations.
+7. **Intro and credits skipping.**
 8. **Live TV and DVR** with an HDHomeRun tuner.
 9. **TV apps** (Android TV, Apple TV, Roku); phones and desktops already install the web app.
