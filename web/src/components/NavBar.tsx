@@ -1,0 +1,107 @@
+/**
+ * Top navigation: home, each library, search, and an account menu with
+ * settings and sign-out. Turns solid once the page scrolls, and collapses the
+ * library links into a menu on narrow screens.
+ */
+import { type FormEvent, useEffect, useRef, useState } from 'react';
+import { api, type Library, type User } from '../api';
+import { Link, navigate, usePath } from '../router';
+import { Icon } from './Icon';
+
+/** Fired after a library is added or removed so the navigation lists it. */
+export const LIBRARIES_CHANGED = 'kino:libraries-changed';
+
+export function NavBar({ user, onSignedOut }: { user: User; onSignedOut: () => void }) {
+  const [libraries, setLibraries] = useState<Library[]>([]);
+  const [query, setQuery] = useState(() => new URLSearchParams(location.search).get('q') ?? '');
+  const [scrolled, setScrolled] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [mobileOpen, setMobileOpen] = useState(false);
+  const menu = useRef<HTMLDivElement>(null);
+  const path = usePath().split('?')[0]!;
+
+  useEffect(() => {
+    const load = () => api.libraries().then(setLibraries, () => {});
+    void load();
+    window.addEventListener(LIBRARIES_CHANGED, load);
+    return () => window.removeEventListener(LIBRARIES_CHANGED, load);
+  }, []);
+
+  useEffect(() => {
+    const onScroll = () => setScrolled(window.scrollY > 8);
+    onScroll();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
+
+  useEffect(() => {
+    setMenuOpen(false);
+    setMobileOpen(false);
+  }, [path]);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    const close = (event: MouseEvent | KeyboardEvent) => {
+      if (event instanceof KeyboardEvent ? event.key === 'Escape' : !menu.current?.contains(event.target as Node)) setMenuOpen(false);
+    };
+    document.addEventListener('mousedown', close);
+    document.addEventListener('keydown', close);
+    return () => {
+      document.removeEventListener('mousedown', close);
+      document.removeEventListener('keydown', close);
+    };
+  }, [menuOpen]);
+
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    if (query.trim()) navigate(`/search?q=${encodeURIComponent(query.trim())}`);
+  };
+
+  const signOut = async () => {
+    await api.logout().catch(() => {});
+    onSignedOut();
+    navigate('/', true);
+  };
+
+  const links = (
+    <>
+      <Link to="/" className={path === '/' ? 'active' : ''}><Icon name="home" size={17} /> Home</Link>
+      {libraries.map(library => (
+        <Link key={library.id} to={`/library/${library.id}`} className={path === `/library/${library.id}` ? 'active' : ''}>
+          <Icon name={library.kind === 'shows' ? 'tv' : 'film'} size={17} /> {library.name}
+        </Link>
+      ))}
+    </>
+  );
+
+  return (
+    <header className={scrolled ? 'nav solid' : 'nav'}>
+      <button className="icon-button nav-burger" aria-label="Menu" aria-expanded={mobileOpen} onClick={() => setMobileOpen(!mobileOpen)}><Icon name="menu" /></button>
+      <Link to="/" className="brand"><span className="brand-mark"><Icon name="play" size={14} /></span>Kino</Link>
+      <nav className="nav-links" aria-label="Libraries">{links}</nav>
+      {mobileOpen && <nav className="nav-mobile" aria-label="Libraries">{links}</nav>}
+      <form className="nav-search" onSubmit={submit} role="search">
+        <Icon name="search" size={16} />
+        <input value={query} onChange={event => setQuery(event.target.value)} placeholder="Search titles" aria-label="Search titles" />
+      </form>
+      <div className="nav-account" ref={menu}>
+        <button className="avatar" aria-label="Account menu" aria-expanded={menuOpen} onClick={() => setMenuOpen(!menuOpen)}>
+          {user.username.slice(0, 1).toUpperCase()}
+        </button>
+        {menuOpen && (
+          <div className="menu" role="menu">
+            <div className="menu-header">
+              <strong>{user.username}</strong>
+              <span className="muted small">{user.isAdmin ? 'Admin' : 'Member'}{user.twoFactor ? ' · 2FA on' : ''}</span>
+            </div>
+            <Link to="/settings/appearance"><Icon name="palette" size={17} /> Appearance</Link>
+            <Link to="/settings/playback"><Icon name="sliders" size={17} /> Playback</Link>
+            <Link to="/settings/security"><Icon name="shield" size={17} /> Account &amp; security</Link>
+            {user.isAdmin && <Link to="/settings/libraries"><Icon name="settings" size={17} /> Server settings</Link>}
+            <button role="menuitem" onClick={signOut}><Icon name="logout" size={17} /> Sign out</button>
+          </div>
+        )}
+      </div>
+    </header>
+  );
+}

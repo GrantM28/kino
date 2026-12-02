@@ -1,0 +1,182 @@
+/**
+ * Walks a library folder and brings the `items` table in line with the disk.
+ *
+ * Movies: every video file is a movie, titled from its folder when the file
+ * sits in its own folder (`Title (Year)/...`), else from the file name.
+ * Shows: every top-level folder is a show and the video files below it are
+ * episodes, numbered from `S01E02`/`1x02` in the file name.
+ *
+ * Unchanged files (same size and mtime) are left alone, so a rescan of a big
+ * library only probes what is new. Files that disappeared are removed along
+ * with their watch progress, and shows left with no episodes go too.
+ */
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import type { Db } from './db.ts';
+import { transaction } from './db.ts';
+import { parseEpisode, parseSeasonFolder, parseTitle, sortTitle, VIDEO_EXTENSIONS } from './parse.ts';
+import { type MediaInfo, probe } from './probe.ts';
+import { syncSidecars } from './subtitles.ts';
+
+export interface Library {
+  id: number;
+  name: string;
+  kind: 'movies' | 'shows';
+  path: string;
+  last_scan_at: number | null;
+}
+
+export interface ScanResult {
+  added: number;
+  updated: number;
+  removed: number;
+  skipped: string[];
+}
+
+const IGNORED_FOLDERS = /^(extras?|featurettes?|behind the scenes|deleted scenes|interviews|trailers?|samples?|@eadir|\.\w+)$/i;
+
+interface FoundFile {
+  file: string;
+  relative: string[];
+  size: number;
+  mtime: number;
+}
+
+/** Every video under `root`, plus the file names in each folder that held one (for finding subtitles). */
+async function walk(root: string): Promise<{ files: FoundFile[]; folders: Map<string, string[]> }> {
+  const found: FoundFile[] = [];
+  const folders = new Map<string, string[]>();
+  async function visit(dir: string, parts: string[]): Promise<void> {
+    let entries;
+    try {
+      entries = await fs.readdir(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    const names = entries.filter(entry => entry.isFile()).map(entry => entry.name);
+    for (const entry of entries) {
+      if (entry.name.startsWith('.')) continue;
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        if (!IGNORED_FOLDERS.test(entry.name)) await visit(full, [...parts, entry.name]);
+      } else if (entry.isFile() && VIDEO_EXTENSIONS.has(path.extname(entry.name).toLowerCase()) && !/\bsample\b/i.test(entry.name)) {
+        const stat = await fs.stat(full);
+        folders.set(dir, names);
+        found.push({ file: full, relative: [...parts, entry.name], size: stat.size, mtime: Math.floor(stat.mtimeMs) });
+      }
+    }
+  }
+  await visit(root, []);
+  return { files: found, folders };
+}
+
+/** The probe's duration, container, and full stream info, as stored on an item row. */
+function probed(info: MediaInfo | null): [number | null, string | null, string | null] {
+  return [info?.duration ?? null, info?.container ?? null, info ? JSON.stringify(info) : null];
+}
+
+interface ExistingRow {
+  id: number;
+  path: string;
+  size: number | null;
+  mtime: number | null;
+}
+
+export async function scanLibrary(db: Db, library: Library, ffprobePath: string): Promise<ScanResult> {
+  try {
+    if (!(await fs.stat(library.path)).isDirectory()) throw new Error();
+  } catch {
+    throw new Error(`Library folder ${library.path} is missing or not a folder.`);
+  }
+  const { files, folders } = await walk(library.path);
+  const sidecars = (id: number, file: string) => syncSidecars(db, id, file, folders.get(path.dirname(file)) ?? []);
+  const existing = new Map(
+    (db.prepare("SELECT id, path, size, mtime FROM items WHERE library_id = ? AND kind != 'show'").all(library.id) as unknown as ExistingRow[]).map(row => [row.path, row]),
+  );
+  const result: ScanResult = { added: 0, updated: 0, removed: 0, skipped: [] };
+  const seen = new Set<string>();
+  const now = Date.now();
+
+  for (const found of files) {
+    seen.add(found.file);
+    const previous = existing.get(found.file);
+    if (previous && previous.size === found.size && previous.mtime === found.mtime) {
+      sidecars(previous.id, found.file);
+      continue;
+    }
+
+    if (library.kind === 'movies') {
+      const fromFolder = found.relative.length > 1 ? parseTitle(found.relative.at(-2)!) : null;
+      const fromFile = parseTitle(path.parse(found.file).name);
+      const parsed = fromFolder?.title ? { title: fromFolder.title, year: fromFolder.year ?? fromFile.year } : fromFile;
+      const info = await probe(ffprobePath, found.file);
+      if (previous) {
+        db.prepare('UPDATE items SET size = ?, mtime = ?, duration = ?, container = ?, media_info = ? WHERE id = ?').run(found.size, found.mtime, ...probed(info), previous.id);
+        sidecars(previous.id, found.file);
+        result.updated++;
+      } else {
+        const inserted = db.prepare(
+          "INSERT INTO items (library_id, kind, title, sort_title, year, path, folder, size, mtime, duration, container, media_info, added_at) VALUES (?, 'movie', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        ).run(library.id, parsed.title, sortTitle(parsed.title), parsed.year, found.file, path.dirname(found.file), found.size, found.mtime, ...probed(info), now);
+        sidecars(Number(inserted.lastInsertRowid), found.file);
+        result.added++;
+      }
+      continue;
+    }
+
+    if (found.relative.length < 2) {
+      result.skipped.push(found.relative.join('/') + ' (episodes go inside a show folder)');
+      continue;
+    }
+    const episode = parseEpisode(found.relative.at(-1)!);
+    const seasonFromFolder = found.relative.length > 2 ? parseSeasonFolder(found.relative.at(-2)!) : null;
+    if (!episode) {
+      result.skipped.push(found.relative.join('/') + ' (no S01E01-style number in the name)');
+      continue;
+    }
+    const showFolder = path.join(library.path, found.relative[0]!);
+    const showId = ensureShow(db, library.id, showFolder, found.relative[0]!, now);
+    const season = seasonFromFolder ?? episode.season;
+    const title = episode.title ?? `Episode ${episode.episode}`;
+    const info = await probe(ffprobePath, found.file);
+    if (previous) {
+      db.prepare('UPDATE items SET parent_id = ?, season = ?, episode = ?, size = ?, mtime = ?, duration = ?, container = ?, media_info = ? WHERE id = ?').run(
+        showId, season, episode.episode, found.size, found.mtime, ...probed(info), previous.id,
+      );
+      sidecars(previous.id, found.file);
+      result.updated++;
+    } else {
+      const inserted = db.prepare(
+        "INSERT INTO items (library_id, kind, parent_id, title, sort_title, season, episode, path, folder, size, mtime, duration, container, media_info, added_at) VALUES (?, 'episode', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      ).run(library.id, showId, title, sortTitle(title), season, episode.episode, found.file, path.dirname(found.file), found.size, found.mtime, ...probed(info), now);
+      sidecars(Number(inserted.lastInsertRowid), found.file);
+      result.added++;
+    }
+  }
+
+  transaction(db, () => {
+    for (const [file, row] of existing) {
+      if (!seen.has(file)) {
+        db.prepare('DELETE FROM items WHERE id = ?').run(row.id);
+        result.removed++;
+      }
+    }
+    if (library.kind === 'shows') {
+      result.removed += Number(
+        db.prepare("DELETE FROM items WHERE library_id = ? AND kind = 'show' AND NOT EXISTS (SELECT 1 FROM items e WHERE e.parent_id = items.id)").run(library.id).changes,
+      );
+    }
+    db.prepare('UPDATE libraries SET last_scan_at = ? WHERE id = ?').run(Date.now(), library.id);
+  });
+  return result;
+}
+
+function ensureShow(db: Db, libraryId: number, folder: string, folderName: string, now: number): number {
+  const row = db.prepare("SELECT id FROM items WHERE library_id = ? AND kind = 'show' AND folder = ?").get(libraryId, folder) as { id: number } | undefined;
+  if (row) return row.id;
+  const parsed = parseTitle(folderName);
+  const result = db
+    .prepare("INSERT INTO items (library_id, kind, title, sort_title, year, folder, added_at) VALUES (?, 'show', ?, ?, ?, ?, ?)")
+    .run(libraryId, parsed.title, sortTitle(parsed.title), parsed.year, folder, now);
+  return Number(result.lastInsertRowid);
+}

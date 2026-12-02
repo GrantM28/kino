@@ -1,0 +1,74 @@
+/**
+ * The app shell: checks whether the server needs first-run setup or a
+ * sign-in, applies the user's preferences, then routes between pages under a
+ * shared navigation bar. The player takes the whole screen without the bar.
+ */
+import { useCallback, useEffect, useState } from 'react';
+import { api, type Preferences, setUnauthorizedHandler, type Status, type User } from './api';
+import { ErrorBoundary } from './components/ErrorBoundary';
+import { NavBar } from './components/NavBar';
+import { AuthPage } from './pages/Auth';
+import { DetailPage } from './pages/Detail';
+import { HomePage } from './pages/Home';
+import { LibraryPage } from './pages/Library';
+import { PlayerPage } from './pages/Player';
+import { SearchPage } from './pages/Search';
+import { SettingsPage } from './pages/Settings';
+import { applyPreferences, PreferencesProvider } from './prefs';
+import { usePath } from './router';
+
+export function App() {
+  const [status, setStatus] = useState<Status | null>(null);
+  const [error, setError] = useState('');
+  const location = usePath();
+  const path = location.split('?')[0]!;
+
+  const refresh = useCallback(() => {
+    api.status().then(
+      next => {
+        // Signed out, the server only knows defaults; keep this browser's last look.
+        if (next.user) applyPreferences(next.preferences);
+        setStatus(next);
+      },
+      () => setError("Can't reach the Kino server."),
+    );
+  }, []);
+
+  useEffect(() => {
+    refresh();
+    setUnauthorizedHandler(() => setStatus(current => (current ? { ...current, user: null } : current)));
+  }, [refresh]);
+
+  if (error) return <div className="center-screen"><p className="error">{error}</p><button onClick={() => window.location.reload()}>Retry</button></div>;
+  if (!status) return <div className="center-screen"><div className="spinner" /></div>;
+  if (status.needsSetup || !status.user) {
+    return (
+      <AuthPage
+        mode={status.needsSetup ? 'setup' : 'login'}
+        onSignedIn={(user: User, preferences: Preferences) => setStatus({ ...status, needsSetup: false, user, preferences })}
+      />
+    );
+  }
+
+  const user = status.user;
+  const id = (prefix: string) => Number(path.slice(prefix.length));
+  let page;
+  if (path.startsWith('/watch/')) page = <PlayerPage key={location} id={id('/watch/')} />;
+  else if (path.startsWith('/library/')) page = <LibraryPage key={path} id={id('/library/')} />;
+  else if (path.startsWith('/item/')) page = <DetailPage key={path} id={id('/item/')} user={user} />;
+  else if (path === '/search') page = <SearchPage key={location} />;
+  else if (path.startsWith('/settings')) page = <SettingsPage user={user} tab={path.split('/')[2] ?? ''} metadataEnabled={status.metadataEnabled} onUserChanged={updated => setStatus({ ...status, user: updated })} />;
+  else page = <HomePage user={user} />;
+
+  return (
+    <PreferencesProvider initial={status.preferences}>
+      {path.startsWith('/watch/') ? <ErrorBoundary key={location}>{page}</ErrorBoundary> : (
+        <>
+          <a href="#main" className="skip-link">Skip to content</a>
+          <NavBar user={user} onSignedOut={() => setStatus({ ...status, user: null })} />
+          <main id="main" className="page"><ErrorBoundary key={location}>{page}</ErrorBoundary></main>
+        </>
+      )}
+    </PreferencesProvider>
+  );
+}

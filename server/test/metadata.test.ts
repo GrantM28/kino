@@ -1,0 +1,119 @@
+/**
+ * Metadata from a stand-in for TMDB: details, genres, cast and ratings land on
+ * items; My List and genre browsing use them; an admin can fix a wrong match;
+ * and image paths TMDB returns are checked before they're fetched.
+ */
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { after, before, test } from 'node:test';
+import { type Client, startServer, type TestServer } from './helpers.ts';
+
+const realFetch = globalThis.fetch;
+const requested: string[] = [];
+const PNG = Buffer.from('89504e470d0a1a0a', 'hex');
+
+const MOVIES: Record<number, object> = {
+  603: {
+    id: 603, title: 'The Matrix', overview: 'A hacker learns the truth.', tagline: 'Welcome to the Real World.', vote_average: 8.2, release_date: '1999-03-30',
+    poster_path: '/matrix.jpg', backdrop_path: '/matrix-bg.jpg', genres: [{ name: 'Action' }, { name: 'Science Fiction' }],
+    credits: { cast: [{ name: 'Keanu Reeves', character: 'Neo' }, { name: 'Carrie-Anne Moss', character: 'Trinity' }] },
+    release_dates: { results: [{ iso_3166_1: 'US', release_dates: [{ certification: 'R' }] }] },
+  },
+  604: {
+    id: 604, title: 'The Matrix Reloaded', overview: 'The sequel.', vote_average: 7, release_date: '2003-05-15',
+    poster_path: '../../../../etc/passwd', backdrop_path: null, genres: [{ name: 'Action' }], credits: { cast: [] }, release_dates: { results: [] },
+  },
+};
+
+before(() => {
+  globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+    const url = new URL(typeof input === 'string' || input instanceof URL ? input : input.url);
+    if (url.hostname === 'api.themoviedb.org') {
+      requested.push(url.pathname + url.search.replace(/api_key=[^&]+/, 'api_key=…'));
+      if (url.pathname === '/3/search/movie') {
+        return Response.json({ results: [{ id: 603, title: 'The Matrix', release_date: '1999-03-30', overview: 'A hacker learns the truth.' }, { id: 604, title: 'The Matrix Reloaded', release_date: '2003-05-15', overview: 'The sequel.' }] });
+      }
+      const movie = /^\/3\/movie\/(\d+)$/.exec(url.pathname);
+      if (movie && MOVIES[Number(movie[1])]) return Response.json(MOVIES[Number(movie[1])]);
+      return new Response('{}', { status: 404 });
+    }
+    if (url.hostname === 'image.tmdb.org') {
+      requested.push(url.pathname);
+      return new Response(PNG);
+    }
+    return realFetch(input, init);
+  }) as typeof fetch;
+});
+
+let server: TestServer;
+let admin: Client;
+let viewer: Client;
+
+before(async () => {
+  server = await startServer({ TMDB_API_KEY: 'test-key' });
+  const media = path.join(server.root, 'media');
+  fs.mkdirSync(path.join(media, 'The Matrix (1999)'), { recursive: true });
+  fs.writeFileSync(path.join(media, 'The Matrix (1999)', 'the matrix (1999).mp4'), 'x');
+  admin = server.client();
+  await admin.call('POST', '/api/setup', { username: 'owner', password: 'correct horse battery', setupCode: server.app.context.setupCode });
+  await admin.call('POST', '/api/users', { username: 'viewer', password: 'a long viewing pass' });
+  viewer = server.client();
+  await viewer.call('POST', '/api/login', { username: 'viewer', password: 'a long viewing pass' });
+  assert.equal((await admin.call('POST', '/api/libraries', { name: 'Movies', kind: 'movies', path: media })).status, 201);
+  await server.app.libraries.idle();
+});
+
+after(async () => {
+  globalThis.fetch = realFetch;
+  await server.close();
+});
+
+test('TMDB details fill in the title, overview, genres, rating, age rating, tagline, cast and artwork', async () => {
+  const [movie] = (await admin.call('GET', '/api/search?q=matrix')).data;
+  assert.equal(movie.title, 'The Matrix', 'the properly capitalized title replaces the file name');
+  assert.deepEqual(movie.genres, ['Action', 'Science Fiction']);
+  assert.equal(movie.rating, 8.2);
+  assert.equal(movie.contentRating, 'R');
+  assert.match(movie.poster, /^\/api\/images\/\d+-poster\.jpg$/);
+  const detail = (await admin.call('GET', `/api/items/${movie.id}`)).data;
+  assert.equal(detail.tagline, 'Welcome to the Real World.');
+  assert.deepEqual(detail.cast[0], { name: 'Keanu Reeves', character: 'Neo' });
+  assert.ok(requested.some(entry => decodeURIComponent(entry).startsWith('/3/movie/603?append_to_response=credits,release_dates')));
+  assert.ok(requested.includes('/t/p/w500/matrix.jpg'));
+});
+
+test('My List is per user', async () => {
+  const [movie] = (await viewer.call('GET', '/api/search?q=matrix')).data;
+  assert.equal(movie.inList, false);
+  assert.equal((await viewer.call('PUT', `/api/items/${movie.id}/list`, { inList: true })).status, 200);
+  assert.deepEqual((await viewer.call('GET', '/api/mylist')).data.map((item: { title: string }) => item.title), ['The Matrix']);
+  assert.equal((await viewer.call('GET', '/api/home')).data.myList.length, 1);
+  assert.equal((await admin.call('GET', '/api/mylist')).data.length, 0);
+  await viewer.call('PUT', `/api/items/${movie.id}/list`, { inList: false });
+  assert.equal((await viewer.call('GET', '/api/mylist')).data.length, 0);
+});
+
+test('genres can be listed and browsed', async () => {
+  assert.deepEqual((await viewer.call('GET', '/api/genres')).data, [{ name: 'Action', count: 1 }, { name: 'Science Fiction', count: 1 }]);
+  assert.equal((await viewer.call('GET', '/api/browse?genre=Science%20Fiction')).data.length, 1);
+  assert.equal((await viewer.call('GET', '/api/browse?genre=Act')).data.length, 0, 'whole genre names only');
+  assert.equal((await viewer.call('GET', '/api/browse?genre=%25')).data.length, 0, 'wildcards are literal');
+});
+
+test('an admin can fix a wrong match, and unsafe image paths from TMDB are not fetched', async () => {
+  const [movie] = (await admin.call('GET', '/api/search?q=matrix')).data;
+  assert.equal((await viewer.call('GET', `/api/items/${movie.id}/match`)).status, 403);
+  const candidates = (await admin.call('GET', `/api/items/${movie.id}/match?q=matrix`)).data;
+  assert.deepEqual(candidates.map((candidate: { tmdbId: number }) => candidate.tmdbId), [603, 604]);
+  requested.length = 0;
+  assert.equal((await admin.call('POST', `/api/items/${movie.id}/match`, { tmdbId: 604 })).status, 200);
+  const detail = (await admin.call('GET', `/api/items/${movie.id}`)).data;
+  assert.equal(detail.item.title, 'The Matrix Reloaded');
+  assert.equal(detail.matchLocked, true);
+  assert.ok(!requested.some(entry => entry.includes('passwd')), 'a traversal path from TMDB is never requested');
+  // A rescan keeps the admin's choice instead of searching again.
+  await admin.call('POST', '/api/libraries/1/refresh-metadata');
+  await server.app.libraries.idle();
+  assert.equal((await admin.call('GET', `/api/items/${movie.id}`)).data.item.title, 'The Matrix Reloaded');
+});

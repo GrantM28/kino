@@ -1,0 +1,513 @@
+/**
+ * Full-screen playback with Kino's own controls.
+ *
+ * The server decides between direct play and conversion from what this
+ * browser reports it can decode. Converted video arrives as HLS: Safari plays
+ * it natively and other browsers through hls.js. If a file the server judged
+ * playable fails anyway, the player asks again for a converted stream.
+ * Changing the audio track or quality asks the server again and resumes at
+ * the same moment.
+ *
+ * Progress is saved every ten seconds and on pause or exit (with `keepalive`
+ * so it survives navigation), the conversion session is closed on exit, and
+ * at the end of an episode an up-next card counts down to the next one.
+ *
+ * Keys: Space/K play-pause, ←/→ 10 s, ↑/↓ volume, M mute, F fullscreen,
+ * C subtitles, N next episode, Esc back.
+ */
+import type Hls from 'hls.js';
+import { type MouseEvent as ReactMouseEvent, useCallback, useEffect, useRef, useState } from 'react';
+import { api, clock, episodeCode, type ItemDetail, type PlaybackInfo, type Quality } from '../api';
+import { detectCapabilities } from '../capabilities';
+import { Icon } from '../components/Icon';
+import { usePreferences } from '../prefs';
+import { navigate } from '../router';
+
+const SAVE_EVERY_MS = 10_000;
+const UP_NEXT_SECONDS = 10;
+const HIDE_CONTROLS_MS = 3000;
+const QUALITY_LABELS: Record<Quality, string> = { auto: 'Auto', original: 'Original', '1080p': '1080p', '720p': '720p', '480p': '480p' };
+
+type Menu = 'subtitles' | 'audio' | 'quality' | null;
+
+function saveOnExit(id: number, position: number, duration: number | null): void {
+  if (!position) return;
+  void fetch(`/api/items/${id}/progress`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ position, duration }),
+    keepalive: true,
+  }).catch(() => {});
+}
+
+function stopSessionOnExit(sessionId: string | undefined): void {
+  if (!sessionId) return;
+  void fetch(`/api/transcode/${sessionId}`, { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: '{}', keepalive: true }).catch(() => {});
+}
+
+export function PlayerPage({ id }: { id: number }) {
+  const { preferences, update } = usePreferences();
+  const video = useRef<HTMLVideoElement>(null);
+  const shell = useRef<HTMLDivElement>(null);
+  const hls = useRef<Hls | null>(null);
+  const playbackRef = useRef<PlaybackInfo | null>(null);
+  const lastSaved = useRef(0);
+  const hideTimer = useRef(0);
+  const triedConversion = useRef(false);
+
+  const [detail, setDetail] = useState<ItemDetail | null>(null);
+  const [playback, setPlayback] = useState<PlaybackInfo | null>(null);
+  const [error, setError] = useState('');
+  const [playing, setPlaying] = useState(false);
+  const [waiting, setWaiting] = useState(true);
+  const [time, setTime] = useState(0);
+  const [duration, setDuration] = useState(0);
+  const [buffered, setBuffered] = useState(0);
+  const [volume, setVolume] = useState(() => Number(localStorage.getItem('kino-volume') ?? 1));
+  const [muted, setMuted] = useState(false);
+  const [fullscreen, setFullscreen] = useState(false);
+  const [controls, setControls] = useState(true);
+  const [menu, setMenu] = useState<Menu>(null);
+  const [subtitle, setSubtitle] = useState<string>('off');
+  const [audio, setAudio] = useState<number | null>(null);
+  const [quality, setQuality] = useState<Quality>(preferences.quality);
+  const [hover, setHover] = useState<{ x: number; time: number } | null>(null);
+  const [countdown, setCountdown] = useState<number | null>(null);
+  const [notice, setNotice] = useState('');
+  const startOver = new URLSearchParams(location.search).get('start') === '0';
+  const resumeAt = useRef<number | null>(null);
+
+  // ---- Loading ------------------------------------------------------------------
+
+  useEffect(() => {
+    api.item(id).then(loaded => {
+      setDetail(loaded);
+      const progress = loaded.item.progress;
+      resumeAt.current = !startOver && progress && !progress.watched && progress.position > 5 ? progress.position : 0;
+      const tracks = loaded.subtitles ?? [];
+      const wanted = preferences.subtitleLanguage;
+      const match = wanted ? tracks.find(track => track.language?.split('-')[0] === wanted.split('-')[0] && !track.forced) : undefined;
+      const forced = tracks.find(track => track.forced);
+      setSubtitle(match ? String(match.id) : forced ? String(forced.id) : 'off');
+    }, caught => setError((caught as Error).message));
+    // Preferences are read once at start; later changes come from the menus.
+  }, [id]);
+
+  const requestPlayback = useCallback(async (options: { audio: number | null; quality: Quality; forceConvert?: boolean }) => {
+    const caps = detectCapabilities();
+    const capabilities = options.forceConvert ? { ...caps, containers: [] } : caps;
+    const next = await api.playback(id, capabilities, options.quality, options.audio);
+    stopSessionOnExit(playbackRef.current?.sessionId);
+    playbackRef.current = next;
+    setPlayback(next);
+    if (next.audio !== null && options.audio === null) setAudio(next.audio);
+  }, [id]);
+
+  useEffect(() => {
+    if (!detail) return;
+    requestPlayback({ audio: null, quality }).catch(caught => setError((caught as Error).message));
+    // Only on first load; audio and quality changes call requestPlayback themselves.
+  }, [detail]);
+
+  // Attach the stream to the video element whenever the playback URL changes.
+  useEffect(() => {
+    const element = video.current;
+    if (!element || !playback) return;
+    let cancelled = false;
+    hls.current?.destroy();
+    hls.current = null;
+    setWaiting(true);
+    if (playback.mode === 'hls' && !detectCapabilities().nativeHls) {
+      void import('hls.js').then(({ default: HlsClass }) => {
+        if (cancelled) return;
+        if (!HlsClass.isSupported()) {
+          setError("This browser can't play converted video.");
+          return;
+        }
+        const instance = new HlsClass({ maxBufferLength: 60, backBufferLength: 60, xhrSetup: xhr => { xhr.withCredentials = true; } });
+        instance.on(HlsClass.Events.ERROR, (_event, data) => {
+          if (data.fatal) setError(`Playback stopped: ${data.details}. The server may be busy converting.`);
+        });
+        instance.loadSource(playback.url);
+        instance.attachMedia(element);
+        hls.current = instance;
+      });
+    } else {
+      element.src = playback.url;
+    }
+    return () => {
+      cancelled = true;
+    };
+  }, [playback]);
+
+  // Leaving the player: save the position and end any conversion.
+  useEffect(() => {
+    const leave = () => {
+      const element = video.current;
+      if (element) saveOnExit(id, element.currentTime, Number.isFinite(element.duration) ? element.duration : null);
+    };
+    const onHide = () => document.visibilityState === 'hidden' && leave();
+    document.addEventListener('visibilitychange', onHide);
+    window.addEventListener('pagehide', leave);
+    return () => {
+      document.removeEventListener('visibilitychange', onHide);
+      window.removeEventListener('pagehide', leave);
+      leave();
+      hls.current?.destroy();
+      stopSessionOnExit(playbackRef.current?.sessionId);
+    };
+  }, [id]);
+
+  // ---- Subtitles --------------------------------------------------------------------
+
+  useEffect(() => {
+    const element = video.current;
+    if (!element) return;
+    for (const track of Array.from(element.textTracks)) {
+      track.mode = track.id === `kino-sub-${subtitle}` ? 'showing' : 'disabled';
+    }
+  }, [subtitle, detail, playback]);
+
+  // ---- Controls ----------------------------------------------------------------------
+
+  const save = useCallback(() => {
+    const element = video.current;
+    if (!element?.currentTime) return;
+    lastSaved.current = Date.now();
+    void api.saveProgress(id, element.currentTime, Number.isFinite(element.duration) ? element.duration : null).catch(() => {});
+  }, [id]);
+
+  const wake = useCallback(() => {
+    setControls(true);
+    window.clearTimeout(hideTimer.current);
+    hideTimer.current = window.setTimeout(() => {
+      if (!video.current?.paused) {
+        setControls(false);
+        setMenu(null);
+      }
+    }, HIDE_CONTROLS_MS);
+  }, []);
+
+  const toggle = () => {
+    const element = video.current;
+    if (!element) return;
+    if (element.paused) void element.play().catch(() => {});
+    else element.pause();
+  };
+
+  const seek = (seconds: number) => {
+    const element = video.current;
+    if (!element) return;
+    element.currentTime = Math.max(0, Math.min((element.duration || seconds) - 0.5, seconds));
+    wake();
+  };
+
+  const setLevel = (next: number) => {
+    const element = video.current;
+    if (!element) return;
+    const level = Math.max(0, Math.min(1, next));
+    element.volume = level;
+    element.muted = level === 0;
+    localStorage.setItem('kino-volume', String(level));
+  };
+
+  const toggleFullscreen = () => {
+    if (document.fullscreenElement) void document.exitFullscreen();
+    else void shell.current?.requestFullscreen().catch(() => {});
+  };
+
+  const exit = useCallback(() => {
+    const item = detail?.item;
+    navigate(item ? `/item/${item.showId ?? item.id}` : '/');
+  }, [detail]);
+
+  const playNext = useCallback(() => {
+    if (detail?.next) navigate(`/watch/${detail.next.id}`, true);
+  }, [detail]);
+
+  const changeAudio = (order: number) => {
+    setMenu(null);
+    if (order === audio) return;
+    const previous = audio;
+    resumeAt.current = video.current?.currentTime ?? 0;
+    setAudio(order);
+    requestPlayback({ audio: order, quality }).catch(caught => {
+      // Keep playing what already works; say why the switch didn't happen.
+      resumeAt.current = null;
+      setAudio(previous);
+      setNotice((caught as Error).message);
+    });
+  };
+
+  const changeQuality = (next: Quality) => {
+    setMenu(null);
+    if (next === quality) return;
+    const previous = quality;
+    resumeAt.current = video.current?.currentTime ?? 0;
+    setQuality(next);
+    requestPlayback({ audio, quality: next }).then(
+      () => void update({ quality: next }).catch(() => {}),
+      caught => {
+        resumeAt.current = null;
+        setQuality(previous);
+        setNotice((caught as Error).message);
+      },
+    );
+  };
+
+  const changeSubtitle = (value: string) => {
+    setMenu(null);
+    setSubtitle(value);
+    const track = detail?.subtitles?.find(candidate => String(candidate.id) === value);
+    if (value === 'off') void update({ subtitleLanguage: '' }).catch(() => {});
+    else if (track?.language && !track.forced) void update({ subtitleLanguage: track.language }).catch(() => {});
+  };
+
+  useEffect(() => {
+    const onFullscreen = () => setFullscreen(!!document.fullscreenElement);
+    document.addEventListener('fullscreenchange', onFullscreen);
+    return () => document.removeEventListener('fullscreenchange', onFullscreen);
+  }, []);
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      const element = video.current;
+      if (!element || (event.target as HTMLElement).tagName === 'INPUT') return;
+      const key = event.key.toLowerCase();
+      const handled = true;
+      if (key === ' ' || key === 'k') toggle();
+      else if (key === 'arrowleft') seek(element.currentTime - 10);
+      else if (key === 'arrowright') seek(element.currentTime + 10);
+      else if (key === 'arrowup') setLevel(element.volume + 0.1);
+      else if (key === 'arrowdown') setLevel(element.volume - 0.1);
+      else if (key === 'm') element.muted = !element.muted;
+      else if (key === 'f') toggleFullscreen();
+      else if (key === 'n') playNext();
+      else if (key === 'c') {
+        const first = detail?.subtitles?.[0];
+        changeSubtitle(subtitle === 'off' && first ? String(first.id) : 'off');
+      } else if (key === 'escape' && !document.fullscreenElement) {
+        if (menu) setMenu(null);
+        else exit();
+      } else return;
+      if (handled) {
+        event.preventDefault();
+        wake();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  });
+
+  // Count down to the next episode once this one ends.
+  useEffect(() => {
+    if (countdown === null) return;
+    if (countdown <= 0) {
+      playNext();
+      return;
+    }
+    const timer = window.setTimeout(() => setCountdown(countdown - 1), 1000);
+    return () => window.clearTimeout(timer);
+  }, [countdown, playNext]);
+
+  // ---- Rendering ----------------------------------------------------------------------
+
+  if (error) {
+    return (
+      <div className="center-screen player-bg">
+        <Icon name="info" size={36} />
+        <p className="error" style={{ maxWidth: 520, textAlign: 'center' }}>{error}</p>
+        <div className="actions"><button onClick={exit}>Go back</button></div>
+      </div>
+    );
+  }
+  if (!detail) return <div className="center-screen player-bg"><div className="spinner" /></div>;
+  const { item, next } = detail;
+  const total = duration || item.duration || 0;
+  const percent = total ? (time / total) * 100 : 0;
+  const bufferedPercent = total ? (buffered / total) * 100 : 0;
+  const subtitles = detail.subtitles ?? [];
+  const audioTracks = detail.audioTracks ?? [];
+
+  const onSeekBar = (event: ReactMouseEvent<HTMLDivElement>, commit: boolean) => {
+    const rect = event.currentTarget.getBoundingClientRect();
+    const ratio = Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width));
+    if (commit) seek(ratio * total);
+    else setHover({ x: event.clientX - rect.left, time: ratio * total });
+  };
+
+  return (
+    <div
+      ref={shell}
+      className={controls || !playing ? 'player show-controls' : 'player'}
+      onMouseMove={wake}
+      onTouchStart={wake}
+      data-subtitle-size={preferences.subtitleSize}
+    >
+      <video
+        ref={video}
+        playsInline
+        autoPlay
+        preload="auto"
+        onClick={toggle}
+        onDoubleClick={toggleFullscreen}
+        onLoadedMetadata={() => {
+          const element = video.current!;
+          element.volume = volume;
+          setDuration(Number.isFinite(element.duration) ? element.duration : 0);
+          if (resumeAt.current) {
+            element.currentTime = resumeAt.current;
+            resumeAt.current = null;
+          }
+        }}
+        onDurationChange={() => setDuration(Number.isFinite(video.current!.duration) ? video.current!.duration : 0)}
+        onTimeUpdate={() => {
+          const element = video.current!;
+          setTime(element.currentTime);
+          if (element.buffered.length) setBuffered(element.buffered.end(element.buffered.length - 1));
+          if (Date.now() - lastSaved.current > SAVE_EVERY_MS) save();
+        }}
+        onPlay={() => { setPlaying(true); wake(); }}
+        onPause={() => { setPlaying(false); setControls(true); save(); }}
+        onWaiting={() => setWaiting(true)}
+        onPlaying={() => setWaiting(false)}
+        onCanPlay={() => setWaiting(false)}
+        onVolumeChange={() => {
+          setVolume(video.current!.volume);
+          setMuted(video.current!.muted);
+        }}
+        onEnded={() => {
+          save();
+          if (next && preferences.autoplayNext) setCountdown(UP_NEXT_SECONDS);
+        }}
+        onError={() => {
+          // The file looked playable but wasn't: ask for a converted stream once.
+          if (playback?.mode === 'direct' && !triedConversion.current) {
+            triedConversion.current = true;
+            resumeAt.current = video.current?.currentTime || resumeAt.current;
+            requestPlayback({ audio, quality, forceConvert: true }).catch(caught => setError((caught as Error).message));
+          } else if (playback?.mode === 'direct') {
+            setError("This video couldn't be played. The file may be damaged or in a format the server can't convert.");
+          }
+        }}
+      >
+        {subtitles.map(track => (
+          <track key={track.id} id={`kino-sub-${track.id}`} kind="subtitles" src={track.url} label={track.label} srcLang={track.language ?? undefined} />
+        ))}
+      </video>
+
+      {waiting && playing && <div className="player-spinner"><div className="spinner" /></div>}
+      {notice && (
+        <div className="player-notice" role="alert">
+          <Icon name="info" size={18} /> <span>{notice}</span>
+          <button className="icon-button small" onClick={() => setNotice('')} aria-label="Dismiss"><Icon name="close" size={16} /></button>
+        </div>
+      )}
+      {!playing && !waiting && countdown === null && (
+        <button className="big-play" onClick={toggle} aria-label="Play"><Icon name="play" size={44} /></button>
+      )}
+
+      <div className="player-top">
+        <button className="icon-button" onClick={exit} aria-label="Back"><Icon name="back" size={26} /></button>
+        <div className="player-heading">
+          <div className="player-title">{item.kind === 'episode' ? item.showTitle : item.title}</div>
+          {item.kind === 'episode' && <div className="muted">{episodeCode(item)} · {item.title}</div>}
+        </div>
+        {playback?.mode === 'hls' && (
+          <span className="pill converting" title={playback.reasons.join('; ')}>Converting{playback.height ? ` · ${playback.height}p` : ''}</span>
+        )}
+      </div>
+
+      <div className="player-bottom">
+        <div className="seek" onClick={event => onSeekBar(event, true)} onMouseMove={event => onSeekBar(event, false)} onMouseLeave={() => setHover(null)}
+          role="slider" aria-label="Seek" aria-valuemin={0} aria-valuemax={Math.round(total)} aria-valuenow={Math.round(time)} aria-valuetext={clock(time)} tabIndex={-1}>
+          <div className="seek-track">
+            <div className="seek-buffered" style={{ width: `${bufferedPercent}%` }} />
+            <div className="seek-played" style={{ width: `${percent}%` }} />
+            <div className="seek-thumb" style={{ left: `${percent}%` }} />
+          </div>
+          {hover && <div className="seek-tooltip" style={{ left: hover.x }}>{clock(hover.time)}</div>}
+        </div>
+        <div className="control-row">
+          <button className="icon-button" onClick={toggle} aria-label={playing ? 'Pause' : 'Play'}><Icon name={playing ? 'pause' : 'play'} size={26} /></button>
+          <button className="icon-button" onClick={() => seek(time - 10)} aria-label="Back 10 seconds"><Icon name="rewind" size={22} /></button>
+          <button className="icon-button" onClick={() => seek(time + 10)} aria-label="Forward 10 seconds"><Icon name="skip" size={22} /></button>
+          {next && <button className="icon-button" onClick={playNext} aria-label="Next episode" title={`Next: ${episodeCode(next)} ${next.title}`}><Icon name="next" size={22} /></button>}
+          <div className="volume">
+            <button className="icon-button" onClick={() => (video.current!.muted = !muted)} aria-label={muted ? 'Unmute' : 'Mute'}><Icon name={muted || volume === 0 ? 'mute' : 'volume'} size={22} /></button>
+            <input type="range" min={0} max={1} step={0.05} value={muted ? 0 : volume} onChange={event => setLevel(Number(event.target.value))} aria-label="Volume" />
+          </div>
+          <span className="time">{clock(time)} <span className="muted">/ {clock(total)}</span></span>
+          <div className="spacer" />
+
+          {subtitles.length > 0 && (
+            <div className="control-menu">
+              <button className={subtitle !== 'off' ? 'icon-button on' : 'icon-button'} onClick={() => setMenu(menu === 'subtitles' ? null : 'subtitles')} aria-label="Subtitles" aria-expanded={menu === 'subtitles'}><Icon name="subtitles" size={22} /></button>
+              {menu === 'subtitles' && (
+                <div className="popover" role="menu">
+                  <div className="popover-title">Subtitles</div>
+                  <button role="menuitemradio" aria-checked={subtitle === 'off'} onClick={() => changeSubtitle('off')}>{subtitle === 'off' && <Icon name="check" size={16} />} Off</button>
+                  {subtitles.map(track => (
+                    <button key={track.id} role="menuitemradio" aria-checked={subtitle === String(track.id)} onClick={() => changeSubtitle(String(track.id))}>
+                      {subtitle === String(track.id) && <Icon name="check" size={16} />} {track.label}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          {audioTracks.length > 1 && (
+            <div className="control-menu">
+              <button className="icon-button" onClick={() => setMenu(menu === 'audio' ? null : 'audio')} aria-label="Audio track" aria-expanded={menu === 'audio'}><Icon name="audio" size={22} /></button>
+              {menu === 'audio' && (
+                <div className="popover" role="menu">
+                  <div className="popover-title">Audio</div>
+                  {audioTracks.map(track => (
+                    <button key={track.order} role="menuitemradio" aria-checked={audio === track.order} onClick={() => changeAudio(track.order)}>
+                      {audio === track.order && <Icon name="check" size={16} />} {track.label || `Track ${track.order + 1}`}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          <div className="control-menu">
+            <button className="icon-button" onClick={() => setMenu(menu === 'quality' ? null : 'quality')} aria-label="Quality" aria-expanded={menu === 'quality'}><Icon name="settings" size={22} /></button>
+            {menu === 'quality' && (
+              <div className="popover" role="menu">
+                <div className="popover-title">Quality</div>
+                {(Object.keys(QUALITY_LABELS) as Quality[]).map(option => (
+                  <button key={option} role="menuitemradio" aria-checked={quality === option} onClick={() => changeQuality(option)}>
+                    {quality === option && <Icon name="check" size={16} />} {QUALITY_LABELS[option]}
+                  </button>
+                ))}
+                <div className="popover-note">{playback?.mode === 'hls' ? `Converting: ${playback.reasons.join(', ')}.` : 'Playing the original file.'}</div>
+              </div>
+            )}
+          </div>
+
+          {'pictureInPictureEnabled' in document && document.pictureInPictureEnabled && (
+            <button className="icon-button" onClick={() => void (document.pictureInPictureElement ? document.exitPictureInPicture() : video.current?.requestPictureInPicture())} aria-label="Picture in picture"><Icon name="pip" size={22} /></button>
+          )}
+          <button className="icon-button" onClick={toggleFullscreen} aria-label={fullscreen ? 'Exit full screen' : 'Full screen'}><Icon name={fullscreen ? 'exitFullscreen' : 'fullscreen'} size={22} /></button>
+        </div>
+      </div>
+
+      {countdown !== null && next && (
+        <div className="up-next">
+          {next.poster && <img src={next.poster} alt="" />}
+          <div>
+            <div className="eyebrow">Up next in {countdown}s</div>
+            <div className="player-title">{episodeCode(next)} · {next.title}</div>
+            <div className="actions">
+              <button className="primary" onClick={playNext}><Icon name="play" size={16} /> Play now</button>
+              <button onClick={() => setCountdown(null)}>Cancel</button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

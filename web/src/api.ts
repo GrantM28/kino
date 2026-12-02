@@ -1,0 +1,268 @@
+/**
+ * Typed client for the Kino server API. Every request is same-origin JSON,
+ * which is also what the server's cross-site protection expects.
+ */
+
+export interface User {
+  id: number;
+  username: string;
+  isAdmin: boolean;
+  twoFactor: boolean;
+}
+
+export type Theme = 'midnight' | 'oled' | 'slate' | 'light';
+export type HomeRow = 'continue' | 'mylist' | 'recentMovies' | 'recentShows' | 'genres';
+export type Quality = 'auto' | 'original' | '1080p' | '720p' | '480p';
+
+export interface Preferences {
+  theme: Theme;
+  accent: string;
+  cardSize: 'small' | 'medium' | 'large';
+  homeRows: HomeRow[];
+  showHero: boolean;
+  autoplayNext: boolean;
+  subtitleLanguage: string;
+  subtitleSize: 'small' | 'medium' | 'large';
+  quality: Quality;
+  reduceMotion: boolean;
+}
+
+export interface Progress {
+  position: number;
+  duration: number | null;
+  watched: boolean;
+}
+
+export interface Item {
+  id: number;
+  kind: 'movie' | 'show' | 'episode';
+  title: string;
+  year: number | null;
+  overview: string | null;
+  poster: string | null;
+  backdrop: string | null;
+  duration: number | null;
+  season: number | null;
+  episode: number | null;
+  showId: number | null;
+  showTitle: string | null;
+  playable: 'direct' | 'maybe' | 'unsupported' | null;
+  addedAt: number;
+  progress: Progress | null;
+  genres: string[];
+  rating: number | null;
+  contentRating: string | null;
+  inList: boolean;
+  unwatched?: number;
+  episodeCount?: number;
+}
+
+export interface MatchCandidate {
+  tmdbId: number;
+  title: string;
+  year: number | null;
+  overview: string;
+}
+
+export interface ScanResult {
+  added: number;
+  updated: number;
+  removed: number;
+  skipped: string[];
+  error?: string;
+}
+
+export interface Library {
+  id: number;
+  name: string;
+  kind: 'movies' | 'shows';
+  path?: string;
+  last_scan_at?: number | null;
+  itemCount: number;
+  scanning: boolean;
+  lastResult?: ScanResult | null;
+}
+
+export interface Status {
+  needsSetup: boolean;
+  user: User | null;
+  preferences: Preferences;
+  metadataEnabled: boolean;
+}
+
+export interface Home {
+  continueWatching: Item[];
+  myList: Item[];
+  recentMovies: Item[];
+  recentShows: Item[];
+  genres: { name: string; count: number }[];
+}
+
+export interface SubtitleTrack {
+  id: number | string;
+  language: string | null;
+  label: string;
+  forced: boolean;
+  hearingImpaired: boolean;
+  url: string;
+}
+
+export interface AudioTrack {
+  order: number;
+  label: string;
+  isDefault: boolean;
+}
+
+export interface ItemDetail {
+  item: Item;
+  tagline: string | null;
+  cast: { name: string; character: string | null }[];
+  matchLocked: boolean;
+  episodes?: Item[];
+  next?: Item | null;
+  subtitles?: SubtitleTrack[];
+  audioTracks?: AudioTrack[];
+  media?: { width: number; height: number; codec: string; hdr: boolean; bitDepth: number } | null;
+}
+
+export interface Capabilities {
+  containers: string[];
+  videoCodecs: string[];
+  audioCodecs: string[];
+  tenBit: boolean;
+  nativeHls: boolean;
+}
+
+export interface PlaybackInfo {
+  mode: 'direct' | 'hls';
+  url: string;
+  sessionId?: string;
+  reasons: string[];
+  audio: number | null;
+  height?: number;
+}
+
+export interface SessionInfo {
+  id: string;
+  createdAt: number;
+  lastSeenAt: number;
+  ip: string | null;
+  userAgent: string | null;
+  current: boolean;
+}
+
+export interface SecurityEvent {
+  id: number;
+  at: number;
+  type: string;
+  userId: number | null;
+  username: string | null;
+  ip: string | null;
+  detail: string | null;
+}
+
+export interface Activity {
+  transcoding: { id: string; username: string; itemId: number; title: string; quality: string; reasons: string[]; position: number; startedAt: number; paused: boolean }[];
+  encoder: { ffmpeg: boolean; version: string | null; encoder: string | null; hardware: boolean } | null;
+  libraryRoots: string[];
+}
+
+export type LoginResult = { user: User; preferences: Preferences; twoFactorRequired?: undefined } | { twoFactorRequired: true; ticket: string };
+
+export class ApiError extends Error {
+  status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
+/** Called when any request comes back 401, so the app can return to sign-in. */
+let onUnauthorized: () => void = () => {};
+export function setUnauthorizedHandler(handler: () => void): void {
+  onUnauthorized = handler;
+}
+
+async function request<T>(method: string, url: string, body?: unknown): Promise<T> {
+  const response = await fetch(url, {
+    method,
+    headers: method === 'GET' ? {} : { 'Content-Type': 'application/json' },
+    body: body === undefined ? (method === 'GET' ? undefined : '{}') : JSON.stringify(body),
+    credentials: 'same-origin',
+  });
+  const data: unknown = await response.json().catch(() => null);
+  if (!response.ok) {
+    if (response.status === 401 && !url.startsWith('/api/login') && !url.startsWith('/api/account/')) onUnauthorized();
+    const message = data && typeof data === 'object' && 'error' in data && typeof data.error === 'string' ? data.error : `Request failed (${response.status})`;
+    throw new ApiError(response.status, message);
+  }
+  return data as T;
+}
+
+export const api = {
+  status: () => request<Status>('GET', '/api/status'),
+  setup: (username: string, password: string, setupCode: string) => request<{ user: User; preferences: Preferences }>('POST', '/api/setup', { username, password, setupCode }),
+  login: (username: string, password: string) => request<LoginResult>('POST', '/api/login', { username, password }),
+  loginTwoFactor: (ticket: string, code: string) => request<{ user: User; preferences: Preferences }>('POST', '/api/login/two-factor', { ticket, code }),
+  logout: () => request<{ ok: true }>('POST', '/api/logout'),
+
+  savePreferences: (changes: Partial<Preferences>) => request<Preferences>('PUT', '/api/account/preferences', changes),
+  changePassword: (currentPassword: string, newPassword: string) => request<{ ok: true }>('PUT', '/api/account/password', { currentPassword, newPassword }),
+  sessions: () => request<SessionInfo[]>('GET', '/api/account/sessions'),
+  endSession: (id: string) => request<{ ok: true }>('DELETE', `/api/account/sessions/${id}`),
+  endOtherSessions: () => request<{ revoked: number }>('POST', '/api/account/sessions/revoke-others'),
+  startTwoFactor: (password: string) => request<{ secret: string; uri: string }>('POST', '/api/account/two-factor/start', { password }),
+  confirmTwoFactor: (code: string) => request<{ recoveryCodes: string[] }>('POST', '/api/account/two-factor/confirm', { code }),
+  disableTwoFactor: (password: string) => request<{ ok: true }>('POST', '/api/account/two-factor/disable', { password }),
+  newRecoveryCodes: (password: string) => request<{ recoveryCodes: string[] }>('POST', '/api/account/two-factor/recovery-codes', { password }),
+
+  home: () => request<Home>('GET', '/api/home'),
+  libraries: () => request<Library[]>('GET', '/api/libraries'),
+  addLibrary: (name: string, kind: 'movies' | 'shows', path: string) => request<Library>('POST', '/api/libraries', { name, kind, path }),
+  removeLibrary: (id: number) => request<{ ok: true }>('DELETE', `/api/libraries/${id}`),
+  scanLibrary: (id: number) => request<{ queued: true }>('POST', `/api/libraries/${id}/scan`),
+  refreshMetadata: (id: number) => request<{ queued: true }>('POST', `/api/libraries/${id}/refresh-metadata`),
+  libraryItems: (id: number) => request<Item[]>('GET', `/api/libraries/${id}/items`),
+  item: (id: number) => request<ItemDetail>('GET', `/api/items/${id}`),
+  search: (query: string) => request<Item[]>('GET', `/api/search?q=${encodeURIComponent(query)}`),
+  saveProgress: (id: number, position: number, duration: number | null) => request<{ ok: true }>('PUT', `/api/items/${id}/progress`, { position, duration }),
+  setWatched: (id: number, watched: boolean) => request<{ ok: true }>('PUT', `/api/items/${id}/watched`, { watched }),
+  playback: (id: number, capabilities: Capabilities, quality: Quality, audio: number | null) => request<PlaybackInfo>('POST', `/api/items/${id}/playback`, { capabilities, quality, audio }),
+  setInList: (id: number, inList: boolean) => request<{ inList: boolean }>('PUT', `/api/items/${id}/list`, { inList }),
+  myList: () => request<Item[]>('GET', '/api/mylist'),
+  genres: () => request<{ name: string; count: number }[]>('GET', '/api/genres'),
+  browse: (genre: string) => request<Item[]>('GET', `/api/browse?genre=${encodeURIComponent(genre)}`),
+  matchCandidates: (id: number, query: string, year: string) => request<MatchCandidate[]>('GET', `/api/items/${id}/match?q=${encodeURIComponent(query)}&year=${encodeURIComponent(year)}`),
+  setMatch: (id: number, tmdbId: number) => request<{ ok: true }>('POST', `/api/items/${id}/match`, { tmdbId }),
+  stopTranscode: (sessionId: string) => request<{ ok: true }>('DELETE', `/api/transcode/${sessionId}`),
+
+  users: () => request<User[]>('GET', '/api/users'),
+  addUser: (username: string, password: string, isAdmin: boolean) => request<User>('POST', '/api/users', { username, password, isAdmin }),
+  updateUser: (id: number, changes: { isAdmin?: boolean; password?: string; resetTwoFactor?: boolean }) => request<User>('PATCH', `/api/users/${id}`, changes),
+  removeUser: (id: number) => request<{ ok: true }>('DELETE', `/api/users/${id}`),
+  signOutUser: (id: number) => request<{ revoked: number }>('POST', `/api/users/${id}/revoke-sessions`),
+  events: () => request<SecurityEvent[]>('GET', '/api/admin/events'),
+  activity: () => request<Activity>('GET', '/api/admin/activity'),
+};
+
+/** Formats seconds as `1h 42m` or `42m`. */
+export function runtime(seconds: number | null): string {
+  if (!seconds) return '';
+  const minutes = Math.round(seconds / 60);
+  const hours = Math.floor(minutes / 60);
+  return hours ? `${hours}h ${minutes % 60}m` : `${minutes}m`;
+}
+
+/** Formats seconds as a clock: `1:02:03` or `2:03`. */
+export function clock(seconds: number): string {
+  if (!Number.isFinite(seconds) || seconds < 0) return '0:00';
+  const total = Math.floor(seconds);
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const s = String(total % 60).padStart(2, '0');
+  return h ? `${h}:${String(m).padStart(2, '0')}:${s}` : `${m}:${s}`;
+}
+
+export function episodeCode(item: Pick<Item, 'season' | 'episode'>): string {
+  return `S${String(item.season ?? 0).padStart(2, '0')}E${String(item.episode ?? 0).padStart(2, '0')}`;
+}

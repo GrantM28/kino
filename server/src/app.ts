@@ -1,0 +1,153 @@
+/**
+ * The HTTP application: wires the route modules to one server, applies the
+ * security headers and cross-site checks every request passes through, and
+ * serves the built web app with single-page fallback.
+ *
+ * Cross-site request forgery is blocked twice over: every state-changing
+ * request must be `application/json`, which a cross-site form cannot send
+ * without a CORS preflight this server never grants, and a browser-sent
+ * `Origin` (or, failing that, `Sec-Fetch-Site`) must say the request came
+ * from this site. The session cookie is also `SameSite=Lax`.
+ */
+import http from 'node:http';
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import path from 'node:path';
+import { pruneSessions } from './auth.ts';
+import type { Config } from './config.ts';
+import { type Context, createContext } from './context.ts';
+import { type Db, openDatabase } from './db.ts';
+import { HttpError, Router, sendFile, sendJson } from './http.ts';
+import { LibraryManager } from './libraries.ts';
+import { MetadataService } from './metadata.ts';
+import { accountRoutes } from './routes/accounts.ts';
+import { adminRoutes } from './routes/admin.ts';
+import { mediaRoutes } from './routes/media.ts';
+import { pruneEvents, securityHeaders } from './security.ts';
+import { Transcoder } from './transcode.ts';
+
+export interface App {
+  server: http.Server;
+  db: Db;
+  context: Context;
+  libraries: LibraryManager;
+  close(): Promise<void>;
+}
+
+const STATE_CHANGING = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
+
+/** Refuses a state-changing request that a browser says came from another site. */
+function checkSameSite(req: IncomingMessage): void {
+  const origin = req.headers.origin;
+  if (origin && origin !== 'null') {
+    let host: string;
+    try {
+      host = new URL(origin).host;
+    } catch {
+      throw new HttpError(403, 'Cross-site request blocked.');
+    }
+    if (host !== req.headers.host) throw new HttpError(403, 'Cross-site request blocked.');
+  } else if (origin === 'null' || req.headers['sec-fetch-site'] === 'cross-site') {
+    throw new HttpError(403, 'Cross-site request blocked.');
+  }
+  if (!req.headers['content-type']?.toLowerCase().startsWith('application/json')) throw new HttpError(415, 'Send JSON.');
+}
+
+export function createApp(config: Config): App {
+  const db = openDatabase(config.dataDir);
+  const metadata = new MetadataService(db, config.dataDir, config.tmdbKey);
+  const libraries = new LibraryManager(db, metadata, config.ffprobePath, config.libraryRoots);
+  const transcoder = new Transcoder(config);
+  const router = new Router();
+  const context = createContext({ db, config, router, libraries, metadata, transcoder });
+
+  accountRoutes(context);
+  adminRoutes(context);
+  mediaRoutes(context);
+  router.add('GET', '/healthz', (_req, res) => sendJson(res, 200, { ok: true }));
+
+  async function serveWeb(req: IncomingMessage, res: ServerResponse, pathname: string): Promise<void> {
+    const root = config.webDir;
+    const candidate = path.resolve(root, '.' + decodeURIComponent(pathname));
+    if (candidate.startsWith(root + path.sep) && pathname !== '/') {
+      try {
+        const immutable = pathname.startsWith('/assets/');
+        await sendFile(req, res, candidate, immutable ? 'public, max-age=31536000, immutable' : 'no-cache');
+        return;
+      } catch (error) {
+        if (!(error instanceof HttpError) || error.status !== 404) throw error;
+      }
+    }
+    if (pathname.startsWith('/assets/') || path.extname(pathname)) throw new HttpError(404, 'Not found.');
+    try {
+      await sendFile(req, res, path.join(root, 'index.html'), 'no-cache');
+    } catch {
+      res.writeHead(503, { 'Content-Type': 'text/plain; charset=utf-8' }).end('The web app has not been built. Run `npm run build`.');
+    }
+  }
+
+  const server = http.createServer(async (req, res) => {
+    securityHeaders(res, config.https);
+    try {
+      const method = req.method ?? 'GET';
+      const url = new URL(req.url ?? '/', 'http://local');
+      if (STATE_CHANGING.has(method)) checkSameSite(req);
+      else if (method !== 'GET' && method !== 'HEAD') throw new HttpError(405, 'Method not allowed.');
+      const match = router.match(method, url.pathname);
+      if (match === 'method') throw new HttpError(405, 'Method not allowed.');
+      if (match) {
+        await match.handler(req, res, match.params);
+        return;
+      }
+      if (url.pathname.startsWith('/api/')) throw new HttpError(404, 'Not found.');
+      if (method !== 'GET' && method !== 'HEAD') throw new HttpError(405, 'Method not allowed.');
+      await serveWeb(req, res, url.pathname);
+    } catch (error) {
+      if (res.headersSent) {
+        res.destroy();
+        return;
+      }
+      if (error instanceof HttpError) {
+        sendJson(res, error.status, { error: error.message });
+      } else if (error instanceof URIError) {
+        sendJson(res, 400, { error: 'Bad request.' });
+      } else {
+        // Details go to the server log only; the client gets a generic message.
+        console.error('[http]', error);
+        sendJson(res, 500, { error: 'Something went wrong on the server.' });
+      }
+    }
+  });
+  // Time allowed to receive a request (not to send a response, so long streams are unaffected).
+  server.requestTimeout = 60_000;
+  server.headersTimeout = 20_000;
+  server.keepAliveTimeout = 10_000;
+  server.maxHeadersCount = 100;
+  server.maxRequestsPerSocket = 0;
+
+  const timers: NodeJS.Timeout[] = [
+    setInterval(() => {
+      pruneSessions(db);
+      pruneEvents(db);
+    }, 3_600_000),
+  ];
+  if (config.scanIntervalMinutes > 0) timers.push(setInterval(() => libraries.scan(), config.scanIntervalMinutes * 60_000));
+  for (const timer of timers) timer.unref();
+  void transcoder.detect();
+
+  return {
+    server,
+    db,
+    context,
+    libraries,
+    async close() {
+      for (const timer of timers) clearInterval(timer);
+      transcoder.close();
+      await new Promise<void>(resolve => {
+        server.close(() => resolve());
+        server.closeAllConnections();
+      });
+      await libraries.idle();
+      db.close();
+    },
+  };
+}

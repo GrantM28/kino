@@ -1,0 +1,399 @@
+/**
+ * On-the-fly conversion to HLS with the bundled ffmpeg.
+ *
+ * A session serves one file to one user. Its playlist is written up front:
+ * the whole runtime cut into fixed {@link SEGMENT_SECONDS}-second segments,
+ * which is possible because ffmpeg is told to place a key frame exactly at
+ * every boundary. The player can therefore seek anywhere at once: a request
+ * for a segment the running ffmpeg will reach soon waits for it, and one far
+ * away restarts ffmpeg at that segment with timestamps offset to match the
+ * playlist. ffmpeg is paused (SIGSTOP) once it is far enough ahead of the
+ * viewer and resumed as they catch up, and a session nobody has asked
+ * anything of for {@link IDLE_MS} is stopped and its files deleted.
+ *
+ * Hardware encoding (NVIDIA NVENC, Intel Quick Sync, VA-API) is used when
+ * configured, or under `auto` when a one-frame test encode succeeds on it;
+ * otherwise x264 runs on the CPU.
+ *
+ * Security: ffmpeg is started with an argument array (never a shell), its
+ * input is a path from the database, input protocols are limited to `file`,
+ * and session ids are 128-bit random values checked against their owner on
+ * every request.
+ */
+import { type ChildProcess, execFile, spawn } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import type { Config, HardwareAcceleration } from './config.ts';
+import { HttpError } from './http.ts';
+import type { QualityLevel } from './playback.ts';
+import type { MediaInfo } from './probe.ts';
+
+export const SEGMENT_SECONDS = 6;
+const IDLE_MS = 60_000;
+const SEGMENT_WAIT_MS = 30_000;
+// Restart rather than wait when the asked-for segment is this far past what ffmpeg has made.
+const RESTART_DISTANCE = 4;
+// Pause ffmpeg when this many segments ahead of the viewer, resume within RESUME_AHEAD.
+const PAUSE_AHEAD = 40;
+const RESUME_AHEAD = 20;
+
+export type VideoEncoder = 'libx264' | 'h264_nvenc' | 'h264_qsv' | 'h264_vaapi';
+
+export interface EncoderInfo {
+  ffmpeg: boolean;
+  version: string | null;
+  encoder: VideoEncoder | null;
+  hardware: boolean;
+}
+
+interface Job {
+  process: ChildProcess;
+  startSegment: number;
+  latest: number;
+  paused: boolean;
+  exited: boolean;
+  failed: boolean;
+}
+
+interface Session {
+  id: string;
+  userId: number;
+  username: string;
+  itemId: number;
+  title: string;
+  file: string;
+  dir: string;
+  duration: number;
+  segmentCount: number;
+  videoIndex: number | null;
+  sourceHeight: number | null;
+  audioOrder: number | null;
+  target: QualityLevel;
+  reasons: string[];
+  job: Job | null;
+  lastAccess: number;
+  lastRequested: number;
+  startedAt: number;
+}
+
+export interface SessionActivity {
+  id: string;
+  username: string;
+  itemId: number;
+  title: string;
+  quality: string;
+  reasons: string[];
+  position: number;
+  startedAt: number;
+  paused: boolean;
+}
+
+/** The encoder-specific arguments: what goes before `-i`, and the video options after it. */
+export function encoderArgs(encoder: VideoEncoder, target: QualityLevel, renderDevice: string, sourceHeight: number | null): { input: string[]; video: string[] } {
+  const height = Math.min(target.height, sourceHeight || target.height);
+  const evenHeight = height - (height % 2);
+  const scale = `scale=-2:${evenHeight}`;
+  const bitrate = String(target.videoBitrate);
+  const buffer = String(target.videoBitrate * 2);
+  switch (encoder) {
+    case 'h264_nvenc':
+      return {
+        input: [],
+        video: ['-vf', `${scale},format=yuv420p`, '-c:v', 'h264_nvenc', '-preset', 'p4', '-rc', 'vbr', '-cq', '23', '-b:v', bitrate, '-maxrate', bitrate, '-bufsize', buffer, '-profile:v', 'high'],
+      };
+    case 'h264_qsv':
+      return {
+        input: ['-init_hw_device', `vaapi=va:${renderDevice}`, '-init_hw_device', 'qsv=qs@va', '-filter_hw_device', 'qs'],
+        video: ['-vf', `${scale},format=nv12,hwupload=extra_hw_frames=64`, '-c:v', 'h264_qsv', '-preset', 'veryfast', '-b:v', bitrate, '-maxrate', bitrate, '-bufsize', buffer, '-profile:v', 'high'],
+      };
+    case 'h264_vaapi':
+      return {
+        input: ['-vaapi_device', renderDevice],
+        video: ['-vf', `${scale},format=nv12,hwupload`, '-c:v', 'h264_vaapi', '-b:v', bitrate, '-maxrate', bitrate, '-bufsize', buffer, '-profile:v', 'high'],
+      };
+    default:
+      return {
+        input: [],
+        video: ['-vf', `${scale},format=yuv420p`, '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '23', '-maxrate', bitrate, '-bufsize', buffer, '-profile:v', 'high', '-threads', '0'],
+      };
+  }
+}
+
+/** The complete ffmpeg command line for one run of a session, starting at `startSegment`. */
+export function ffmpegArgs(options: {
+  encoder: VideoEncoder;
+  renderDevice: string;
+  file: string;
+  dir: string;
+  startSegment: number;
+  videoIndex: number | null;
+  audioOrder: number | null;
+  target: QualityLevel;
+  sourceHeight: number | null;
+}): string[] {
+  const start = options.startSegment * SEGMENT_SECONDS;
+  const { input, video } = encoderArgs(options.encoder, options.target, options.renderDevice, options.sourceHeight);
+  const args = ['-hide_banner', '-nostdin', '-loglevel', 'error', '-protocol_whitelist', 'file', ...input];
+  if (start > 0) args.push('-ss', String(start));
+  args.push('-i', options.file);
+  if (options.videoIndex !== null) args.push('-map', `0:${options.videoIndex}`, ...video, '-force_key_frames', `expr:gte(t,n_forced*${SEGMENT_SECONDS})`);
+  else args.push('-vn');
+  if (options.audioOrder !== null) args.push('-map', `0:a:${options.audioOrder}`, '-c:a', 'aac', '-ac', '2', '-b:a', '192k');
+  else args.push('-an');
+  args.push(
+    '-sn', '-dn', '-map_metadata', '-1', '-map_chapters', '-1', '-max_muxing_queue_size', '2048',
+    '-output_ts_offset', String(start),
+    '-f', 'hls', '-hls_time', String(SEGMENT_SECONDS), '-hls_list_size', '0', '-hls_segment_type', 'mpegts',
+    '-hls_flags', 'temp_file+independent_segments', '-start_number', String(options.startSegment),
+    '-hls_segment_filename', path.join(options.dir, 'seg%d.ts'),
+    path.join(options.dir, 'ffmpeg.m3u8'),
+  );
+  return args;
+}
+
+/** The VOD playlist listing every segment of the runtime. */
+export function buildPlaylist(duration: number, sessionId: string): string {
+  const count = Math.max(1, Math.ceil(duration / SEGMENT_SECONDS));
+  const lines = ['#EXTM3U', '#EXT-X-VERSION:3', `#EXT-X-TARGETDURATION:${SEGMENT_SECONDS}`, '#EXT-X-MEDIA-SEQUENCE:0', '#EXT-X-PLAYLIST-TYPE:VOD', '#EXT-X-INDEPENDENT-SEGMENTS'];
+  for (let index = 0; index < count; index++) {
+    const length = index === count - 1 ? duration - index * SEGMENT_SECONDS : SEGMENT_SECONDS;
+    lines.push(`#EXTINF:${Math.max(length, 0.1).toFixed(3)},`, `/api/transcode/${sessionId}/seg${index}.ts`);
+  }
+  lines.push('#EXT-X-ENDLIST', '');
+  return lines.join('\n');
+}
+
+function run(file: string, args: string[], timeout: number): Promise<{ ok: boolean; stdout: string }> {
+  return new Promise(resolve => {
+    execFile(file, args, { timeout, maxBuffer: 4 << 20, windowsHide: true }, (error, stdout) => resolve({ ok: !error, stdout: String(stdout) }));
+  });
+}
+
+const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
+
+export class Transcoder {
+  private config: Config;
+  private sessions = new Map<string, Session>();
+  private info: EncoderInfo | null = null;
+  private detecting: Promise<EncoderInfo> | null = null;
+  private sweeper: NodeJS.Timeout;
+
+  constructor(config: Config) {
+    this.config = config;
+    fs.rmSync(config.transcodeDir, { recursive: true, force: true });
+    this.sweeper = setInterval(() => this.sweep(), 10_000);
+    this.sweeper.unref();
+  }
+
+  /** Finds ffmpeg and the best working H.264 encoder; cached after the first call. */
+  detect(): Promise<EncoderInfo> {
+    if (this.info) return Promise.resolve(this.info);
+    this.detecting ??= this.runDetection().then(info => (this.info = info));
+    return this.detecting;
+  }
+
+  describe(): EncoderInfo | null {
+    return this.info;
+  }
+
+  private async runDetection(): Promise<EncoderInfo> {
+    const version = await run(this.config.ffmpegPath, ['-hide_banner', '-version'], 10_000);
+    if (!version.ok) return { ffmpeg: false, version: null, encoder: null, hardware: false };
+    const versionLine = version.stdout.split('\n')[0]?.replace(/^ffmpeg version\s*/, '').split(' ')[0] ?? null;
+    const encoders = (await run(this.config.ffmpegPath, ['-hide_banner', '-encoders'], 10_000)).stdout;
+    const wanted: HardwareAcceleration = this.config.hardwareAcceleration;
+    const candidates: VideoEncoder[] = wanted === 'nvenc' ? ['h264_nvenc'] : wanted === 'qsv' ? ['h264_qsv'] : wanted === 'vaapi' ? ['h264_vaapi'] : wanted === 'auto' ? ['h264_nvenc', 'h264_qsv', 'h264_vaapi'] : [];
+    for (const encoder of candidates) {
+      if (!encoders.includes(encoder)) continue;
+      const { input, video } = encoderArgs(encoder, { height: 144, videoBitrate: 500_000 }, this.config.renderDevice, 144);
+      const test = await run(this.config.ffmpegPath, ['-hide_banner', '-loglevel', 'error', ...input, '-f', 'lavfi', '-i', 'color=c=black:s=256x144:d=0.2', ...video, '-frames:v', '1', '-f', 'null', '-'], 20_000);
+      if (test.ok) {
+        console.log(`[transcode] Using hardware encoder ${encoder}.`);
+        return { ffmpeg: true, version: versionLine, encoder, hardware: true };
+      }
+      if (wanted !== 'auto') console.warn(`[transcode] ${encoder} was requested but a test encode failed; using the CPU (x264) instead.`);
+    }
+    return { ffmpeg: true, version: versionLine, encoder: encoders.includes('libx264') ? 'libx264' : null, hardware: false };
+  }
+
+  async start(options: {
+    userId: number;
+    username: string;
+    itemId: number;
+    title: string;
+    file: string;
+    info: MediaInfo;
+    audioOrder: number | null;
+    target: QualityLevel;
+    reasons: string[];
+  }): Promise<{ sessionId: string; playlist: string }> {
+    const encoder = await this.detect();
+    if (!encoder.ffmpeg || !encoder.encoder) throw new HttpError(503, "This file needs converting, but the server's ffmpeg isn't available.");
+    if (!options.info.duration) throw new HttpError(422, "This file's length couldn't be read, so it can't be converted.");
+    // One conversion per user and title: starting again replaces the old one.
+    for (const session of this.sessions.values()) if (session.userId === options.userId && session.itemId === options.itemId) this.stopSession(session);
+    if (this.config.maxTranscodes === 0) throw new HttpError(503, 'Video conversion is turned off on this server.');
+    if (this.sessions.size >= this.config.maxTranscodes) throw new HttpError(503, `The server is already converting ${this.sessions.size} videos, its limit. Try again when one stops.`);
+    const id = randomBytes(16).toString('hex');
+    const dir = path.join(this.config.transcodeDir, id);
+    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+    const session: Session = {
+      id,
+      userId: options.userId,
+      username: options.username,
+      itemId: options.itemId,
+      title: options.title,
+      file: options.file,
+      dir,
+      duration: options.info.duration,
+      segmentCount: Math.max(1, Math.ceil(options.info.duration / SEGMENT_SECONDS)),
+      videoIndex: options.info.video?.index ?? null,
+      sourceHeight: options.info.video?.height ?? null,
+      audioOrder: options.audioOrder,
+      target: options.target,
+      reasons: options.reasons,
+      job: null,
+      lastAccess: Date.now(),
+      lastRequested: 0,
+      startedAt: Date.now(),
+    };
+    this.sessions.set(id, session);
+    return { sessionId: id, playlist: `/api/transcode/${id}/main.m3u8` };
+  }
+
+  private owned(sessionId: string, userId: number): Session {
+    const session = /^[0-9a-f]{32}$/.test(sessionId) ? this.sessions.get(sessionId) : undefined;
+    if (!session || session.userId !== userId) throw new HttpError(404, 'This playback session has ended. Start playing again.');
+    session.lastAccess = Date.now();
+    return session;
+  }
+
+  playlist(sessionId: string, userId: number): string {
+    const session = this.owned(sessionId, userId);
+    return buildPlaylist(session.duration, session.id);
+  }
+
+  /** Returns the path of a finished segment, starting or moving ffmpeg as needed and waiting for it. */
+  async segment(sessionId: string, userId: number, name: string): Promise<string> {
+    const session = this.owned(sessionId, userId);
+    const match = /^seg(\d{1,6})\.ts$/.exec(name);
+    const index = match ? Number(match[1]) : -1;
+    if (index < 0 || index >= session.segmentCount) throw new HttpError(404, 'Not found.');
+    session.lastRequested = index;
+    const file = path.join(session.dir, `seg${index}.ts`);
+    const deadline = Date.now() + SEGMENT_WAIT_MS;
+    while (Date.now() < deadline) {
+      if (!this.sessions.has(session.id)) throw new HttpError(404, 'This playback session has ended.');
+      if (fs.existsSync(file)) {
+        this.throttle(session);
+        return file;
+      }
+      const job = session.job;
+      const reachable = job && !job.exited && index >= job.startSegment && index <= this.advance(session, job) + RESTART_DISTANCE;
+      if (!reachable) {
+        if (job?.failed && job.startSegment === index) throw new HttpError(500, "ffmpeg couldn't convert this part of the video.");
+        this.launch(session, index);
+      } else if (job.paused) this.resume(job);
+      await sleep(100);
+      session.lastAccess = Date.now();
+    }
+    throw new HttpError(504, 'Converting took too long. The server may be overloaded.');
+  }
+
+  /** The highest segment ffmpeg has finished, found by checking for the next files. */
+  private advance(session: Session, job: Job): number {
+    while (fs.existsSync(path.join(session.dir, `seg${job.latest + 1}.ts`))) job.latest++;
+    return job.latest;
+  }
+
+  private launch(session: Session, startSegment: number): void {
+    if (session.job && !session.job.exited) this.kill(session.job);
+    const args = ffmpegArgs({
+      encoder: this.info!.encoder!,
+      renderDevice: this.config.renderDevice,
+      file: session.file,
+      dir: session.dir,
+      startSegment,
+      videoIndex: session.videoIndex,
+      audioOrder: session.audioOrder,
+      target: session.target,
+      sourceHeight: session.sourceHeight,
+    });
+    const child = spawn(this.config.ffmpegPath, args, { stdio: ['ignore', 'ignore', 'pipe'], windowsHide: true });
+    const job: Job = { process: child, startSegment, latest: startSegment - 1, paused: false, exited: false, failed: false };
+    let errors = '';
+    child.stderr?.on('data', chunk => {
+      if (errors.length < 4000) errors += String(chunk);
+    });
+    child.on('error', () => {
+      job.exited = true;
+      job.failed = true;
+    });
+    child.on('exit', (code, signal) => {
+      job.exited = true;
+      if (code !== 0 && signal !== 'SIGKILL' && signal !== 'SIGTERM') {
+        job.failed = true;
+        console.warn(`[transcode] ffmpeg stopped with code ${code} converting "${session.title}": ${errors.trim().split('\n').slice(-3).join(' | ')}`);
+      }
+    });
+    session.job = job;
+  }
+
+  private throttle(session: Session): void {
+    const job = session.job;
+    if (!job || job.exited || process.platform === 'win32') return;
+    const ahead = this.advance(session, job) - session.lastRequested;
+    if (!job.paused && ahead > PAUSE_AHEAD) {
+      job.process.kill('SIGSTOP');
+      job.paused = true;
+    } else if (job.paused && ahead < RESUME_AHEAD) this.resume(job);
+  }
+
+  private resume(job: Job): void {
+    if (process.platform !== 'win32') job.process.kill('SIGCONT');
+    job.paused = false;
+  }
+
+  private kill(job: Job): void {
+    if (job.paused) this.resume(job);
+    job.process.kill('SIGKILL');
+    job.exited = true;
+  }
+
+  stop(sessionId: string, userId: number): void {
+    const session = this.sessions.get(sessionId);
+    if (session && session.userId === userId) this.stopSession(session);
+  }
+
+  private stopSession(session: Session): void {
+    if (session.job && !session.job.exited) this.kill(session.job);
+    this.sessions.delete(session.id);
+    // ffmpeg may hold files briefly after being killed (notably on Windows).
+    setTimeout(() => fs.rm(session.dir, { recursive: true, force: true, maxRetries: 5 }, () => {}), 500).unref();
+  }
+
+  private sweep(): void {
+    const now = Date.now();
+    for (const session of this.sessions.values()) if (now - session.lastAccess > IDLE_MS) this.stopSession(session);
+  }
+
+  activity(): SessionActivity[] {
+    return [...this.sessions.values()].map(session => ({
+      id: session.id.slice(0, 8),
+      username: session.username,
+      itemId: session.itemId,
+      title: session.title,
+      quality: `${session.target.height}p`,
+      reasons: session.reasons,
+      position: session.lastRequested * SEGMENT_SECONDS,
+      startedAt: session.startedAt,
+      paused: session.job?.paused ?? false,
+    }));
+  }
+
+  close(): void {
+    clearInterval(this.sweeper);
+    for (const session of [...this.sessions.values()]) this.stopSession(session);
+  }
+}

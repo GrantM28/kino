@@ -1,0 +1,229 @@
+/**
+ * The page for one title. A movie shows its artwork, details and play
+ * controls; a show adds season tabs and an episode list; an episode links back
+ * to its show.
+ */
+import { type FormEvent, useEffect, useMemo, useState } from 'react';
+import { api, episodeCode, type Item, type ItemDetail, type MatchCandidate, runtime, type User } from '../api';
+import { Icon } from '../components/Icon';
+import { Link } from '../router';
+
+function PlayButtons({ item }: { item: Item }) {
+  const resumable = !!item.progress?.position && !item.progress.watched;
+  return (
+    <>
+      <Link to={`/watch/${item.id}`} className="button primary"><Icon name="play" size={18} /> {resumable ? `Resume from ${runtime(item.progress!.position) || 'start'}` : 'Play'}</Link>
+      {resumable && <Link to={`/watch/${item.id}?start=0`} className="button glass">Play from start</Link>}
+    </>
+  );
+}
+
+/** Short badges for the picture and tracks: 4K, HDR, the codec, and how many audio and subtitle tracks there are. */
+function TechBadges({ detail }: { detail: ItemDetail }) {
+  const media = detail.media;
+  const badges: string[] = [];
+  if (media) {
+    badges.push(media.height >= 2000 ? '4K' : media.height >= 1000 ? 'HD' : media.height >= 700 ? '720p' : 'SD');
+    if (media.hdr) badges.push('HDR');
+    badges.push(media.codec === 'hevc' ? 'HEVC' : media.codec.toUpperCase());
+  }
+  if ((detail.audioTracks?.length ?? 0) > 1) badges.push(`${detail.audioTracks!.length} audio`);
+  if (detail.subtitles?.length) badges.push('CC');
+  return <>{badges.map(badge => <span key={badge} className="tech">{badge}</span>)}</>;
+}
+
+/** Admin dialog for pointing a movie or show at the right TMDB entry when the automatic match was wrong. */
+function FixMatch({ item, onClose, onMatched }: { item: Item; onClose: () => void; onMatched: () => void }) {
+  const [query, setQuery] = useState(item.title);
+  const [year, setYear] = useState(item.year ? String(item.year) : '');
+  const [results, setResults] = useState<MatchCandidate[] | null>(null);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  const search = (event?: FormEvent) => {
+    event?.preventDefault();
+    setError('');
+    setResults(null);
+    api.matchCandidates(item.id, query, year).then(setResults, caught => setError((caught as Error).message));
+  };
+  useEffect(() => search(), []);
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => event.key === 'Escape' && onClose();
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+
+  const choose = (candidate: MatchCandidate) => {
+    setBusy(true);
+    api.setMatch(item.id, candidate.tmdbId).then(onMatched, caught => {
+      setError((caught as Error).message);
+      setBusy(false);
+    });
+  };
+
+  return (
+    <div className="modal-backdrop" onMouseDown={event => event.target === event.currentTarget && onClose()}>
+      <div className="modal" role="dialog" aria-modal="true" aria-labelledby="fix-match-title">
+        <div className="panel-head">
+          <h2 id="fix-match-title">Fix match</h2>
+          <button className="icon-button" onClick={onClose} aria-label="Close"><Icon name="close" /></button>
+        </div>
+        <p className="muted small">Pick the right title. Kino will fetch its artwork and details and keep this choice on future scans.</p>
+        <form className="form-row" onSubmit={search}>
+          <label className="grow">Title<input value={query} onChange={event => setQuery(event.target.value)} required maxLength={100} /></label>
+          <label>Year<input value={year} onChange={event => setYear(event.target.value.replace(/\D/g, '').slice(0, 4))} inputMode="numeric" style={{ width: 90 }} /></label>
+          <button className="primary"><Icon name="search" size={16} /> Search</button>
+        </form>
+        {error && <p className="error">{error}</p>}
+        {!results && !error && <div className="spinner" />}
+        {results?.length === 0 && <p className="muted">No matches. Try a different title or remove the year.</p>}
+        <ul className="match-list">
+          {results?.map(candidate => (
+            <li key={candidate.tmdbId}>
+              <button disabled={busy} onClick={() => choose(candidate)}>
+                <span><strong>{candidate.title}</strong> {candidate.year && <span className="muted">({candidate.year})</span>}</span>
+                {candidate.overview && <span className="muted small">{candidate.overview}</span>}
+              </button>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </div>
+  );
+}
+
+export function DetailPage({ id, user }: { id: number; user: User }) {
+  const [detail, setDetail] = useState<ItemDetail | null>(null);
+  const [season, setSeason] = useState<number | null>(null);
+  const [error, setError] = useState('');
+  const [fixing, setFixing] = useState(false);
+
+  const load = () => api.item(id).then(setDetail, caught => setError((caught as Error).message));
+  useEffect(() => {
+    void load();
+  }, [id]);
+
+  const seasons = useMemo(() => {
+    const groups = new Map<number, Item[]>();
+    for (const episode of detail?.episodes ?? []) groups.set(episode.season ?? 0, [...(groups.get(episode.season ?? 0) ?? []), episode]);
+    return groups;
+  }, [detail]);
+
+  // Open the season holding the next unwatched episode.
+  useEffect(() => {
+    if (season !== null || !detail?.episodes?.length) return;
+    const nextUp = detail.episodes.find(episode => !episode.progress?.watched) ?? detail.episodes[0]!;
+    setSeason(nextUp.season ?? 0);
+  }, [detail, season]);
+
+  if (error) return <p className="error">{error}</p>;
+  if (!detail) return <div className="spinner" />;
+  const { item } = detail;
+
+  const toggleWatched = async (target: Item, watched: boolean) => {
+    await api.setWatched(target.id, watched);
+    await load();
+  };
+
+  const toggleList = async () => {
+    await api.setInList(item.id, !item.inList);
+    await load();
+  };
+
+  const showWatched = item.kind === 'show' ? item.unwatched === 0 : !!item.progress?.watched;
+  const nextUp = detail.episodes?.find(episode => !episode.progress?.watched);
+
+  return (
+    <div className="detail">
+      {fixing && <FixMatch item={item} onClose={() => setFixing(false)} onMatched={() => { setFixing(false); void load(); }} />}
+      {item.backdrop && <div className="detail-backdrop" style={{ backgroundImage: `url(${item.backdrop})` }} />}
+      <div className="detail-main">
+        <div className="detail-poster">{item.poster ? <img src={item.poster} alt="" /> : <div className="placeholder"><span>{item.title}</span></div>}</div>
+        <div className="detail-info">
+          {item.kind === 'episode' && item.showId && <Link to={`/item/${item.showId}`} className="text-link"><Icon name="back" size={14} /> {item.showTitle}</Link>}
+          <h1>{item.title}</h1>
+          <div className="meta">
+            {item.kind === 'episode' && <span>{episodeCode(item)}</span>}
+            {item.year && <span>{item.year}</span>}
+            {item.duration && <span>{runtime(item.duration)}</span>}
+            {item.contentRating && <span className="tech">{item.contentRating}</span>}
+            {item.rating && <span className="rating" title="TMDB rating"><Icon name="star" size={14} /> {item.rating.toFixed(1)}</span>}
+            {item.kind === 'show' && <span>{seasons.size} season{seasons.size === 1 ? '' : 's'} · {item.episodeCount} episodes</span>}
+            <TechBadges detail={detail} />
+            {showWatched && <span className="pill good"><Icon name="check" size={12} /> Watched</span>}
+          </div>
+          {item.genres.length > 0 && (
+            <div className="genre-chips">{item.genres.map(genre => <Link key={genre} to={`/search?genre=${encodeURIComponent(genre)}`} className="chip">{genre}</Link>)}</div>
+          )}
+          {detail.tagline && item.kind !== 'episode' && <p className="tagline">{detail.tagline}</p>}
+          {item.overview && <p className="overview">{item.overview}</p>}
+          <div className="actions">
+            {item.kind === 'show' ? (
+              nextUp && <Link to={`/watch/${nextUp.id}`} className="button primary"><Icon name="play" size={18} /> {nextUp.progress?.position ? 'Resume' : 'Play'} {episodeCode(nextUp)}</Link>
+            ) : (
+              <PlayButtons item={item} />
+            )}
+            {item.kind !== 'episode' && (
+              <button className={item.inList ? 'glass on' : 'glass'} onClick={toggleList} aria-pressed={item.inList}>
+                <Icon name={item.inList ? 'check' : 'plus'} size={18} /> My List
+              </button>
+            )}
+            <button className="glass" onClick={() => toggleWatched(item, !showWatched)}><Icon name={showWatched ? 'close' : 'check'} size={18} /> {showWatched ? 'Mark unwatched' : 'Mark watched'}</button>
+            {user.isAdmin && item.kind !== 'episode' && <button className="ghost" onClick={() => setFixing(true)}>Fix match</button>}
+          </div>
+          {detail.cast.length > 0 && item.kind !== 'episode' && (
+            <div className="cast">
+              <h3>Cast</h3>
+              <ul>
+                {detail.cast.slice(0, 10).map(member => (
+                  <li key={member.name + (member.character ?? '')}>
+                    <span className="avatar small" aria-hidden="true">{member.name.split(' ').map(part => part[0]).slice(0, 2).join('')}</span>
+                    <span><strong>{member.name}</strong>{member.character && <span className="muted small">{member.character}</span>}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {item.kind === 'show' && season !== null && (
+        <section className="episodes">
+          <div className="tabs" role="tablist">
+            {[...seasons.keys()].map(number => (
+              <button key={number} role="tab" aria-selected={number === season} className={number === season ? 'tab active' : 'tab'} onClick={() => setSeason(number)}>
+                {number === 0 ? 'Specials' : `Season ${number}`}
+              </button>
+            ))}
+          </div>
+          <ol className="episode-list">
+            {(seasons.get(season) ?? []).map(episode => {
+              const percent = episode.progress && !episode.progress.watched && episode.duration ? (episode.progress.position / episode.duration) * 100 : null;
+              return (
+                <li key={episode.id} className="episode">
+                  <Link to={`/watch/${episode.id}`} className="episode-still">
+                    {episode.poster && episode.poster !== item.poster ? <img src={episode.poster} alt="" loading="lazy" /> : <div className="placeholder"><span>{episode.episode}</span></div>}
+                    <span className="play-overlay"><Icon name="play" size={22} /></span>
+                    {percent !== null && <div className="progress"><div style={{ width: `${percent}%` }} /></div>}
+                  </Link>
+                  <div className="episode-info">
+                    <div className="episode-title">
+                      <span className="muted">{episode.episode}.</span> {episode.title}
+                      {episode.progress?.watched && <span className="pill good"><Icon name="check" size={12} /></span>}
+                    </div>
+                    <div className="muted small">{runtime(episode.duration)}</div>
+                    {episode.overview && <p className="small">{episode.overview}</p>}
+                  </div>
+                  <button className="icon-button" onClick={() => toggleWatched(episode, !episode.progress?.watched)} aria-label={episode.progress?.watched ? 'Mark unwatched' : 'Mark watched'} title={episode.progress?.watched ? 'Mark unwatched' : 'Mark watched'}>
+                    <Icon name={episode.progress?.watched ? 'close' : 'check'} size={18} />
+                  </button>
+                </li>
+              );
+            })}
+          </ol>
+        </section>
+      )}
+    </div>
+  );
+}

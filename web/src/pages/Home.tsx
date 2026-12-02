@@ -1,0 +1,124 @@
+/**
+ * The home screen: a rotating featured banner, then the rows the user chose
+ * in Appearance settings, in their chosen order. A brand-new server with no
+ * libraries points admins to settings instead.
+ */
+import { type ReactElement, useEffect, useMemo, useState } from 'react';
+import { api, type Home, type HomeRow, type Item, type User } from '../api';
+import { PosterCard, Row, WideCard } from '../components/Cards';
+import { Icon } from '../components/Icon';
+import { usePreferences } from '../prefs';
+import { Link } from '../router';
+
+const HERO_SECONDS = 8;
+
+function Hero({ items }: { items: Item[] }) {
+  const { preferences } = usePreferences();
+  const [index, setIndex] = useState(0);
+  const [paused, setPaused] = useState(false);
+
+  useEffect(() => {
+    if (items.length < 2 || paused || preferences.reduceMotion) return;
+    const timer = window.setTimeout(() => setIndex(current => (current + 1) % items.length), HERO_SECONDS * 1000);
+    return () => window.clearTimeout(timer);
+  }, [index, items.length, paused, preferences.reduceMotion]);
+
+  const featured = items[index % items.length]!;
+  const title = featured.showTitle ?? featured.title;
+  const detailId = featured.showId ?? featured.id;
+  const resume = featured.kind !== 'show' && featured.progress?.position && !featured.progress.watched;
+
+  return (
+    <section className="hero" onMouseEnter={() => setPaused(true)} onMouseLeave={() => setPaused(false)} aria-roledescription="carousel" aria-label="Featured">
+      {items.map((item, position) => (
+        <div key={item.id} className={position === index ? 'hero-image visible' : 'hero-image'} style={{ backgroundImage: `url(${item.backdrop})` }} aria-hidden="true" />
+      ))}
+      <div className="hero-shade">
+        <div className="hero-content" key={featured.id}>
+          <span className="eyebrow">{featured.kind === 'movie' ? 'Movie' : 'Series'}{featured.year ? ` · ${featured.year}` : ''}</span>
+          <h1>{title}</h1>
+          {featured.overview && <p className="hero-overview">{featured.overview}</p>}
+          <div className="actions">
+            {featured.kind === 'show' ? (
+              <Link to={`/item/${featured.id}`} className="button primary"><Icon name="play" size={18} /> Watch now</Link>
+            ) : (
+              <Link to={`/watch/${featured.id}`} className="button primary"><Icon name="play" size={18} /> {resume ? 'Resume' : 'Play'}</Link>
+            )}
+            <Link to={`/item/${detailId}`} className="button glass"><Icon name="info" size={18} /> More info</Link>
+          </div>
+        </div>
+        {items.length > 1 && (
+          <div className="hero-dots" role="tablist">
+            {items.map((item, position) => (
+              <button key={item.id} role="tab" aria-selected={position === index} aria-label={`Show ${item.showTitle ?? item.title}`} className={position === index ? 'dot active' : 'dot'} onClick={() => setIndex(position)} />
+            ))}
+          </div>
+        )}
+      </div>
+    </section>
+  );
+}
+
+export function HomePage({ user }: { user: User }) {
+  const { preferences } = usePreferences();
+  const [home, setHome] = useState<Home | null>(null);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    api.home().then(setHome, caught => setError((caught as Error).message));
+  }, []);
+
+  const featured = useMemo(() => {
+    if (!home) return [];
+    const pool = [...home.continueWatching, ...home.recentMovies, ...home.recentShows].filter(item => item.backdrop);
+    const seen = new Set<number>();
+    return pool.filter(item => {
+      const key = item.showId ?? item.id;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    }).slice(0, 6);
+  }, [home]);
+
+  if (error) return <p className="error">{error}</p>;
+  if (!home) return <div className="spinner" />;
+
+  if (!home.recentMovies.length && !home.recentShows.length) {
+    return (
+      <div className="empty-state">
+        <div className="empty-icon"><Icon name="film" size={40} /></div>
+        <h1>Your library is empty</h1>
+        {user.isAdmin ? (
+          <>
+            <p>Add a movie or TV folder and Kino will scan it, fetch artwork, and get it ready to stream.</p>
+            <Link to="/settings/libraries" className="button primary"><Icon name="plus" size={18} /> Add a library</Link>
+          </>
+        ) : (
+          <p>Ask your server's admin to add a library.</p>
+        )}
+      </div>
+    );
+  }
+
+  const rows: Record<HomeRow, ReactElement | null> = {
+    continue: home.continueWatching.length ? <Row key="continue" title="Continue watching">{home.continueWatching.map(item => <WideCard key={item.id} item={item} />)}</Row> : null,
+    recentMovies: home.recentMovies.length ? <Row key="recentMovies" title="Recently added movies">{home.recentMovies.map(item => <PosterCard key={item.id} item={item} />)}</Row> : null,
+    recentShows: home.recentShows.length ? <Row key="recentShows" title="Recently updated shows">{home.recentShows.map(item => <PosterCard key={item.id} item={item} />)}</Row> : null,
+    mylist: home.myList?.length ? <Row key="mylist" title="My List">{home.myList.map(item => <PosterCard key={item.id} item={item} />)}</Row> : null,
+    genres: home.genres?.length ? (
+      <section key="genres" className="row">
+        <h2>Browse by genre</h2>
+        <div className="genre-chips">
+          {home.genres.map(genre => <Link key={genre.name} to={`/search?genre=${encodeURIComponent(genre.name)}`} className="chip">{genre.name} <span className="muted">{genre.count}</span></Link>)}
+        </div>
+      </section>
+    ) : null,
+  };
+
+  return (
+    <>
+      {preferences.showHero && featured.length > 0 ? <Hero items={featured} /> : <div className="hero-spacer" />}
+      <div className="rows">{preferences.homeRows.map(row => rows[row])}</div>
+    </>
+  );
+}

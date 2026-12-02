@@ -1,0 +1,159 @@
+/**
+ * SQLite storage through Node's built-in `node:sqlite`.
+ *
+ * Schema changes are numbered migrations applied in order and recorded in
+ * `PRAGMA user_version`, so an existing database upgrades in place when the
+ * container is updated. Never edit a migration that has shipped; add a new one.
+ */
+import fs from 'node:fs';
+import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+
+const MIGRATIONS: string[] = [
+  `
+  CREATE TABLE users (
+    id INTEGER PRIMARY KEY,
+    username TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    password_hash TEXT NOT NULL,
+    is_admin INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL
+  );
+  CREATE TABLE sessions (
+    token_hash TEXT PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    expires_at INTEGER NOT NULL
+  );
+  CREATE TABLE libraries (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL,
+    kind TEXT NOT NULL CHECK (kind IN ('movies', 'shows')),
+    path TEXT NOT NULL UNIQUE,
+    last_scan_at INTEGER
+  );
+  CREATE TABLE items (
+    id INTEGER PRIMARY KEY,
+    library_id INTEGER NOT NULL REFERENCES libraries(id) ON DELETE CASCADE,
+    kind TEXT NOT NULL CHECK (kind IN ('movie', 'show', 'episode')),
+    parent_id INTEGER REFERENCES items(id) ON DELETE CASCADE,
+    title TEXT NOT NULL,
+    sort_title TEXT NOT NULL,
+    year INTEGER,
+    season INTEGER,
+    episode INTEGER,
+    path TEXT UNIQUE,
+    folder TEXT,
+    size INTEGER,
+    mtime INTEGER,
+    duration REAL,
+    container TEXT,
+    overview TEXT,
+    poster TEXT,
+    backdrop TEXT,
+    tmdb_id INTEGER,
+    metadata_checked_at INTEGER,
+    added_at INTEGER NOT NULL
+  );
+  CREATE INDEX items_library ON items(library_id, kind);
+  CREATE INDEX items_parent ON items(parent_id);
+  CREATE UNIQUE INDEX items_show_folder ON items(library_id, folder) WHERE kind = 'show';
+  CREATE TABLE progress (
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    item_id INTEGER NOT NULL REFERENCES items(id) ON DELETE CASCADE,
+    position REAL NOT NULL,
+    duration REAL,
+    watched INTEGER NOT NULL DEFAULT 0,
+    updated_at INTEGER NOT NULL,
+    PRIMARY KEY (user_id, item_id)
+  );
+  `,
+  `
+  CREATE TABLE subtitles (
+    id INTEGER PRIMARY KEY,
+    item_id INTEGER NOT NULL REFERENCES items(id) ON DELETE CASCADE,
+    path TEXT NOT NULL UNIQUE,
+    language TEXT,
+    label TEXT NOT NULL,
+    forced INTEGER NOT NULL DEFAULT 0,
+    hearing_impaired INTEGER NOT NULL DEFAULT 0,
+    format TEXT NOT NULL
+  );
+  CREATE INDEX subtitles_item ON subtitles(item_id);
+  `,
+  `
+  ALTER TABLE sessions ADD COLUMN created_at INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE sessions ADD COLUMN last_seen_at INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE sessions ADD COLUMN ip TEXT;
+  ALTER TABLE sessions ADD COLUMN user_agent TEXT;
+  CREATE INDEX sessions_user ON sessions(user_id);
+  ALTER TABLE users ADD COLUMN totp_secret TEXT;
+  ALTER TABLE users ADD COLUMN totp_last_step INTEGER;
+  ALTER TABLE users ADD COLUMN recovery_codes TEXT;
+  ALTER TABLE users ADD COLUMN password_changed_at INTEGER;
+  ALTER TABLE users ADD COLUMN settings TEXT NOT NULL DEFAULT '{}';
+  CREATE TABLE events (
+    id INTEGER PRIMARY KEY,
+    at INTEGER NOT NULL,
+    type TEXT NOT NULL,
+    user_id INTEGER,
+    username TEXT,
+    ip TEXT,
+    detail TEXT
+  );
+  CREATE INDEX events_at ON events(at);
+  `,
+  `
+  ALTER TABLE items ADD COLUMN media_info TEXT;
+  `,
+  `
+  ALTER TABLE items ADD COLUMN genres TEXT;
+  ALTER TABLE items ADD COLUMN rating REAL;
+  ALTER TABLE items ADD COLUMN content_rating TEXT;
+  ALTER TABLE items ADD COLUMN tagline TEXT;
+  ALTER TABLE items ADD COLUMN cast_members TEXT;
+  ALTER TABLE items ADD COLUMN match_locked INTEGER NOT NULL DEFAULT 0;
+  CREATE TABLE my_list (
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    item_id INTEGER NOT NULL REFERENCES items(id) ON DELETE CASCADE,
+    added_at INTEGER NOT NULL,
+    PRIMARY KEY (user_id, item_id)
+  );
+  `,
+];
+
+export type Db = DatabaseSync;
+
+export function openDatabase(dataDir: string): Db {
+  fs.mkdirSync(dataDir, { recursive: true });
+  const db = new DatabaseSync(path.join(dataDir, 'kino.db'));
+  db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;');
+  migrate(db);
+  return db;
+}
+
+function migrate(db: Db): void {
+  const row = db.prepare('PRAGMA user_version').get() as { user_version: number };
+  for (let version = row.user_version; version < MIGRATIONS.length; version++) {
+    db.exec('BEGIN');
+    try {
+      db.exec(MIGRATIONS[version]!);
+      db.exec(`PRAGMA user_version = ${version + 1}`);
+      db.exec('COMMIT');
+    } catch (error) {
+      db.exec('ROLLBACK');
+      throw error;
+    }
+  }
+}
+
+/** Runs `fn` inside a transaction, rolling back if it throws. */
+export function transaction<T>(db: Db, fn: () => T): T {
+  db.exec('BEGIN');
+  try {
+    const result = fn();
+    db.exec('COMMIT');
+    return result;
+  } catch (error) {
+    db.exec('ROLLBACK');
+    throw error;
+  }
+}

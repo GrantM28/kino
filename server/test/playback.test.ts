@@ -1,0 +1,157 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { test } from 'node:test';
+import { type ClientCapabilities, cleanCapabilities, decidePlayback } from '../src/playback.ts';
+import { type MediaInfo, parseProbe, probe } from '../src/probe.ts';
+import { buildPlaylist, ffmpegArgs, SEGMENT_SECONDS } from '../src/transcode.ts';
+import { startServer } from './helpers.ts';
+
+const CHROME: ClientCapabilities = { containers: ['mp4', 'webm', 'mkv'], videoCodecs: ['h264', 'vp9', 'av1'], audioCodecs: ['aac', 'mp3', 'opus', 'flac'], tenBit: true, nativeHls: false };
+const SAFARI: ClientCapabilities = { containers: ['mp4'], videoCodecs: ['h264', 'hevc'], audioCodecs: ['aac', 'mp3', 'ac3', 'eac3', 'alac'], tenBit: true, nativeHls: true };
+
+function media(overrides: Partial<MediaInfo> = {}): MediaInfo {
+  return {
+    container: 'matroska,webm',
+    duration: 5400,
+    bitrate: 6_000_000,
+    video: { index: 0, codec: 'h264', profile: 'High', width: 1920, height: 1080, pixelFormat: 'yuv420p', bitDepth: 8, hdr: false },
+    audio: [
+      { index: 1, order: 0, codec: 'aac', channels: 2, language: 'eng', title: null, isDefault: true },
+      { index: 2, order: 1, codec: 'ac3', channels: 6, language: 'spa', title: 'Spanish', isDefault: false },
+    ],
+    subtitles: [],
+    ...overrides,
+  };
+}
+
+test('an H.264/AAC MKV plays directly in Chrome but converts for Safari', () => {
+  const request = { quality: 'auto' as const, audio: null };
+  assert.equal(decidePlayback('/m/film.mkv', media(), { ...request, capabilities: CHROME }).mode, 'direct');
+  const safari = decidePlayback('/m/film.mkv', media(), { ...request, capabilities: SAFARI });
+  assert.equal(safari.mode, 'transcode');
+  assert.deepEqual(safari.reasons, ["this browser can't open MKV files"]);
+  assert.equal(safari.target?.height, 1080);
+});
+
+test('unsupported video or audio codecs convert, with the reason', () => {
+  const hevc = media({ video: { index: 0, codec: 'hevc', profile: 'Main 10', width: 3840, height: 2160, pixelFormat: 'yuv420p10le', bitDepth: 10, hdr: true } });
+  const decision = decidePlayback('/m/film.mkv', hevc, { capabilities: CHROME, quality: 'auto', audio: null });
+  assert.equal(decision.mode, 'transcode');
+  assert.match(decision.reasons[0]!, /HEVC/);
+  assert.equal(decision.target?.height, 2160);
+  const dts = media({ audio: [{ index: 1, order: 0, codec: 'dts', channels: 6, language: null, title: null, isDefault: true }] });
+  assert.match(decidePlayback('/m/a.mp4', dts, { capabilities: CHROME, quality: 'auto', audio: null }).reasons.join(), /DTS audio/);
+});
+
+test('choosing another audio track or a lower quality converts', () => {
+  const second = decidePlayback('/m/a.mp4', media({ container: 'mov,mp4,m4a' }), { capabilities: SAFARI, quality: 'auto', audio: 1 });
+  assert.equal(second.mode, 'transcode');
+  assert.equal(second.audioOrder, 1);
+  const lower = decidePlayback('/m/a.mp4', media({ container: 'mov,mp4,m4a' }), { capabilities: CHROME, quality: '720p', audio: null });
+  assert.equal(lower.mode, 'transcode');
+  assert.deepEqual(lower.target, { height: 720, videoBitrate: 4_000_000 });
+  // Already small enough: no point converting.
+  const small = media({ container: 'mov,mp4,m4a', bitrate: 1_000_000, video: { index: 0, codec: 'h264', profile: null, width: 640, height: 360, pixelFormat: 'yuv420p', bitDepth: 8, hdr: false } });
+  assert.equal(decidePlayback('/m/a.mp4', small, { capabilities: CHROME, quality: '720p', audio: null }).mode, 'direct');
+});
+
+test('without probe information the browser is left to try the file', () => {
+  assert.equal(decidePlayback('/m/a.avi', null, { capabilities: CHROME, quality: 'auto', audio: null }).mode, 'direct');
+});
+
+test('capabilities from the browser are filtered to known values', () => {
+  assert.deepEqual(cleanCapabilities({ containers: ['mp4', '../etc'], videoCodecs: 'h264', audioCodecs: ['aac', 7], tenBit: 'yes' }), {
+    containers: ['mp4'], videoCodecs: [], audioCodecs: ['aac'], tenBit: false, nativeHls: false,
+  });
+});
+
+test('ffprobe output is read into streams', () => {
+  const info = parseProbe(JSON.stringify({
+    format: { format_name: 'matroska,webm', duration: '61.5', bit_rate: '2500000' },
+    streams: [
+      { index: 0, codec_type: 'video', codec_name: 'hevc', width: 1920, height: 800, pix_fmt: 'yuv420p10le', color_transfer: 'smpte2084' },
+      { index: 1, codec_type: 'audio', codec_name: 'eac3', channels: 6, tags: { language: 'eng' }, disposition: { default: 1 } },
+      { index: 2, codec_type: 'subtitle', codec_name: 'subrip', tags: { language: 'eng', title: 'English' } },
+      { index: 3, codec_type: 'subtitle', codec_name: 'hdmv_pgs_subtitle', tags: { language: 'und' }, disposition: { forced: 1 } },
+      { index: 4, codec_type: 'video', codec_name: 'mjpeg', disposition: { attached_pic: 1 } },
+    ],
+  }));
+  assert.equal(info.duration, 61.5);
+  assert.deepEqual(info.video, { index: 0, codec: 'hevc', profile: null, width: 1920, height: 800, pixelFormat: 'yuv420p10le', bitDepth: 10, hdr: true });
+  assert.equal(info.audio[0]!.isDefault, true);
+  assert.deepEqual(info.subtitles.map(s => [s.order, s.text, s.language, s.forced]), [[0, true, 'eng', false], [1, false, null, true]]);
+});
+
+test('the playlist covers the runtime in fixed segments', () => {
+  const playlist = buildPlaylist(14, 'abc');
+  assert.match(playlist, /#EXT-X-PLAYLIST-TYPE:VOD/);
+  assert.deepEqual(playlist.match(/#EXTINF:[\d.]+/g), ['#EXTINF:6.000', '#EXTINF:6.000', '#EXTINF:2.000']);
+  assert.match(playlist, /\/api\/transcode\/abc\/seg2\.ts\n#EXT-X-ENDLIST/);
+});
+
+test('ffmpeg is restricted to local files, keyframes land on segment boundaries, and timestamps match the playlist', () => {
+  const args = ffmpegArgs({ encoder: 'libx264', renderDevice: '/dev/dri/renderD128', file: '/media/a b.mkv', dir: '/t/s', startSegment: 10, videoIndex: 0, audioOrder: 1, target: { height: 720, videoBitrate: 4_000_000 }, sourceHeight: 1080 });
+  const joined = args.join(' ');
+  assert.ok(joined.includes('-protocol_whitelist file'));
+  assert.ok(joined.includes(`-ss ${10 * SEGMENT_SECONDS} -i /media/a b.mkv`));
+  assert.ok(joined.includes(`-output_ts_offset ${10 * SEGMENT_SECONDS}`));
+  assert.ok(joined.includes(`expr:gte(t,n_forced*${SEGMENT_SECONDS})`));
+  assert.ok(joined.includes('-map 0:a:1'));
+  assert.ok(joined.includes('scale=-2:720'));
+  assert.ok(joined.includes('-start_number 10'));
+  // The file name is one argument, never split or interpreted.
+  assert.ok(args.includes('/media/a b.mkv'));
+  const nvenc = ffmpegArgs({ encoder: 'h264_nvenc', renderDevice: '/dev/dri/renderD128', file: 'x', dir: 'd', startSegment: 0, videoIndex: 0, audioOrder: null, target: { height: 1080, videoBitrate: 8_000_000 }, sourceHeight: 480 });
+  assert.ok(nvenc.includes('h264_nvenc'));
+  assert.ok(nvenc.includes('scale=-2:480,format=yuv420p'), 'never upscales');
+  assert.ok(nvenc.includes('-an'));
+});
+
+// End to end with a real ffmpeg: runs in CI and the Docker build, skipped where ffmpeg is absent.
+const hasFfmpeg = (() => {
+  try {
+    execFileSync('ffmpeg', ['-hide_banner', '-version'], { stdio: 'ignore' });
+    return true;
+  } catch {
+    return false;
+  }
+})();
+
+test('a file the browser cannot play is converted to HLS segments on demand', { skip: hasFfmpeg ? false : 'ffmpeg is not installed here' }, async () => {
+  const media = fs.mkdtempSync(path.join(os.tmpdir(), 'kino-media-'));
+  const file = path.join(media, 'Clip (2020).avi');
+  execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', 'testsrc=size=640x360:rate=24:duration=14', '-f', 'lavfi', '-i', 'sine=frequency=440:duration=14', '-c:v', 'mpeg4', '-c:a', 'mp3', '-shortest', file]);
+  const info = await probe('ffprobe', file);
+  assert.equal(info?.video?.codec, 'mpeg4');
+
+  const server = await startServer({ FFMPEG_PATH: 'ffmpeg', FFPROBE_PATH: 'ffprobe', HARDWARE_ACCELERATION: 'none', LIBRARY_ROOTS: media });
+  try {
+    const client = server.client();
+    await client.call('POST', '/api/setup', { username: 'owner', password: 'correct horse battery', setupCode: server.app.context.setupCode });
+    await client.call('POST', '/api/libraries', { name: 'Movies', kind: 'movies', path: media });
+    await server.app.libraries.idle();
+    const item = (await client.call('GET', '/api/search?q=clip')).data[0];
+    const playback = await client.call('POST', `/api/items/${item.id}/playback`, { capabilities: CHROME, quality: 'auto' });
+    assert.equal(playback.data.mode, 'hls');
+    const playlist = await client.call('GET', playback.data.url);
+    assert.match(playlist.data, /seg2\.ts/);
+    // Ask for the last segment first, as a seek would: ffmpeg starts there.
+    const last = await fetch(`${server.base}/api/transcode/${playback.data.sessionId}/seg2.ts`, { headers: { cookie: client.cookie } });
+    assert.equal(last.status, 200);
+    assert.equal(last.headers.get('content-type'), 'video/mp2t');
+    const first = await fetch(`${server.base}/api/transcode/${playback.data.sessionId}/seg0.ts`, { headers: { cookie: client.cookie } });
+    assert.equal(first.status, 200);
+    assert.ok((await first.arrayBuffer()).byteLength > 10_000);
+    const activity = await client.call('GET', '/api/admin/activity');
+    assert.equal(activity.data.transcoding.length, 1);
+    assert.equal(activity.data.encoder.encoder, 'libx264');
+    await client.call('DELETE', `/api/transcode/${playback.data.sessionId}`);
+    assert.equal((await client.call('GET', '/api/admin/activity')).data.transcoding.length, 0);
+  } finally {
+    await server.close();
+    fs.rmSync(media, { recursive: true, force: true });
+  }
+});

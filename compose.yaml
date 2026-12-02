@@ -1,0 +1,51 @@
+# Run with: docker compose up -d   (then open http://SERVER-IP:8096)
+# On first start, get the setup code with: docker logs kino
+services:
+  kino:
+    build: .
+    # After the GitHub workflow publishes an image, you can use it instead of building:
+    # image: ghcr.io/grantm28/kino:latest
+    container_name: kino
+    restart: unless-stopped
+    ports:
+      - "8096:8096"
+    environment:
+      # Free key from https://www.themoviedb.org/settings/api (v3 key or v4 read token) for posters and descriptions.
+      TMDB_API_KEY: ${TMDB_API_KEY:-}
+      # "true" when people reach Kino over HTTPS (for example Cloudflare Tunnel): Secure cookies and HSTS.
+      HTTPS: "false"
+      # "true" only when a reverse proxy or tunnel sits in front, so sign-in limits see real client addresses.
+      TRUST_PROXY: "false"
+      # Video conversion: auto tries NVIDIA, then Intel/AMD, then falls back to the CPU. Or: none, nvenc, qsv, vaapi.
+      HARDWARE_ACCELERATION: auto
+      MAX_TRANSCODES: "3"
+      SCAN_INTERVAL_MINUTES: "60"
+      # NVIDIA GPU only (see the end of this file):
+      # NVIDIA_VISIBLE_DEVICES: all
+      # NVIDIA_DRIVER_CAPABILITIES: compute,video,utility
+    volumes:
+      - ./config:/config            # database, artwork, settings
+      - kino-transcodes:/transcodes # temporary conversion files
+      - /path/to/movies:/media/movies:ro
+      - /path/to/tv:/media/tv:ro
+    # ---- Hardening: the container can't gain privileges or write outside its volumes.
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 512
+    # ---- Intel / AMD GPU (Quick Sync or VA-API): uncomment, and set the render group id
+    # from `getent group render | cut -d: -f3` on the host.
+    # devices:
+    #   - /dev/dri:/dev/dri
+    # group_add:
+    #   - "109"
+    # ---- NVIDIA GPU: needs the NVIDIA Container Toolkit on the host. Uncomment this and
+    # the two NVIDIA lines under environment:
+    # runtime: nvidia
+
+volumes:
+  kino-transcodes:

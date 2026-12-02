@@ -1,0 +1,30 @@
+{
+  "name": "kino",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "A self-hosted media server for movies and TV.",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "dev": "node --watch server/src/main.ts",
+    "dev:web": "vite --config web/vite.config.ts",
+    "build": "vite build --config web/vite.config.ts",
+    "start": "node server/src/main.ts",
+    "test": "node --test \"server/test/*.test.ts\"",
+    "typecheck": "tsc -p server && tsc -p web"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "@vitejs/plugin-react": "^5.0.0",
+    "hls.js": "^1.7.4",
+    "qrcode-generator": "^2.0.4",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "typescript": "^5.9.0",
+    "vite": "^7.0.0"
+  }
+}

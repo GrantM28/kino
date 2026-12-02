@@ -1,0 +1,99 @@
+/**
+ * Shared state and request helpers for the route modules: the database,
+ * services, rate limiters, and the authentication checks every route starts
+ * with.
+ *
+ * Authorization is always decided here, never in the browser: each handler
+ * begins with {@link Context.requireUser} or {@link Context.requireAdmin}, and
+ * the only routes without one are sign-in, first-run setup, and status.
+ */
+import { randomBytes } from 'node:crypto';
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import { createSession, hashToken, SESSION_MAX_AGE_SECONDS, sessionUser, type User, userCount } from './auth.ts';
+import type { Config } from './config.ts';
+import type { Db } from './db.ts';
+import { cookieHeader, HttpError, readCookie, type Router } from './http.ts';
+import type { LibraryManager } from './libraries.ts';
+import type { MetadataService } from './metadata.ts';
+import { clientIp, RateLimiter } from './security.ts';
+import type { Transcoder } from './transcode.ts';
+
+export interface PendingTwoFactor {
+  userId: number;
+  ip: string;
+  expiresAt: number;
+  attempts: number;
+}
+
+export interface Context {
+  db: Db;
+  config: Config;
+  router: Router;
+  libraries: LibraryManager;
+  metadata: MetadataService;
+  transcoder: Transcoder;
+  /** Failed sign-ins per client address, and per username across all addresses. */
+  loginByIp: RateLimiter;
+  loginByUser: RateLimiter;
+  /** Sign-ins that passed the password and still owe a two-factor code, by one-time ticket. */
+  pendingTwoFactor: Map<string, PendingTwoFactor>;
+  /** The one-time code printed to the server log that first-run setup requires; null once an admin exists. */
+  setupCode: string | null;
+  cookieName: string;
+  ip(req: IncomingMessage): string;
+  requireUser(req: IncomingMessage): { user: User; tokenHash: string };
+  requireAdmin(req: IncomingMessage): { user: User; tokenHash: string };
+  currentUser(req: IncomingMessage): User | null;
+  startSession(req: IncomingMessage, res: ServerResponse, user: User): void;
+  clearSessionCookie(res: ServerResponse): void;
+  idParam(value: string | undefined): number;
+}
+
+/** A setup code like `4KQ7-XM2P-9HRT`: easy to type from a log, 60 bits of entropy. */
+export function newSetupCode(): string {
+  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  const bytes = randomBytes(12);
+  const chars = [...bytes].map(byte => alphabet[byte % alphabet.length]).join('');
+  return `${chars.slice(0, 4)}-${chars.slice(4, 8)}-${chars.slice(8, 12)}`;
+}
+
+export function createContext(parts: Pick<Context, 'db' | 'config' | 'router' | 'libraries' | 'metadata' | 'transcoder'>): Context {
+  const { db, config } = parts;
+  // The __Host- prefix makes browsers refuse the cookie unless it is Secure, host-only, and for path /.
+  const cookieName = config.https ? '__Host-kino_session' : 'kino_session';
+
+  const context: Context = {
+    ...parts,
+    loginByIp: new RateLimiter(10, 15 * 60_000),
+    loginByUser: new RateLimiter(20, 15 * 60_000),
+    pendingTwoFactor: new Map(),
+    setupCode: userCount(db) === 0 ? newSetupCode() : null,
+    cookieName,
+    ip: req => clientIp(req, config.trustProxy),
+    currentUser: req => sessionUser(db, readCookie(req, cookieName)),
+    requireUser(req) {
+      const token = readCookie(req, cookieName);
+      const user = sessionUser(db, token);
+      if (!user || !token) throw new HttpError(401, 'Please sign in.');
+      return { user, tokenHash: hashToken(token) };
+    },
+    requireAdmin(req) {
+      const session = context.requireUser(req);
+      if (!session.user.isAdmin) throw new HttpError(403, 'Only an admin can do that.');
+      return session;
+    },
+    startSession(req, res, user) {
+      const token = createSession(db, user.id, { ip: context.ip(req), userAgent: req.headers['user-agent'] ?? null });
+      res.setHeader('Set-Cookie', cookieHeader(cookieName, token, SESSION_MAX_AGE_SECONDS, config.https));
+    },
+    clearSessionCookie(res) {
+      res.setHeader('Set-Cookie', cookieHeader(cookieName, '', 0, config.https));
+    },
+    idParam(value) {
+      const id = Number(value);
+      if (!Number.isSafeInteger(id) || id <= 0) throw new HttpError(404, 'Not found.');
+      return id;
+    },
+  };
+  return context;
+}

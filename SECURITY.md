@@ -1,0 +1,131 @@
+# Security
+
+Kino is built to be exposed to the internet behind a tunnel or reverse proxy. This document states what it protects, from whom, how, and what it leaves to you.
+
+## Reporting a vulnerability
+
+Please don't open a public issue. Use GitHub's **Report a vulnerability** (private advisory) on this repository. Reports get a reply within a week.
+
+## What Kino protects
+
+| Asset | Why it matters |
+| --- | --- |
+| Account passwords | Reused passwords would expose other services. |
+| Session cookies | Possession equals being signed in. |
+| Two-factor secrets and recovery codes | A second factor is worthless if stolen. |
+| The server's filesystem | Kino reads media folders; it must not become a way to read anything else. |
+| The host's CPU, GPU and disk | Conversion is expensive and must not be a denial-of-service lever. |
+| Watch history and preferences | Private to each user. |
+
+## Who it defends against
+
+- **Anyone on the internet** who can reach the sign-in page.
+- **A signed-in, non-admin user** trying to reach admin functions, other users' data, or files outside the libraries.
+- **A malicious website** the user visits while signed in (cross-site request forgery, clickjacking).
+- **A crafted media or subtitle file** placed in a library.
+- **Someone who obtains a copy of the database** (for example from a backup).
+
+Kino trusts its **admins** with library locations and user accounts. `LIBRARY_ROOTS` limits even admins to approved folders. It also trusts the **host** it runs on.
+
+## Controls
+
+### Accounts and sign-in
+
+- **First-run setup needs a one-time code** printed to the server log. A stranger who reaches a fresh install first can't claim it.
+- **Passwords:** at least 10 characters. Common passwords and passwords containing the username are refused. They are hashed with **scrypt** (N=2¹⁵, r=8, p=1) and a per-user random salt. The hash records its parameters, so they can be raised later. Unknown usernames are checked against a dummy hash, so response timing doesn't reveal which accounts exist. At most four hashes run at once.
+- **Rate limiting:** 10 failed sign-ins per client address and 20 per username, both per 15 minutes. Only failures count. Behind a proxy, set `TRUST_PROXY=true` so the real client address is used. Without it, forwarded headers are ignored, because anyone could forge them.
+- **Two-factor sign-in (TOTP, RFC 6238):**
+  - Optional per user, and works with any authenticator app.
+  - A correct password for a two-factor account yields only a one-time ticket: valid for 5 minutes, 5 code attempts, and only from the same address.
+  - Each code is accepted once (replay protection), with ±30 s clock tolerance.
+  - The 10 recovery codes are stored only as SHA-256 hashes and work once each.
+  - Turning two-factor on or off, or regenerating codes, requires the password.
+- **The last admin** can't be deleted or demoted.
+
+### Sessions
+
+- **Tokens:** 256-bit random tokens in an `HttpOnly`, `SameSite=Lax` cookie. With `HTTPS=true` the cookie is `Secure` and uses the `__Host-` prefix. The database stores only a SHA-256 of each token, so a stolen database contains no usable sessions.
+- **Lifetime:** a session expires after 30 days idle or 90 days total.
+- **Revocation:**
+  - Changing your password ends your other sessions.
+  - An admin resetting a password or changing a role ends all of that user's sessions.
+  - You can see your sessions (device, address, last use) and end any of them.
+
+### Requests and the browser
+
+- **Cross-site request forgery:** every state-changing request must be `application/json`, and a browser-supplied `Origin` (or `Sec-Fetch-Site`) must be this site. The cookie is also `SameSite=Lax`.
+- **Headers on every response:**
+  - a strict Content-Security-Policy: `script-src 'self'`, no inline scripts, `object-src 'none'`, `frame-ancestors 'none'`
+  - `X-Frame-Options: DENY`
+  - `X-Content-Type-Options: nosniff`
+  - `Referrer-Policy: no-referrer`
+  - `Cross-Origin-Opener-Policy` and `Cross-Origin-Resource-Policy`
+  - `Permissions-Policy`
+  - HSTS when `HTTPS=true`
+- **Input:**
+  - Bodies are JSON, capped at 64 KB.
+  - Every field is type- and range-checked.
+  - User preferences are stored only for known keys with validated values; a color must be a `#rrggbb` hex.
+  - SQL is always parameterized.
+- **Output:** React escapes all text. Metadata from TMDB and file names are never inserted as HTML.
+- **Errors:** internal errors return a generic message; details go only to the server log.
+- **Timeouts:** 20 s for headers and 60 s for receiving a request. Long video responses are unaffected.
+
+### Files
+
+- **No paths from clients:** media is served only by item id, artwork only by file names matching `[\w-]+\.(jpg|png|webp)` inside the artwork folder, and subtitles only by id. The web app's static files are confined to their own folder after path resolution.
+- **Library locations:** libraries must resolve (symbolic links followed) inside `LIBRARY_ROOTS`. In the image this is `/media`.
+- **Scanning:**
+  - Only video and subtitle extensions are considered.
+  - Symbolic links inside libraries are not followed.
+  - Library folders can be mounted read-only, as the example compose file does.
+
+### ffmpeg and conversion
+
+- **No shell, ever:**
+  - ffmpeg and ffprobe always run from an argument array.
+  - The input is a path from the database, never from a request.
+  - Encoder settings come from a fixed table.
+- **Local files only:** `-protocol_whitelist file` stops a crafted playlist, concat or reference file in a library from making ffmpeg fetch URLs or read other files.
+- **Session ownership:** conversion sessions are 128-bit random ids, checked against their owner on every request. Segment names must match `seg<number>.ts`.
+- **Resource limits:**
+  - `MAX_TRANSCODES` limits simultaneous conversions (default 3).
+  - Idle sessions stop after 60 s and their files are deleted.
+  - ffmpeg is paused when it gets far ahead of the viewer.
+  - Subtitle extraction runs at most two at a time, with a timeout.
+
+### Container
+
+- **Privileges:**
+  - The service runs as the unprivileged `node` user.
+  - The application files are owned by root and read-only to it.
+  - The example compose file adds a read-only root filesystem, drops all Linux capabilities, sets `no-new-privileges`, and limits process count.
+- **Dependencies:** the server has no runtime npm dependencies. It uses only Node's standard library, which leaves little supply chain to compromise. The web app's dependencies are bundled at build time.
+- **Build checks:**
+  - CI runs `npm audit` and CodeQL (`security-extended`).
+  - Dependabot proposes updates.
+  - The image build fails if any test fails, including the conversion test against the bundled ffmpeg.
+
+### Audit log
+
+The following are recorded with time, user and address, and kept for 180 days:
+- sign-ins, failures and blocks
+- two-factor changes and recovery-code use
+- password changes and resets
+- role changes, and user and library changes
+- session revocations
+
+Admins see this in **Settings → Security log**.
+
+## What you are responsible for
+
+- **Serve Kino over HTTPS** when it's reachable from outside your network. Cloudflare Tunnel or a reverse proxy with a certificate both work. Then set `HTTPS=true` and `TRUST_PROXY=true`.
+- **Keep the image updated** (`docker compose pull`).
+- **Protect the `/config` folder.** It holds the database, so treat backups of it as sensitive.
+- **Turn on two-factor sign-in** for admin accounts.
+
+## Known limitations
+
+- **No per-file permissions:** every signed-in user can see every library. Per-library access is on the roadmap.
+- **In-memory rate limits:** they reset when the server restarts.
+- **HDR is not tone-mapped:** converted HDR video plays with washed-out colors. This affects picture quality only, not security.
