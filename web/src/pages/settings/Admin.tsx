@@ -6,11 +6,44 @@ import { Actions, Row, Section } from '../../components/Sheet';
 
 const when = (time: number) => new Date(time).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 
+/** Browses the server's folders (inside the allowed library roots) to pick a library location. */
+function FolderPicker({ start, onPick, onClose }: { start: string; onPick: (folder: string) => void; onClose: () => void }) {
+  const [listing, setListing] = useState<Awaited<ReturnType<typeof api.folders>> | null>(null);
+  const [error, setError] = useState('');
+  const open = useCallback((folder: string | null) => {
+    setError('');
+    api.folders(folder).then(setListing, caught => {
+      setError((caught as Error).message);
+      if (folder) void api.folders(null).then(setListing, () => {});
+    });
+  }, []);
+  useEffect(() => open(start || null), [open, start]);
+  return (
+    <div className="folder-picker">
+      <div className="folder-path">
+        <span className="mono">{listing?.path ?? 'Choose a starting folder'}</span>
+        <span className="text-actions">
+          {listing?.path && <button type="button" className="link-button" onClick={() => onPick(listing.path!)}>Use this folder</button>}
+          <button type="button" className="link-button" onClick={onClose}>Close</button>
+        </span>
+      </div>
+      {error && <p className="error small">{error}</p>}
+      <ul className="folder-list">
+        {listing?.path && <li><button type="button" onClick={() => open(listing.parent)}>{listing.parent ? '..' : '← Starting folders'}</button></li>}
+        {listing?.folders.map(folder => <li key={folder.path}><button type="button" onClick={() => open(folder.path)}>{folder.name}</button></li>)}
+        {listing && listing.folders.length === 0 && <li className="muted small">No folders here.</li>}
+        {listing?.truncated && <li className="muted small">Only the first 1,000 folders are shown.</li>}
+      </ul>
+    </div>
+  );
+}
+
 export function LibrarySettings({ metadataEnabled }: { metadataEnabled: boolean }) {
   const [libraries, setLibraries] = useState<Library[] | null>(null);
   const [name, setName] = useState('');
   const [kind, setKind] = useState<'movies' | 'shows'>('movies');
   const [path, setPath] = useState('');
+  const [browsing, setBrowsing] = useState(false);
   const [error, setError] = useState('');
 
   const load = useCallback(() => api.libraries().then(setLibraries, caught => setError((caught as Error).message)), []);
@@ -100,7 +133,9 @@ export function LibrarySettings({ metadataEnabled }: { metadataEnabled: boolean 
           </Row>
           <Row label="Folder" htmlFor="lib-path" note={kind === 'movies' ? 'Path inside the container. One movie per file, ideally Title (Year)/Title (Year).mkv.' : 'Path inside the container. One folder per show; episodes named like Show - S01E02.mkv.'}>
             <input id="lib-path" className="mono" value={path} onChange={event => setPath(event.target.value)} placeholder="/media/movies" required />
+            <button type="button" onClick={() => setBrowsing(!browsing)}>Browse…</button>
           </Row>
+          {browsing && <FolderPicker start={path} onClose={() => setBrowsing(false)} onPick={folder => { setPath(folder); setBrowsing(false); }} />}
           <Row label=""><button className="primary">Add and scan</button></Row>
         </form>
         {error && <p className="error" role="alert">{error}</p>}

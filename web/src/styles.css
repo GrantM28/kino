@@ -494,6 +494,16 @@ details summary { cursor: pointer; color: var(--muted); }
   .recovery-codes { columns: 1; }
 }
 
+.folder-picker { border: 1px solid var(--line-strong); border-left: 3px solid var(--accent); margin: 10px 0; }
+.folder-path { display: flex; justify-content: space-between; gap: 12px; align-items: center; padding: 10px 12px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+.folder-path .mono { font-size: 0.82rem; word-break: break-all; }
+.folder-list { list-style: none; margin: 0; padding: 4px 0; max-height: 320px; overflow-y: auto; }
+.folder-list li { padding: 0 4px; }
+.folder-list li.muted { padding: 8px 12px; }
+.folder-list button { width: 100%; justify-content: flex-start; border: none; border-radius: 0; padding: 7px 8px; font-weight: 600; font-size: 0.88rem; color: var(--text-soft); }
+.folder-list button::before { content: '▸'; color: var(--accent); margin-right: 8px; font-size: 0.75rem; }
+.folder-list button:hover { background: var(--surface-2); color: var(--text); }
+
 /* ---- Installed app: keep clear of the notch and home indicator ---------------------------- */
 
 @supports (padding: env(safe-area-inset-top)) {
