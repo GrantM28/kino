@@ -4,7 +4,7 @@
 # jellyfin-ffmpeg carries the hardware encoders (NVIDIA NVENC, Intel Quick Sync,
 # VA-API for Intel/AMD) and their user-space drivers, so GPU conversion works
 # without installing anything on the host beyond the GPU driver itself.
-FROM node:24-bookworm-slim AS runtime-base
+FROM node:25-bookworm-slim AS runtime-base
 ARG DEBIAN_FRONTEND=noninteractive
 RUN set -eux; \
     apt-get update; \
@@ -22,7 +22,7 @@ ENV PATH=/usr/lib/jellyfin-ffmpeg:$PATH \
     FFPROBE_PATH=/usr/lib/jellyfin-ffmpeg/ffprobe
 
 # ---- Build: install dev tools, type-check, build the web app ---------------
-FROM node:24-bookworm-slim AS build
+FROM node:25-bookworm-slim AS build
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --no-audit --no-fund
