@@ -148,4 +148,3 @@ Admins see this in **Settings → Security log**.
 ## Known limitations
 
 - **In-memory rate limits:** they reset when the server restarts.
-- **HDR is not tone-mapped:** converted HDR video plays with washed-out colors. This affects picture quality only, not security.

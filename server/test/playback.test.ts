@@ -6,7 +6,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { type ClientCapabilities, cleanCapabilities, decidePlayback } from '../src/playback.ts';
 import { type MediaInfo, parseProbe, probe } from '../src/probe.ts';
-import { buildPlaylist, ffmpegArgs, SEGMENT_SECONDS } from '../src/transcode.ts';
+import { buildPlaylist, ffmpegArgs, SEGMENT_SECONDS, toneMapFilter } from '../src/transcode.ts';
 import { startServer } from './helpers.ts';
 
 const CHROME: ClientCapabilities = { containers: ['mp4', 'webm', 'mkv'], videoCodecs: ['h264', 'vp9', 'av1'], audioCodecs: ['aac', 'mp3', 'opus', 'flac'], tenBit: true, nativeHls: false };
@@ -150,6 +150,63 @@ test('a file the browser cannot play is converted to HLS segments on demand', { 
     assert.equal(activity.data.encoder.encoder, 'libx264');
     await client.call('DELETE', `/api/transcode/${playback.data.sessionId}`);
     assert.equal((await client.call('GET', '/api/admin/activity')).data.transcoding.length, 0);
+  } finally {
+    await server.close();
+    fs.rmSync(media, { recursive: true, force: true });
+  }
+});
+
+test('HDR sources are tone mapped to SDR before scaling, ahead of any encoder', () => {
+  const base = { renderDevice: '/dev/dri/renderD128', file: 'x', dir: 'd', startSegment: 0, videoIndex: 0, audioOrder: null, target: { height: 1080, videoBitrate: 8_000_000 }, sourceHeight: 2160 };
+  for (const encoder of ['libx264', 'h264_nvenc', 'h264_vaapi', 'h264_qsv'] as const) {
+    const filters = ffmpegArgs({ ...base, encoder, toneMap: toneMapFilter('tonemapx') })[ffmpegArgs({ ...base, encoder, toneMap: toneMapFilter('tonemapx') }).indexOf('-vf') + 1]!;
+    assert.ok(filters.startsWith('tonemapx=tonemap=bt2390'), encoder);
+    assert.ok(filters.indexOf('tonemapx') < filters.indexOf('scale=-2:1080'), encoder);
+  }
+  assert.match(toneMapFilter('zscale'), /^zscale=t=linear.*tonemap=tonemap=hable.*format=yuv420p$/);
+  const sdr = ffmpegArgs({ ...base, encoder: 'libx264' });
+  assert.ok(!sdr.join(' ').includes('tonemap'), 'SDR sources are left alone');
+});
+
+const hasX265 = hasFfmpeg && (() => {
+  try {
+    return execFileSync('ffmpeg', ['-hide_banner', '-encoders'], { encoding: 'utf8' }).includes('libx265');
+  } catch {
+    return false;
+  }
+})();
+
+test('an HDR10 file converts to SDR BT.709', { skip: hasX265 ? false : 'ffmpeg with libx265 is not installed here' }, async () => {
+  const media = fs.mkdtempSync(path.join(os.tmpdir(), 'kino-hdr-'));
+  const file = path.join(media, 'Bright (2021).mkv');
+  execFileSync('ffmpeg', [
+    '-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=320x180:rate=24:duration=4',
+    '-vf', 'format=yuv420p10le', '-c:v', 'libx265', '-preset', 'ultrafast', '-x265-params', 'log-level=error:hdr10=1:colorprim=bt2020:transfer=smpte2084:colormatrix=bt2020nc',
+    '-color_primaries', 'bt2020', '-color_trc', 'smpte2084', '-colorspace', 'bt2020nc', file,
+  ]);
+  const info = await probe('ffprobe', file);
+  assert.equal(info?.video?.hdr, true);
+
+  const server = await startServer({ FFMPEG_PATH: 'ffmpeg', FFPROBE_PATH: 'ffprobe', HARDWARE_ACCELERATION: 'none', LIBRARY_ROOTS: media });
+  try {
+    const client = server.client();
+    await client.call('POST', '/api/setup', { username: 'owner', password: 'correct horse battery', setupCode: server.app.context.setupCode });
+    await client.call('POST', '/api/libraries', { name: 'Movies', kind: 'movies', path: media });
+    await server.app.libraries.idle();
+    // ffmpeg is examined in the background at startup; wait for that to finish.
+    await server.app.context.transcoder.detect();
+    const encoder = (await client.call('GET', '/api/admin/activity')).data.encoder;
+    assert.ok(encoder.toneMapping, `this ffmpeg can tone map (${JSON.stringify(encoder)})`);
+    const item = (await client.call('GET', '/api/search?q=bright')).data[0];
+    const playback = await client.call('POST', `/api/items/${item.id}/playback`, { capabilities: CHROME, quality: 'auto' });
+    assert.equal(playback.data.mode, 'hls');
+    const segment = await fetch(`${server.base}/api/transcode/${playback.data.sessionId}/seg0.ts`, { headers: { cookie: client.cookie } });
+    assert.equal(segment.status, 200);
+    const out = path.join(media, 'seg0.ts');
+    fs.writeFileSync(out, Buffer.from(await segment.arrayBuffer()));
+    const stream = JSON.parse(execFileSync('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=pix_fmt,color_transfer,color_primaries', '-of', 'json', out], { encoding: 'utf8' })).streams[0];
+    assert.equal(stream.pix_fmt, 'yuv420p');
+    assert.notEqual(stream.color_transfer, 'smpte2084', 'no longer PQ (HDR)');
   } finally {
     await server.close();
     fs.rmSync(media, { recursive: true, force: true });
