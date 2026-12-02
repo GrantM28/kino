@@ -95,6 +95,10 @@ Kino trusts its **admins** with library locations and user accounts. `LIBRARY_RO
   - ffmpeg is paused when it gets far ahead of the viewer.
   - Subtitle extraction runs at most two at a time, with a timeout.
 
+### Installed app (service worker)
+
+The service worker caches only Kino's own static files: hashed `/assets/*`, the page shell and the icons. It never caches `/api/*` (accounts, video, artwork, subtitles), range requests, other origins, or anything but GET, so no private data is stored on the device.
+
 ### Outbound connections
 
 Kino contacts only metadata services, and only while scanning:

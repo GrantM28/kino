@@ -5,6 +5,7 @@
  */
 import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { api, type Library, type User } from '../api';
+import { canPrompt, isInstalled, isIos, onInstallChange, promptInstall } from '../install';
 import { Link, navigate, usePath } from '../router';
 import { Icon } from './Icon';
 
@@ -17,6 +18,9 @@ export function NavBar({ user, onSignedOut }: { user: User; onSignedOut: () => v
   const [scrolled, setScrolled] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [installable, setInstallable] = useState(canPrompt);
+  const [iosHint, setIosHint] = useState(false);
+  useEffect(() => onInstallChange(() => setInstallable(canPrompt())), []);
   const menu = useRef<HTMLDivElement>(null);
   const path = usePath().split('?')[0]!;
 
@@ -98,6 +102,10 @@ export function NavBar({ user, onSignedOut }: { user: User; onSignedOut: () => v
             <Link to="/settings/playback"><Icon name="sliders" size={17} /> Playback</Link>
             <Link to="/settings/security"><Icon name="shield" size={17} /> Account &amp; security</Link>
             {user.isAdmin && <Link to="/settings/libraries"><Icon name="settings" size={17} /> Server settings</Link>}
+            {!isInstalled() && (installable || isIos()) && (
+              <button role="menuitem" onClick={() => (installable ? void promptInstall() : setIosHint(!iosHint))}><Icon name="plus" size={17} /> Install app</button>
+            )}
+            {iosHint && <p className="menu-hint">In Safari, tap Share, then <strong>Add to Home Screen</strong>.</p>}
             <button role="menuitem" onClick={signOut}><Icon name="logout" size={17} /> Sign out</button>
           </div>
         )}
