@@ -1,11 +1,19 @@
 /**
- * Fills in descriptions and artwork for scanned items.
+ * Fills in descriptions, genres, ratings, cast and artwork for scanned items.
  *
- * Local artwork wins: a `poster.jpg`/`folder.jpg`/`cover.jpg` (and
- * `fanart.jpg`/`backdrop.jpg`) beside a movie or in a show folder is copied in.
- * Otherwise, with a TMDB key configured, the title and year are looked up on
- * TMDB and its poster, backdrop and episode stills are downloaded, so the
- * browser only ever loads images from this server.
+ * Sources, tried in order until one finds the title:
+ * - TMDB, when `TMDB_API_KEY` is set (movies and shows);
+ * - TVmaze for shows and Wikidata/Wikipedia for movies, which need no key,
+ *   so a fresh install gets metadata with no setup.
+ * Local artwork still wins: a `poster.jpg`/`folder.jpg`/`cover.jpg` (and
+ * `fanart.jpg`/`backdrop.jpg`) beside a movie or in a show folder is used
+ * instead of downloaded artwork. An admin's manual match pins a title to one
+ * source and id across rescans.
+ *
+ * Artwork is downloaded and served from this server, so browsers never
+ * contact a third party. Downloads are accepted only over HTTPS from an
+ * allow-list of image hosts (redirects included), only with an image
+ * content type, and only up to {@link MAX_IMAGE_BYTES}.
  *
  * An item is marked checked once a lookup completes (found or not); a network
  * failure leaves it unchecked so the next scan retries it.
@@ -13,84 +21,74 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { Db } from './db.ts';
-import { sortTitle } from './parse.ts';
+import { parseTitle, sortTitle } from './parse.ts';
+import { tmdbProvider } from './providers/tmdb.ts';
+import { tvmazeProvider } from './providers/tvmaze.ts';
+import { bestCandidate, type Candidate, type Details, type Kind, NetworkError, type Provider, type SourceName, USER_AGENT } from './providers/types.ts';
+import { wikidataProvider } from './providers/wikidata.ts';
 
-const API = 'https://api.themoviedb.org/3';
-const IMAGES = 'https://image.tmdb.org/t/p';
 const POSTER_NAMES = ['poster', 'folder', 'cover'];
 const BACKDROP_NAMES = ['fanart', 'backdrop', 'background'];
 const IMAGE_EXTENSIONS = ['.jpg', '.jpeg', '.png', '.webp'];
+const IMAGE_HOSTS = new Set(['image.tmdb.org', 'static.tvmaze.com', 'upload.wikimedia.org', 'commons.wikimedia.org']);
+const IMAGE_TYPES: Record<string, string> = { 'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '.webp' };
+const MAX_IMAGE_BYTES = 15 * 1024 * 1024;
 
 interface PendingItem {
   id: number;
   library_id: number;
-  kind: 'movie' | 'show';
+  kind: Kind;
   title: string;
   year: number | null;
   folder: string | null;
+  path: string | null;
   library_path: string;
-  tmdb_id: number | null;
+  metadata_source: string | null;
+  metadata_id: string | null;
   match_locked: number;
 }
 
-interface TmdbDetails {
-  id: number;
-  title?: string;
-  name?: string;
-  overview?: string;
-  tagline?: string;
-  vote_average?: number;
-  poster_path?: string | null;
-  backdrop_path?: string | null;
-  release_date?: string;
-  first_air_date?: string;
-  genres?: { name: string }[];
-  credits?: { cast?: { name: string; character?: string }[] };
-  aggregate_credits?: { cast?: { name: string; roles?: { character?: string }[] }[] };
-  release_dates?: { results?: { iso_3166_1: string; release_dates?: { certification?: string }[] }[] };
-  content_ratings?: { results?: { iso_3166_1: string; rating?: string }[] };
+const PENDING_COLUMNS = 'i.id, i.library_id, i.kind, i.title, i.year, i.folder, i.path, l.path AS library_path, i.metadata_source, i.metadata_id, i.match_locked';
+
+/**
+ * The title and year to search for, read again from the folder or file name
+ * (as the scanner does) rather than from the item, whose title an earlier
+ * match may have replaced.
+ */
+export function fileTitle(item: Pick<PendingItem, 'kind' | 'folder' | 'path' | 'library_path' | 'title' | 'year'>): { title: string; year: number | null } {
+  const ownFolder = item.folder && path.resolve(item.folder) !== path.resolve(item.library_path) ? item.folder : null;
+  if (item.kind === 'show') return ownFolder ? parseTitle(path.basename(ownFolder)) : { title: item.title, year: item.year };
+  const fromFile = item.path ? parseTitle(path.parse(item.path).name) : null;
+  const fromFolder = ownFolder ? parseTitle(path.basename(ownFolder)) : null;
+  if (fromFolder?.title) return { title: fromFolder.title, year: fromFolder.year ?? fromFile?.year ?? null };
+  return fromFile ?? { title: item.title, year: item.year };
 }
 
-export interface MatchCandidate {
-  tmdbId: number;
-  title: string;
-  year: number | null;
-  overview: string;
-}
-
-const PENDING_COLUMNS = 'i.id, i.library_id, i.kind, i.title, i.year, i.folder, l.path AS library_path, i.tmdb_id, i.match_locked';
-
-interface TmdbResult {
-  id: number;
-  overview?: string;
-  poster_path?: string | null;
-  backdrop_path?: string | null;
-  release_date?: string;
-  first_air_date?: string;
-}
-
-interface TmdbEpisode {
-  episode_number: number;
-  name?: string;
-  overview?: string;
-  still_path?: string | null;
-}
-
-class NetworkError extends Error {}
+export type MatchCandidate = Candidate & { sourceLabel: string };
 
 export class MetadataService {
   private db: Db;
-  private key: string | null;
   private imageDir: string;
+  private providers: Provider[];
 
-  constructor(db: Db, dataDir: string, key: string | null) {
+  constructor(db: Db, dataDir: string, tmdbKey: string | null, sources: string[]) {
     this.db = db;
-    this.key = key;
     this.imageDir = path.join(dataDir, 'images');
+    const available: Record<string, () => Provider | null> = {
+      tmdb: () => (tmdbKey ? tmdbProvider(tmdbKey) : null),
+      tvmaze: tvmazeProvider,
+      wikidata: wikidataProvider,
+    };
+    this.providers = sources.map(source => available[source]?.() ?? null).filter((provider): provider is Provider => !!provider);
   }
 
   get imagesPath(): string {
     return this.imageDir;
+  }
+
+  /** The sources in use, in the order they are tried, for display. */
+  sources(): { name: SourceName; label: string; kinds: Kind[] }[] {
+    return this.providers.map(({ name, label, kinds }) => ({ name, label, kinds }));
   }
 
   /** Looks up every movie and show not checked yet. */
@@ -106,14 +104,18 @@ export class MetadataService {
     for (const item of rows) {
       try {
         await this.refreshItem(item);
-        this.db.prepare('UPDATE items SET metadata_checked_at = ? WHERE id = ?').run(Date.now(), item.id);
+        this.markChecked(item.id);
       } catch (error) {
         if (!(error instanceof NetworkError)) {
           console.warn(`[metadata] ${item.title}: ${(error as Error).message}`);
-          this.db.prepare('UPDATE items SET metadata_checked_at = ? WHERE id = ?').run(Date.now(), item.id);
+          this.markChecked(item.id);
         }
       }
     }
+  }
+
+  private markChecked(id: number): void {
+    this.db.prepare('UPDATE items SET metadata_checked_at = ? WHERE id = ?').run(Date.now(), id);
   }
 
   private async refreshItem(item: PendingItem): Promise<void> {
@@ -123,124 +125,148 @@ export class MetadataService {
     const localBackdrop = ownFolder ? await findImage(ownFolder, BACKDROP_NAMES) : null;
     if (localPoster) this.setImage(item.id, 'poster', await this.copyLocal(localPoster, `${item.id}-poster`));
     if (localBackdrop) this.setImage(item.id, 'backdrop', await this.copyLocal(localBackdrop, `${item.id}-backdrop`));
-    if (!this.key) return;
 
-    // A match an admin chose is kept; otherwise search by title and year.
-    const tmdbId = item.match_locked && item.tmdb_id ? item.tmdb_id : (await this.search(item.kind, item.title, item.year))?.id;
-    if (!tmdbId) return;
-    const details = (await this.request(
-      item.kind === 'movie' ? `/movie/${tmdbId}?append_to_response=credits,release_dates` : `/tv/${tmdbId}?append_to_response=aggregate_credits,content_ratings`,
-    )) as TmdbDetails | null;
-    if (!details) return;
-    const title = (details.title ?? details.name)?.trim();
-    const credits = details.credits?.cast ?? details.aggregate_credits?.cast?.map(member => ({ name: member.name, character: member.roles?.[0]?.character })) ?? [];
-    const cast = credits.slice(0, 12).map(member => ({ name: String(member.name).slice(0, 80), character: member.character ? String(member.character).slice(0, 80) : null }));
-    const rating = Number(details.vote_average);
-    this.db.prepare(
-      `UPDATE items SET tmdb_id = ?, title = COALESCE(?, title), sort_title = COALESCE(?, sort_title), overview = ?, year = COALESCE(?, year),
-       genres = ?, rating = ?, content_rating = ?, tagline = ?, cast_members = ? WHERE id = ?`,
-    ).run(
-      tmdbId,
-      title || null,
-      title ? sortTitle(title) : null,
-      details.overview?.trim() || null,
-      yearOf(details.release_date ?? details.first_air_date),
-      JSON.stringify((details.genres ?? []).map(genre => String(genre.name)).slice(0, 8)),
-      Number.isFinite(rating) && rating > 0 ? Math.round(rating * 10) / 10 : null,
-      certification(details),
-      details.tagline?.trim() || null,
-      JSON.stringify(cast),
-      item.id,
-    );
-    if (!localPoster && safeImagePath(details.poster_path)) this.setImage(item.id, 'poster', await this.download(`${IMAGES}/w500${details.poster_path}`, `${item.id}-poster`));
-    if (!localBackdrop && safeImagePath(details.backdrop_path)) this.setImage(item.id, 'backdrop', await this.download(`${IMAGES}/w1280${details.backdrop_path}`, `${item.id}-backdrop`));
-    if (item.kind === 'show') await this.refreshEpisodes(item.id, tmdbId);
+    const found = await this.find(item);
+    if (!found) {
+      // An earlier automatic match that no longer holds is undone, not kept.
+      if (item.metadata_source && !item.match_locked) this.clear(item, !!localPoster, !!localBackdrop);
+      return;
+    }
+    const { provider, details } = found;
+    this.store(item.id, details);
+    if (!localPoster && details.posterUrl) await this.saveImage(item.id, 'poster', details.posterUrl, `${item.id}-poster`);
+    if (!localBackdrop && details.backdropUrl) await this.saveImage(item.id, 'backdrop', details.backdropUrl, `${item.id}-backdrop`);
+    if (item.kind === 'show' && provider.episodes) await this.refreshEpisodes(item.id, provider, details.id);
   }
 
-  private async refreshEpisodes(showId: number, tmdbId: number): Promise<void> {
-    const seasons = this.db.prepare("SELECT DISTINCT season FROM items WHERE parent_id = ? AND kind = 'episode'").all(showId) as { season: number }[];
-    for (const { season } of seasons) {
-      const data = (await this.request(`/tv/${tmdbId}/season/${season}`)) as { episodes?: TmdbEpisode[] } | null;
-      for (const episode of data?.episodes ?? []) {
-        const rows = this.db.prepare("SELECT id, title FROM items WHERE parent_id = ? AND kind = 'episode' AND season = ? AND episode = ?").all(showId, season, episode.episode_number) as { id: number; title: string }[];
-        for (const row of rows) {
-          const placeholder = /^Episode \d+$/.test(row.title);
-          this.db.prepare('UPDATE items SET title = ?, overview = ? WHERE id = ?').run(placeholder && episode.name ? episode.name : row.title, episode.overview || null, row.id);
-          if (safeImagePath(episode.still_path)) this.setImage(row.id, 'poster', await this.download(`${IMAGES}/w300${episode.still_path}`, `${row.id}-still`));
-        }
+  /** The details for an item: from its pinned match, or the first source whose search finds it. */
+  private async find(item: PendingItem): Promise<{ provider: Provider; details: Details } | null> {
+    if (item.match_locked && item.metadata_source && item.metadata_id) {
+      const provider = this.providers.find(candidate => candidate.name === item.metadata_source);
+      if (!provider) return null;
+      const details = await provider.details(item.kind, item.metadata_id);
+      return details ? { provider, details } : null;
+    }
+    let transient: unknown = null;
+    const { title, year } = fileTitle(item);
+    for (const provider of this.providers.filter(candidate => candidate.kinds.includes(item.kind))) {
+      try {
+        const match = bestCandidate(await provider.search(item.kind, title, year), title, year);
+        if (!match) continue;
+        const details = await provider.details(item.kind, match.id);
+        if (details) return { provider, details };
+      } catch (error) {
+        // One source being down should not stop the next from answering.
+        if (error instanceof NetworkError) transient = error;
+        else console.warn(`[metadata] ${provider.label}, ${item.title}: ${(error as Error).message}`);
+      }
+    }
+    if (transient) throw transient;
+    return null;
+  }
+
+  private clear(item: PendingItem, keepPoster: boolean, keepBackdrop: boolean): void {
+    const { title, year } = fileTitle(item);
+    this.db.prepare(
+      `UPDATE items SET metadata_source = NULL, metadata_id = NULL, tmdb_id = NULL, title = ?, sort_title = ?, year = ?, overview = NULL, genres = NULL,
+       rating = NULL, content_rating = NULL, tagline = NULL, cast_members = NULL${keepPoster ? '' : ', poster = NULL'}${keepBackdrop ? '' : ', backdrop = NULL'} WHERE id = ?`,
+    ).run(title, sortTitle(title), year, item.id);
+  }
+
+  private store(itemId: number, details: Details): void {
+    this.db.prepare(
+      `UPDATE items SET metadata_source = ?, metadata_id = ?, tmdb_id = ?, title = COALESCE(?, title), sort_title = COALESCE(?, sort_title),
+       overview = COALESCE(?, overview), year = COALESCE(?, year), genres = ?, rating = ?, content_rating = ?, tagline = ?, cast_members = ? WHERE id = ?`,
+    ).run(
+      details.source,
+      details.id,
+      details.source === 'tmdb' ? Number(details.id) : null,
+      details.title,
+      details.title ? sortTitle(details.title) : null,
+      details.overview,
+      details.year,
+      JSON.stringify(details.genres),
+      details.rating,
+      details.contentRating,
+      details.tagline,
+      JSON.stringify(details.cast),
+      itemId,
+    );
+  }
+
+  private async refreshEpisodes(showId: number, provider: Provider, sourceId: string): Promise<void> {
+    const seasons = (this.db.prepare("SELECT DISTINCT season FROM items WHERE parent_id = ? AND kind = 'episode'").all(showId) as { season: number }[]).map(row => row.season);
+    for (const episode of await provider.episodes!(sourceId, seasons)) {
+      const rows = this.db.prepare("SELECT id, title FROM items WHERE parent_id = ? AND kind = 'episode' AND season = ? AND episode = ?").all(showId, episode.season, episode.episode) as { id: number; title: string }[];
+      for (const row of rows) {
+        // A title from the file name ("Pilot") is kept; a placeholder ("Episode 3") is replaced.
+        const placeholder = /^Episode \d+$/.test(row.title);
+        this.db.prepare('UPDATE items SET title = ?, overview = COALESCE(?, overview) WHERE id = ?').run(placeholder && episode.title ? episode.title : row.title, episode.overview, row.id);
+        if (episode.stillUrl) await this.saveImage(row.id, 'poster', episode.stillUrl, `${row.id}-still`);
       }
     }
   }
 
-  /** TMDB results for a title, for an admin choosing the right match by hand. */
-  async candidates(kind: 'movie' | 'show', query: string, year: number | null): Promise<MatchCandidate[]> {
-    if (!this.key) throw new Error('Set TMDB_API_KEY to look titles up on TMDB.');
-    const type = kind === 'movie' ? 'movie' : 'tv';
-    const params = new URLSearchParams({ query, include_adult: 'false' });
-    if (year) params.set(kind === 'movie' ? 'year' : 'first_air_date_year', String(year));
-    const data = (await this.request(`/search/${type}?${params}`)) as { results?: (TmdbResult & { title?: string; name?: string })[] } | null;
-    return (data?.results ?? []).slice(0, 12).map(result => ({
-      tmdbId: result.id,
-      title: String(result.title ?? result.name ?? ''),
-      year: yearOf(result.release_date ?? result.first_air_date),
-      overview: String(result.overview ?? '').slice(0, 300),
-    }));
+  /** Results from every source that covers the kind, for an admin choosing the right match by hand. */
+  async candidates(kind: Kind, query: string, year: number | null): Promise<MatchCandidate[]> {
+    const results: MatchCandidate[] = [];
+    const errors: string[] = [];
+    for (const provider of this.providers.filter(candidate => candidate.kinds.includes(kind))) {
+      try {
+        for (const candidate of await provider.search(kind, query, year)) results.push({ ...candidate, sourceLabel: provider.label });
+      } catch (error) {
+        errors.push(`${provider.label}: ${(error as Error).message}`);
+      }
+    }
+    if (!results.length && errors.length) throw new Error(errors.join('; '));
+    return results;
   }
 
-  /** Pins an item to a TMDB id and looks it up again at once. */
-  async setMatch(itemId: number, tmdbId: number): Promise<void> {
-    if (!this.key) throw new Error('Set TMDB_API_KEY to look titles up on TMDB.');
-    this.db.prepare("UPDATE items SET tmdb_id = ?, match_locked = 1, metadata_checked_at = NULL WHERE id = ? AND kind IN ('movie', 'show')").run(tmdbId, itemId);
+  /** Pins an item to one source's entry and looks it up again at once. */
+  async setMatch(itemId: number, source: string, id: string): Promise<void> {
+    const provider = this.providers.find(candidate => candidate.name === source);
+    if (!provider) throw new Error(`${source} isn't an available metadata source.`);
+    if (!/^[\w-]{1,20}$/.test(id)) throw new Error('Invalid id.');
+    this.db.prepare("UPDATE items SET metadata_source = ?, metadata_id = ?, match_locked = 1, metadata_checked_at = NULL WHERE id = ? AND kind IN ('movie', 'show')").run(source, id, itemId);
     const row = this.db.prepare(`SELECT ${PENDING_COLUMNS} FROM items i JOIN libraries l ON l.id = i.library_id WHERE i.id = ?`).get(itemId) as PendingItem | undefined;
     if (!row) return;
     await fs.mkdir(this.imageDir, { recursive: true });
     await this.refreshItem(row);
-    this.db.prepare('UPDATE items SET metadata_checked_at = ? WHERE id = ?').run(Date.now(), itemId);
+    this.markChecked(itemId);
   }
 
-  private async search(kind: 'movie' | 'show', title: string, year: number | null): Promise<TmdbResult | null> {
-    const type = kind === 'movie' ? 'movie' : 'tv';
-    const yearParam = kind === 'movie' ? 'year' : 'first_air_date_year';
-    const query = new URLSearchParams({ query: title, include_adult: 'false' });
-    if (year) query.set(yearParam, String(year));
-    let data = (await this.request(`/search/${type}?${query}`)) as { results?: TmdbResult[] } | null;
-    if (!data?.results?.length && year) {
-      query.delete(yearParam);
-      data = (await this.request(`/search/${type}?${query}`)) as { results?: TmdbResult[] } | null;
-    }
-    return data?.results?.[0] ?? null;
-  }
-
-  private async request(pathAndQuery: string): Promise<unknown> {
-    const url = new URL(API + pathAndQuery);
-    const headers: Record<string, string> = { Accept: 'application/json' };
-    // A v4 read access token is a JWT; a v3 key is a short hex string.
-    if (this.key!.startsWith('eyJ')) headers.Authorization = `Bearer ${this.key}`;
-    else url.searchParams.set('api_key', this.key!);
-    let response: Response;
+  /**
+   * Downloads artwork into the image folder. A URL off the allow-list, a
+   * redirect leaving it, a non-image response, or an oversized one is skipped
+   * (the item keeps whatever artwork it had).
+   */
+  private async saveImage(itemId: number, column: 'poster' | 'backdrop', url: string, baseName: string): Promise<void> {
+    let parsed: URL;
     try {
-      response = await fetch(url, { headers, signal: AbortSignal.timeout(15_000) });
+      parsed = new URL(url);
     } catch {
-      throw new NetworkError('TMDB unreachable');
+      return;
     }
-    if (response.status === 404) return null;
-    if (response.status === 429 || response.status >= 500) throw new NetworkError(`TMDB HTTP ${response.status}`);
-    if (response.status === 401) throw new Error('TMDB rejected the API key. Check TMDB_API_KEY.');
-    if (!response.ok) throw new Error(`TMDB HTTP ${response.status}`);
-    return response.json();
-  }
-
-  private async download(url: string, baseName: string): Promise<string> {
+    if (parsed.protocol !== 'https:' || !IMAGE_HOSTS.has(parsed.hostname)) return;
     let response: Response;
     try {
-      response = await fetch(url, { signal: AbortSignal.timeout(30_000) });
+      response = await fetch(parsed, { headers: { 'User-Agent': USER_AGENT, Accept: 'image/*' }, signal: AbortSignal.timeout(30_000), redirect: 'follow' });
     } catch {
       throw new NetworkError('Image download failed');
     }
-    if (!response.ok) throw new NetworkError(`Image HTTP ${response.status}`);
-    const name = `${baseName}${path.extname(new URL(url).pathname) || '.jpg'}`;
-    await fs.writeFile(path.join(this.imageDir, name), Buffer.from(await response.arrayBuffer()));
-    return name;
+    if (response.status === 429 || response.status >= 500) throw new NetworkError(`Image HTTP ${response.status}`);
+    const finalHost = new URL(response.url || parsed.href).hostname;
+    const extension = IMAGE_TYPES[(response.headers.get('content-type') ?? '').split(';')[0]!.trim().toLowerCase()];
+    const declared = Number(response.headers.get('content-length'));
+    if (!response.ok || !IMAGE_HOSTS.has(finalHost) || !extension || declared > MAX_IMAGE_BYTES) {
+      await response.body?.cancel().catch(() => {});
+      return;
+    }
+    const bytes = Buffer.from(await response.arrayBuffer());
+    if (bytes.length > MAX_IMAGE_BYTES || bytes.length === 0) return;
+    const name = `${baseName}${extension}`;
+    await fs.writeFile(path.join(this.imageDir, name), bytes);
+    this.setImage(itemId, column, name);
   }
 
   private async copyLocal(file: string, baseName: string): Promise<string> {
@@ -269,24 +295,4 @@ async function findImage(folder: string, names: string[]): Promise<string | null
     }
   }
   return null;
-}
-
-/** TMDB image paths look like `/abc123.jpg`; anything else is ignored rather than put into a URL. */
-function safeImagePath(value: string | null | undefined): value is string {
-  return typeof value === 'string' && /^\/[\w-]{1,100}\.(jpg|jpeg|png|webp)$/i.test(value);
-}
-
-/** The US age rating (PG-13, TV-MA), falling back to the first rating listed. */
-function certification(details: TmdbDetails): string | null {
-  const movie = details.release_dates?.results ?? [];
-  const movieRating = (movie.find(entry => entry.iso_3166_1 === 'US') ?? movie[0])?.release_dates?.find(date => date.certification)?.certification;
-  const tv = details.content_ratings?.results ?? [];
-  const tvRating = (tv.find(entry => entry.iso_3166_1 === 'US') ?? tv[0])?.rating;
-  const value = (movieRating || tvRating || '').trim();
-  return value && value.length <= 12 ? value : null;
-}
-
-function yearOf(date: string | undefined): number | null {
-  const year = Number(date?.slice(0, 4));
-  return Number.isInteger(year) && year > 1800 ? year : null;
 }

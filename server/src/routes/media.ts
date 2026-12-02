@@ -99,10 +99,12 @@ export function mediaRoutes(ctx: Context): void {
     ctx.requireAdmin(req);
     const id = ctx.idParam(params.id);
     const body = await readJson(req);
-    const tmdbId = Number(body.tmdbId);
-    if (!Number.isSafeInteger(tmdbId) || tmdbId <= 0) throw new HttpError(400, 'Choose a result.');
+    // `tmdbId` is the older form of this request, from before there were other sources.
+    const source = typeof body.source === 'string' ? body.source : body.tmdbId !== undefined ? 'tmdb' : '';
+    const sourceId = typeof body.id === 'string' ? body.id : body.tmdbId !== undefined ? String(body.tmdbId) : '';
+    if (!source || !/^[\w-]{1,20}$/.test(sourceId)) throw new HttpError(400, 'Choose a result.');
     try {
-      await ctx.metadata.setMatch(id, tmdbId);
+      await ctx.metadata.setMatch(id, source, sourceId);
     } catch (error) {
       throw new HttpError(502, (error as Error).message);
     }

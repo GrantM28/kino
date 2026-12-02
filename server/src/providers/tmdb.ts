@@ -1,0 +1,129 @@
+/**
+ * TMDB (https://www.themoviedb.org): optional, needs `TMDB_API_KEY` (a v3 key
+ * or a v4 read access token). Movies and shows, with backdrops, ratings and
+ * episode stills. Used before the keyless sources when configured.
+ */
+import { type Candidate, type Details, type EpisodeDetails, getJson, type Kind, type Provider, str, yearOf } from './types.ts';
+
+const API = 'https://api.themoviedb.org/3';
+const IMAGES = 'https://image.tmdb.org/t/p';
+
+interface Result {
+  id: number;
+  title?: string;
+  name?: string;
+  overview?: string;
+  release_date?: string;
+  first_air_date?: string;
+}
+
+interface TmdbDetails extends Result {
+  tagline?: string;
+  vote_average?: number;
+  poster_path?: string | null;
+  backdrop_path?: string | null;
+  genres?: { name: string }[];
+  credits?: { cast?: { name: string; character?: string }[] };
+  aggregate_credits?: { cast?: { name: string; roles?: { character?: string }[] }[] };
+  release_dates?: { results?: { iso_3166_1: string; release_dates?: { certification?: string }[] }[] };
+  content_ratings?: { results?: { iso_3166_1: string; rating?: string }[] };
+}
+
+/** TMDB image paths look like `/abc123.jpg`; anything else is ignored rather than put into a URL. */
+export function safeImagePath(value: string | null | undefined): value is string {
+  return typeof value === 'string' && /^\/[\w-]{1,100}\.(jpg|jpeg|png|webp)$/i.test(value);
+}
+
+/** The US age rating (PG-13, TV-MA), falling back to the first rating listed. */
+function certification(details: TmdbDetails): string | null {
+  const movie = details.release_dates?.results ?? [];
+  const movieRating = (movie.find(entry => entry.iso_3166_1 === 'US') ?? movie[0])?.release_dates?.find(date => date.certification)?.certification;
+  const tv = details.content_ratings?.results ?? [];
+  const tvRating = (tv.find(entry => entry.iso_3166_1 === 'US') ?? tv[0])?.rating;
+  const value = (movieRating || tvRating || '').trim();
+  return value && value.length <= 12 ? value : null;
+}
+
+export function tmdbProvider(key: string): Provider {
+  // A v4 read access token is a JWT; a v3 key is a short hex string.
+  const bearer = key.startsWith('eyJ');
+  const request = async (path: string, params: Record<string, string> = {}): Promise<unknown> => {
+    const url = new URL(API + path);
+    for (const [name, value] of Object.entries(params)) url.searchParams.set(name, value);
+    if (!bearer) url.searchParams.set('api_key', key);
+    try {
+      return await getJson(url, bearer ? { Authorization: `Bearer ${key}` } : {});
+    } catch (error) {
+      if (/HTTP 401/.test((error as Error).message)) throw new Error('TMDB rejected the API key. Check TMDB_API_KEY.');
+      throw error;
+    }
+  };
+
+  return {
+    name: 'tmdb',
+    label: 'TMDB',
+    kinds: ['movie', 'show'],
+
+    async search(kind: Kind, title: string, year: number | null): Promise<Candidate[]> {
+      const type = kind === 'movie' ? 'movie' : 'tv';
+      const params: Record<string, string> = { query: title, include_adult: 'false' };
+      if (year) params[kind === 'movie' ? 'year' : 'first_air_date_year'] = String(year);
+      let data = (await request(`/search/${type}`, params)) as { results?: Result[] } | null;
+      if (!data?.results?.length && year) {
+        delete params.year;
+        delete params.first_air_date_year;
+        data = (await request(`/search/${type}`, params)) as { results?: Result[] } | null;
+      }
+      return (data?.results ?? []).filter(result => Number.isSafeInteger(result.id)).slice(0, 12).map(result => ({
+        source: 'tmdb',
+        id: String(result.id),
+        title: str(result.title ?? result.name, 200) ?? '',
+        year: yearOf(result.release_date ?? result.first_air_date),
+        overview: str(result.overview, 300) ?? '',
+      }));
+    },
+
+    async details(kind: Kind, id: string): Promise<Details | null> {
+      if (!/^\d{1,12}$/.test(id)) return null;
+      const details = (await request(
+        kind === 'movie' ? `/movie/${id}` : `/tv/${id}`,
+        { append_to_response: kind === 'movie' ? 'credits,release_dates' : 'aggregate_credits,content_ratings' },
+      )) as TmdbDetails | null;
+      if (!details) return null;
+      const credits = details.credits?.cast ?? details.aggregate_credits?.cast?.map(member => ({ name: member.name, character: member.roles?.[0]?.character })) ?? [];
+      const rating = Number(details.vote_average);
+      return {
+        source: 'tmdb',
+        id,
+        title: str(details.title ?? details.name, 200),
+        year: yearOf(details.release_date ?? details.first_air_date),
+        overview: str(details.overview, 4000),
+        tagline: str(details.tagline, 300),
+        genres: (details.genres ?? []).map(genre => String(genre.name)).slice(0, 8),
+        rating: Number.isFinite(rating) && rating > 0 ? Math.round(rating * 10) / 10 : null,
+        contentRating: certification(details),
+        cast: credits.slice(0, 12).map(member => ({ name: String(member.name).slice(0, 80), character: member.character ? String(member.character).slice(0, 80) : null })),
+        posterUrl: safeImagePath(details.poster_path) ? `${IMAGES}/w500${details.poster_path}` : null,
+        backdropUrl: safeImagePath(details.backdrop_path) ? `${IMAGES}/w1280${details.backdrop_path}` : null,
+      };
+    },
+
+    async episodes(id: string, seasons: number[]): Promise<EpisodeDetails[]> {
+      if (!/^\d{1,12}$/.test(id)) return [];
+      const result: EpisodeDetails[] = [];
+      for (const season of seasons) {
+        const data = (await request(`/tv/${id}/season/${season}`)) as { episodes?: { episode_number: number; name?: string; overview?: string; still_path?: string | null }[] } | null;
+        for (const episode of data?.episodes ?? []) {
+          result.push({
+            season,
+            episode: episode.episode_number,
+            title: str(episode.name, 200),
+            overview: str(episode.overview, 2000),
+            stillUrl: safeImagePath(episode.still_path) ? `${IMAGES}/w300${episode.still_path}` : null,
+          });
+        }
+      }
+      return result;
+    },
+  };
+}

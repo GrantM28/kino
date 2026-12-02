@@ -20,7 +20,7 @@ A self-hosted media server for your movies and TV shows. Point it at your folder
 
 **Your library**
 - **Movies and TV libraries,** scanned on startup, on a schedule, and on demand.
-- **Metadata from TMDB:** artwork, descriptions, genres, ratings, age ratings, taglines and cast. Local `poster.jpg`/`fanart.jpg` files win.
+- **Metadata with zero setup:** TVmaze (shows) and Wikidata + Wikipedia (movies) need no API key. They supply artwork, descriptions, genres, ratings, age ratings, cast, and episode titles and stills. Add a TMDB key and TMDB is tried first, with the free sources as fallback. Local `poster.jpg`/`fanart.jpg` files always win.
 - **Fix match** for when TMDB picks the wrong title. Your choice survives rescans.
 
 **Make it yours**
@@ -37,7 +37,7 @@ See [SECURITY.md](SECURITY.md) for the full threat model.
 
 ## Run it with Docker
 
-1. Get a free TMDB key at <https://www.themoviedb.org/settings/api> (optional, but you'll want posters).
+1. Optional: get a free TMDB key at <https://www.themoviedb.org/settings/api>. Kino fetches metadata without one; a key adds TMDB's backdrops and broader coverage.
 2. Copy `compose.yaml` to your server and edit the media paths, for example `/mnt/user/media/movies:/media/movies:ro`. Create the `config` folder so the container's user (uid 1000) can write to it:
 
    ```sh
@@ -73,7 +73,8 @@ Set `HTTPS=true`, which turns on Secure cookies and HSTS, and `TRUST_PROXY=true`
 
 | Variable | Default | What it does |
 | --- | --- | --- |
-| `TMDB_API_KEY` | *(empty)* | TMDB v3 API key or v4 read access token. Without it, only local artwork is used. |
+| `TMDB_API_KEY` | *(empty)* | Optional TMDB v3 API key or v4 read access token. Adds TMDB ahead of the free sources. |
+| `METADATA_SOURCES` | `tmdb,tvmaze,wikidata` | Sources to use, in order (`tmdb` needs the key). `none` turns online lookups off. |
 | `HTTPS` | `false` | `true` when users reach Kino over HTTPS: Secure, `__Host-` cookies and HSTS. |
 | `TRUST_PROXY` | `false` | `true` only when a proxy or tunnel in front sets `CF-Connecting-IP` / `X-Forwarded-For`. |
 | `LIBRARY_ROOTS` | `/media` in the image | Folders libraries must be inside, comma-separated. Empty means anywhere. |

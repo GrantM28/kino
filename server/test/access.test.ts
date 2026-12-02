@@ -23,7 +23,7 @@ before(() => {
     if (url.hostname === 'api.themoviedb.org') {
       if (url.pathname === '/3/search/movie') {
         const title = TITLES[url.searchParams.get('query') ?? ''];
-        return Response.json({ results: title ? [{ id: title.id }] : [] });
+        return Response.json({ results: title ? [{ id: title.id, title: url.searchParams.get('query') }] : [] });
       }
       const id = Number(/\/3\/movie\/(\d+)/.exec(url.pathname)?.[1]);
       const [name, title] = Object.entries(TITLES).find(([, value]) => value.id === id)!;
@@ -32,7 +32,7 @@ before(() => {
         release_dates: { results: [{ iso_3166_1: 'US', release_dates: [{ certification: title.rating }] }] },
       });
     }
-    if (url.hostname === 'image.tmdb.org') return new Response(Buffer.from('jpg'));
+    if (url.hostname === 'image.tmdb.org') return new Response(Buffer.from('jpg'), { headers: { 'content-type': 'image/jpeg' } });
     return realFetch(input, init);
   }) as typeof fetch;
 });
@@ -45,7 +45,7 @@ let kidId = 0;
 let librariesByName: Record<string, number> = {};
 
 before(async () => {
-  server = await startServer({ TMDB_API_KEY: 'test-key' });
+  server = await startServer({ TMDB_API_KEY: 'test-key', METADATA_SOURCES: 'tmdb' });
   const write = (file: string) => {
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(file, 'x');

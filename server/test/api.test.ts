@@ -51,7 +51,7 @@ before(async () => {
   write(path.join(shows, 'Severance (2022)', 'Season 01', 'Severance - S01E02 - Half Loop.mp4'));
   write(path.join(shows, 'Severance (2022)', 'Season 02', 'Severance - S02E01.mp4'));
   write(path.join(shows, 'loose-file.mp4'));
-  const config = { ...loadConfig({ DATA_DIR: path.join(root, 'data'), WEB_DIR: path.join(root, 'web'), SCAN_INTERVAL_MINUTES: '0', FFPROBE_PATH: 'kino-no-ffprobe', FFMPEG_PATH: 'kino-no-ffmpeg', LIBRARY_ROOTS: root }) };
+  const config = { ...loadConfig({ DATA_DIR: path.join(root, 'data'), WEB_DIR: path.join(root, 'web'), SCAN_INTERVAL_MINUTES: '0', FFPROBE_PATH: 'kino-no-ffprobe', FFMPEG_PATH: 'kino-no-ffmpeg', LIBRARY_ROOTS: root, METADATA_SOURCES: 'none' }) };
   app = createApp(config);
   await new Promise<void>(resolve => app.server.listen(0, '127.0.0.1', resolve));
   base = `http://127.0.0.1:${(app.server.address() as AddressInfo).port}`;

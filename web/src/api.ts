@@ -60,7 +60,9 @@ export interface Item {
 }
 
 export interface MatchCandidate {
-  tmdbId: number;
+  source: string;
+  sourceLabel: string;
+  id: string;
   title: string;
   year: number | null;
   overview: string;
@@ -90,6 +92,7 @@ export interface Status {
   user: User | null;
   preferences: Preferences;
   metadataEnabled: boolean;
+  metadataSources?: string[];
 }
 
 export interface Home {
@@ -167,6 +170,7 @@ export interface Activity {
   transcoding: { id: string; username: string; itemId: number; title: string; quality: string; reasons: string[]; position: number; startedAt: number; paused: boolean }[];
   encoder: { ffmpeg: boolean; version: string | null; encoder: string | null; hardware: boolean } | null;
   libraryRoots: string[];
+  metadataSources?: { name: string; label: string; kinds: string[] }[];
 }
 
 export type LoginResult = { user: User; preferences: Preferences; twoFactorRequired?: undefined } | { twoFactorRequired: true; ticket: string };
@@ -235,7 +239,7 @@ export const api = {
   genres: () => request<{ name: string; count: number }[]>('GET', '/api/genres'),
   browse: (genre: string) => request<Item[]>('GET', `/api/browse?genre=${encodeURIComponent(genre)}`),
   matchCandidates: (id: number, query: string, year: string) => request<MatchCandidate[]>('GET', `/api/items/${id}/match?q=${encodeURIComponent(query)}&year=${encodeURIComponent(year)}`),
-  setMatch: (id: number, tmdbId: number) => request<{ ok: true }>('POST', `/api/items/${id}/match`, { tmdbId }),
+  setMatch: (id: number, source: string, sourceId: string) => request<{ ok: true }>('POST', `/api/items/${id}/match`, { source, id: sourceId }),
   stopTranscode: (sessionId: string) => request<{ ok: true }>('DELETE', `/api/transcode/${sessionId}`),
 
   users: () => request<User[]>('GET', '/api/users'),

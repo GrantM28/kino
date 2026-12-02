@@ -47,7 +47,7 @@ export function LibrarySettings({ metadataEnabled }: { metadataEnabled: boolean 
     <>
       <Section title="Libraries">
         {!metadataEnabled && (
-          <p className="notice">No TMDB key: posters and descriptions come only from <code>poster.jpg</code> files beside your media. Set <code>TMDB_API_KEY</code> and restart to fetch them.</p>
+          <p className="notice">Metadata lookups are turned off (<code>METADATA_SOURCES=none</code>). Posters come only from <code>poster.jpg</code> files beside your media.</p>
         )}
         <div className="table-wrap">
           <table className="data">
@@ -291,6 +291,9 @@ export function ActivitySettings() {
             <Row label="Encoder"><span className="mono">{encoder ? encoder.encoder ?? 'none' : 'checking…'}</span></Row>
             <Row label="Hardware"><span>{encoder ? (encoder.hardware ? 'GPU' : 'CPU only') : '—'}</span></Row>
             <Row label="ffmpeg"><span className="mono">{encoder?.version ?? '—'}</span></Row>
+            <Row label="Metadata sources" note="Tried in this order. TMDB joins when TMDB_API_KEY is set.">
+              <span>{activity.metadataSources?.length ? activity.metadataSources.map(source => `${source.label} (${source.kinds.map(kind => (kind === 'movie' ? 'movies' : 'TV')).join(', ')})`).join(' → ') : 'none'}</span>
+            </Row>
             <Row label="Library folders" note="Set by LIBRARY_ROOTS."><span className="mono">{activity.libraryRoots.length ? activity.libraryRoots.join(', ') : 'anywhere'}</span></Row>
           </>
         )}

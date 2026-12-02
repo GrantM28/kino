@@ -42,7 +42,8 @@ export function accountRoutes(ctx: Context): void {
       needsSetup: userCount(db) === 0,
       user,
       preferences: user ? preferencesFor(user.id) : DEFAULT_PREFERENCES,
-      metadataEnabled: !!ctx.config.tmdbKey,
+      metadataEnabled: ctx.metadata.sources().length > 0,
+      metadataSources: ctx.metadata.sources().map(source => source.label),
     });
   });
 

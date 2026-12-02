@@ -27,6 +27,8 @@ export async function startServer(env: Record<string, string> = {}): Promise<Tes
     SCAN_INTERVAL_MINUTES: '0',
     FFPROBE_PATH: 'kino-no-ffprobe',
     FFMPEG_PATH: 'kino-no-ffmpeg',
+    // Tests never reach real metadata services; suites that need them supply stand-ins.
+    METADATA_SOURCES: 'none',
     ...env,
   });
   const app = createApp(config);

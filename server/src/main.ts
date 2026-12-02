@@ -15,7 +15,7 @@ try {
 
 const app = createApp(config);
 app.server.listen(config.port, config.host, () => {
-  console.log(`Kino is running on port ${config.port}. Data: ${config.dataDir}. Metadata: ${config.tmdbKey ? 'TMDB' : 'local artwork only (set TMDB_API_KEY for posters)'}.`);
+  console.log(`Kino is running on port ${config.port}. Data: ${config.dataDir}. Metadata: ${app.context.metadata.sources().map(source => source.label).join(', ')}.`);
   if (app.context.setupCode) {
     console.log('');
     console.log('  First-run setup: open Kino in your browser and enter this setup code:');

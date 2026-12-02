@@ -10,7 +10,8 @@ services:
     ports:
       - "8096:8096"
     environment:
-      # Free key from https://www.themoviedb.org/settings/api (v3 key or v4 read token) for posters and descriptions.
+      # Optional. Metadata works without it (TVmaze for shows, Wikipedia for movies); a free TMDB key
+      # (https://www.themoviedb.org/settings/api) adds TMDB in front of those.
       TMDB_API_KEY: ${TMDB_API_KEY:-}
       # "true" when people reach Kino over HTTPS (for example Cloudflare Tunnel): Secure cookies and HSTS.
       HTTPS: "false"
