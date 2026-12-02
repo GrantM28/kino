@@ -23,6 +23,9 @@ A self-hosted media server for your movies and TV shows. Point it at your folder
 - **Metadata with zero setup:** TVmaze (shows) and Wikidata + Wikipedia (movies) need no API key. They supply artwork, descriptions, genres, ratings, age ratings, cast, and episode titles and stills. Add a TMDB key and TMDB is tried first, with the free sources as fallback. Local `poster.jpg`/`fanart.jpg` files always win.
 - **Fix match** for when TMDB picks the wrong title. Your choice survives rescans.
 
+**On every device**
+- **Installable app:** add Kino to a phone's home screen or install it on a desktop. It opens full screen with its own icon, and fits around notches and home indicators. Use the account menu's **Install app** (in Safari: Share → Add to Home Screen).
+
 **Make it yours**
 - **Four themes:** Midnight, OLED black, Slate and Daylight.
 - **Any accent color,** three poster sizes, and a choice of which home rows appear and in what order.
@@ -141,4 +144,4 @@ The web app is React in `web/src`. Pages are in `pages/` and the custom player i
 6. **Watch together:** synchronized playback with friends.
 7. **Intro and credits skipping**, and recommendations.
 8. **Live TV and DVR** with an HDHomeRun tuner.
-9. **Apps** for phones and TVs, starting with an installable PWA.
+9. **TV apps** (Android TV, Apple TV, Roku); phones and desktops already install the web app.
