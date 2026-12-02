@@ -21,7 +21,7 @@ A self-hosted media server for your movies and TV shows. Point it at your folder
 
 **Your library**
 - **Movies and TV libraries,** scanned on startup, on a schedule, and on demand.
-- **Metadata with zero setup:** TVmaze (shows) and Wikidata + Wikipedia (movies) need no API key. They supply artwork, descriptions, genres, ratings, age ratings, cast, and episode titles and stills. Add a TMDB key and TMDB is tried first, with the free sources as fallback. Local `poster.jpg`/`fanart.jpg` files always win.
+- **Metadata with zero setup:** TVmaze (shows) and Wikidata + Wikipedia (movies) need no API key. They supply artwork, descriptions, genres, ratings, age ratings, cast, and episode titles and stills. Add a TMDB key and TMDB is tried first, with the free sources as fallback. Local `poster.jpg`/`fanart.jpg` files always win. Titles no source has a backdrop for get one taken from the video itself.
 - **Cast with photos and person pages:** click an actor to see their age, birth date and place, a short bio from Wikipedia or TMDB, the titles you have with them, and what else they're known for.
 - **Fix match** for when TMDB picks the wrong title. Your choice survives rescans.
 
@@ -86,6 +86,7 @@ Set `HTTPS=true`, which turns on Secure cookies and HSTS, and `TRUST_PROXY=true`
 | `HARDWARE_ACCELERATION` | `auto` | `auto`, `none`, `nvenc`, `qsv` or `vaapi`. |
 | `MAX_TRANSCODES` | `3` | How many videos may be converted at once. `0` turns conversion off. |
 | `TRICKPLAY` | `true` | Generate seek-bar preview thumbnails on first play (key frames only, one title at a time). |
+| `VIDEO_ARTWORK` | `true` | When no source has a backdrop or episode still, take the most detailed of a few frames from the video. |
 | `RENDER_DEVICE` | `/dev/dri/renderD128` | GPU device for VA-API and Quick Sync. |
 | `SCAN_INTERVAL_MINUTES` | `60` | How often libraries are rescanned. `0` turns this off. |
 | `PORT` | `8096` | Port inside the container. |
