@@ -120,37 +120,54 @@ const RETRIES = 3;
 /** When each host may next be asked; a rate limit pushes it back for every request to that host. */
 const nextSlot = new Map<string, number>();
 
+/**
+ * Which rate limit a host falls under. Wikimedia counts its sites together
+ * (Wikidata, Wikipedia, Commons and its image servers), so they share a queue.
+ */
+function limiterFor(host: string): string {
+  return /(^|\.)(wikidata|wikipedia|wikimedia)\.org$/.test(host) ? 'wikimedia' : host;
+}
+
 async function waitForSlot(host: string): Promise<void> {
+  const key = limiterFor(host);
   const now = Date.now();
-  const at = Math.max(now, nextSlot.get(host) ?? 0);
-  nextSlot.set(host, at + retryTiming.gapMs);
+  const at = Math.max(now, nextSlot.get(key) ?? 0);
+  nextSlot.set(key, at + retryTiming.gapMs);
   if (at > now) await new Promise(resolve => setTimeout(resolve, at - now));
 }
 
 /**
- * Fetches JSON; null for 404, {@link NetworkError} for transient failures, Error for the rest.
- *
- * Free services such as Wikimedia's throttle bursts, and a title that fails
- * here waits for the next scan, so requests to a host are spaced out, and a
- * rate limit or server error is retried after a wait (honouring Retry-After)
- * that holds back every request to that host, not just this one.
+ * Fetches a URL politely: requests to a service are spaced out, and a rate
+ * limit or server error is retried after a wait (honouring Retry-After) that
+ * holds back every request to that service, not just this one. Returns the
+ * last response, or null when the host could not be reached at all.
  */
-export async function getJson(url: string | URL, headers: Record<string, string> = {}): Promise<unknown> {
+export async function politeFetch(url: string | URL, headers: Record<string, string>, timeoutMs = 15_000): Promise<Response | null> {
   const host = new URL(url).hostname;
   let response: Response | null = null;
   for (let attempt = 0; ; attempt++) {
     await waitForSlot(host);
     try {
-      response = await fetch(url, { headers: { Accept: 'application/json', 'User-Agent': USER_AGENT, ...headers }, signal: AbortSignal.timeout(15_000), redirect: 'follow' });
+      response = await fetch(url, { headers: { 'User-Agent': USER_AGENT, ...headers }, signal: AbortSignal.timeout(timeoutMs), redirect: 'follow' });
     } catch {
       response = null;
     }
     const transient = !response || response.status === 429 || response.status >= 500;
-    if (!transient || attempt >= RETRIES) break;
+    if (!transient || attempt >= RETRIES) return response;
     await response?.body?.cancel().catch(() => {});
     const delay = retryTiming.delayMs(attempt, response?.headers.get('retry-after') ?? null);
-    nextSlot.set(host, Math.max(nextSlot.get(host) ?? 0, Date.now() + delay));
+    const key = limiterFor(host);
+    nextSlot.set(key, Math.max(nextSlot.get(key) ?? 0, Date.now() + delay));
   }
+}
+
+/**
+ * Fetches JSON; null for 404, {@link NetworkError} for transient failures, Error for the rest.
+ * Free services such as Wikimedia's throttle bursts, so this goes through {@link politeFetch}.
+ */
+export async function getJson(url: string | URL, headers: Record<string, string> = {}): Promise<unknown> {
+  const host = new URL(url).hostname;
+  const response = await politeFetch(url, { Accept: 'application/json', ...headers });
   if (!response) throw new NetworkError(`${host} unreachable`);
   if (response.status === 404) return null;
   if (response.status === 429 || response.status >= 500) {
@@ -183,10 +200,13 @@ const ENTITIES: Record<string, string> = { amp: '&', quot: '"', '#39': "'", apos
  */
 export function stripHtml(html: unknown): string | null {
   if (typeof html !== 'string') return null;
-  const text = html
-    .replace(/<br\s*\/?>/gi, '\n')
-    .replace(/<\/p>\s*<p>/gi, '\n\n')
-    .replace(/<[^>]*>/g, '')
+  let stripped = html.replace(/<br\s*\/?>/gi, '\n').replace(/<\/p>\s*<p>/gi, '\n\n');
+  // Repeated until nothing changes, so `<scr<b>ipt>` cannot rebuild a tag.
+  for (let previous = ''; previous !== stripped;) {
+    previous = stripped;
+    stripped = stripped.replace(/<[^<>]*>/g, '');
+  }
+  const text = stripped
     .replace(/[<>]/g, '')
     .replace(/&(amp|quot|#39|apos|nbsp|lt|gt);/g, (_, name: string) => ENTITIES[name] ?? '')
     .trim();

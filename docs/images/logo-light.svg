@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 421 96" width="421" height="96" role="img" aria-label="Kino">
+  <rect width="96" height="96" fill="#F5A300"/>
+  <path d="M37 28 L70 48 L37 68 Z" fill="#0B0B0C"/>
+  <g fill="#0B0B0C">
+    <rect x="124" width="22" height="96"/>
+    <path d="M146 48 L174 0 L201 0 L172 48 Z M146 48 L172 48 L201 96 L174 96 Z"/>
+    <rect x="215" width="22" height="96"/>
+    <rect x="251" width="22" height="96"/>
+    <rect x="305" width="22" height="96"/>
+    <path d="M251 0 L273 0 L327 96 L305 96 Z"/>
+    <path fill-rule="evenodd" d="M341 0 H421 V96 H341 Z M363 22 V74 H399 V22 Z"/>
+  </g>
+</svg>

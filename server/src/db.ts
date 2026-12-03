@@ -170,6 +170,11 @@ const MIGRATIONS: string[] = [
   -- Look movies up again so they join their collections.
   UPDATE items SET metadata_checked_at = NULL WHERE kind = 'movie' AND metadata_id IS NOT NULL;
   `,
+  `
+  -- File names now keep dots that belong to a title ("Dr. Caligari"); look up again the titles that failed without them.
+  UPDATE items SET metadata_checked_at = NULL
+   WHERE kind IN ('movie', 'show') AND metadata_id IS NULL AND (COALESCE(folder, '') LIKE '%.%' OR COALESCE(path, '') LIKE '%.% %');
+  `,
 ];
 
 export type Db = DatabaseSync;

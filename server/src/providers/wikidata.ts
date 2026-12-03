@@ -20,10 +20,29 @@ async function sparql(query: string): Promise<Record<string, { value?: string }>
   return data?.results?.bindings ?? [];
 }
 
-/** A Commons file URL from the query service, as a sized HTTPS thumbnail URL. */
+/** A Commons file URL from the query service, as a sized HTTPS thumbnail URL. Widths are Wikimedia's standard thumbnail steps (330, 500, 960), which it serves from cache. */
 function commonsThumb(url: string | undefined, width: number): string | null {
   if (!url || !/^https?:\/\/commons\.wikimedia\.org\/wiki\/Special:FilePath\//.test(url)) return null;
   return `${url.replace(/^http:/, 'https:')}?width=${width}`;
+}
+
+interface WikipediaSummary {
+  extract?: string;
+  thumbnail?: { source?: string; width?: number };
+  originalimage?: { source?: string; width?: number };
+}
+
+/**
+ * An article's lead image at about `width` pixels. Wikimedia limits automated
+ * downloads of full-size originals far more than resized thumbnails, so a
+ * large original is fetched as a thumbnail of a standard width instead.
+ */
+export function articleImage(summary: WikipediaSummary, width: 500 | 960): string | null {
+  const original = str(summary.originalimage?.source, 500);
+  const thumbnail = str(summary.thumbnail?.source, 500);
+  if (original && (summary.originalimage?.width ?? Infinity) <= width) return original;
+  if (thumbnail && /\/\d+px-[^/]+$/.test(thumbnail)) return thumbnail.replace(/\/\d+px-([^/]+)$/, `/${width}px-$1`);
+  return original ?? thumbnail;
 }
 
 /** Portrait photos for a set of people, by Wikidata id. */
@@ -33,7 +52,7 @@ async function photos(ids: string[]): Promise<Map<string, string>> {
   if (!valid.length) return result;
   for (const row of await sparql(`SELECT ?p ?img WHERE { VALUES ?p { ${valid.map(id => `wd:${id}`).join(' ')} } ?p wdt:P18 ?img }`)) {
     const id = row.p?.value?.split('/').pop();
-    const thumb = commonsThumb(row.img?.value, 300);
+    const thumb = commonsThumb(row.img?.value, 330);
     if (id && thumb && !result.has(id)) result.set(id, thumb);
   }
   return result;
@@ -71,9 +90,9 @@ export async function wikidataPerson(id: string): Promise<PersonDetails | null> 
   let photoUrl: string | null = null;
   const article = entity.sitelinks?.enwiki?.title;
   if (article) {
-    const summary = (await getJson(WIKIPEDIA + encodeURIComponent(article.replace(/ /g, '_')))) as { extract?: string; thumbnail?: { source?: string }; originalimage?: { source?: string } } | null;
+    const summary = (await getJson(WIKIPEDIA + encodeURIComponent(article.replace(/ /g, '_')))) as WikipediaSummary | null;
     bio = str(summary?.extract, 3000);
-    photoUrl = str(summary?.thumbnail?.source, 500) ?? str(summary?.originalimage?.source, 500);
+    photoUrl = summary ? articleImage(summary, 500) : null;
   }
   const commonsFile = typeof value('P18') === 'string' ? (value('P18') as string) : null;
   if (!photoUrl && commonsFile) photoUrl = `https://commons.wikimedia.org/wiki/Special:FilePath/${encodeURIComponent(commonsFile)}?width=500`;
@@ -233,12 +252,12 @@ export function wikidataProvider(): Provider {
       let posterUrl: string | null = null;
       const article = entity.sitelinks?.enwiki?.title;
       if (article) {
-        const summary = (await getJson(WIKIPEDIA + encodeURIComponent(article.replace(/ /g, '_')))) as { extract?: string; originalimage?: { source?: string }; thumbnail?: { source?: string } } | null;
+        const summary = (await getJson(WIKIPEDIA + encodeURIComponent(article.replace(/ /g, '_')))) as WikipediaSummary | null;
         overview = str(summary?.extract, 2000);
-        posterUrl = str(summary?.originalimage?.source, 500) ?? str(summary?.thumbnail?.source, 500);
+        posterUrl = summary ? articleImage(summary, 960) : null;
       }
       const commonsFile = claims(entity, 'P18').map(claim => claim.mainsnak?.datavalue?.value).find((value): value is string => typeof value === 'string');
-      if (!posterUrl && commonsFile) posterUrl = `https://commons.wikimedia.org/wiki/Special:FilePath/${encodeURIComponent(commonsFile)}?width=780`;
+      if (!posterUrl && commonsFile) posterUrl = `https://commons.wikimedia.org/wiki/Special:FilePath/${encodeURIComponent(commonsFile)}?width=960`;
 
       return {
         source: 'wikidata',
