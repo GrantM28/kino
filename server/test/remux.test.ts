@@ -126,7 +126,9 @@ test('an H.264 file with audio the browser cannot play is remuxed, with the vide
     const playlist: string = (await client.call('GET', playback.data.url)).data;
     const lengths = (playlist.match(/#EXTINF:([\d.]+)/g) ?? []).map(line => Number(line.slice(8)));
     const starts = lengths.map((_, index) => lengths.slice(0, index).reduce((sum, length) => sum + length, 0));
-    assert.deepEqual(starts.map(start => Math.round(start * 100) / 100), [0, 7.25, 15.5], playlist);
+    // Times are on the container's clock, which can sit a few milliseconds off the frames' own.
+    assert.equal(starts.length, 3, playlist);
+    [0, 7.25, 15.5].forEach((expected, index) => assert.ok(Math.abs(starts[index]! - expected) < 0.05, `segment ${index} starts at ${starts[index]}\n${playlist}`));
 
     const fetchSegment = async (index: number) => {
       const response = await fetch(`${server.base}/api/transcode/${playback.data.sessionId}/seg${index}.ts`, { headers: { cookie: client.cookie } });
