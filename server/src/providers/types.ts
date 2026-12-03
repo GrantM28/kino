@@ -200,10 +200,13 @@ const ENTITIES: Record<string, string> = { amp: '&', quot: '"', '#39': "'", apos
  */
 export function stripHtml(html: unknown): string | null {
   if (typeof html !== 'string') return null;
-  const text = html
-    .replace(/<br\s*\/?>/gi, '\n')
-    .replace(/<\/p>\s*<p>/gi, '\n\n')
-    .replace(/<[^>]*>/g, '')
+  let stripped = html.replace(/<br\s*\/?>/gi, '\n').replace(/<\/p>\s*<p>/gi, '\n\n');
+  // Repeated until nothing changes, so `<scr<b>ipt>` cannot rebuild a tag.
+  for (let previous = ''; previous !== stripped;) {
+    previous = stripped;
+    stripped = stripped.replace(/<[^<>]*>/g, '');
+  }
+  const text = stripped
     .replace(/[<>]/g, '')
     .replace(/&(amp|quot|#39|apos|nbsp|lt|gt);/g, (_, name: string) => ENTITIES[name] ?? '')
     .trim();
