@@ -7,6 +7,9 @@ import { type App, createApp } from '../src/app.ts';
 import { loadConfig } from '../src/config.ts';
 import { retryTiming } from '../src/providers/types.ts';
 
+/** Bytes that start like a JPEG, for stand-in image servers: Kino only saves real image data. */
+export const FAKE_JPEG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.from('stand-in image')]);
+
 // Stand-in metadata services answer instantly; no pacing or waits between retries.
 retryTiming.gapMs = 0;
 retryTiming.delayMs = () => 0;

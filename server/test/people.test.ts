@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
-import { type Client, startServer, type TestServer } from './helpers.ts';
+import { type Client, FAKE_JPEG, startServer, type TestServer } from './helpers.ts';
 
 const realFetch = globalThis.fetch;
 const JPEG = { 'content-type': 'image/jpeg' };
@@ -57,7 +57,7 @@ before(() => {
     }
     if (url.hostname === 'www.wikidata.org' && url.searchParams.get('action') === 'wbgetentities') return Response.json({ entities: { Q99: { labels: { en: { value: 'Santa Cruz' } } } } });
     if (url.hostname === 'en.wikipedia.org' && url.pathname.endsWith('/Adam_Scott_(actor)')) return Response.json({ extract: 'Adam Scott is an American actor and comedian.' });
-    if (url.hostname === 'static.tvmaze.com') return new Response(Buffer.from('jpeg'), { headers: JPEG });
+    if (url.hostname === 'static.tvmaze.com') return new Response(FAKE_JPEG, { headers: JPEG });
     if (url.hostname === '127.0.0.1') return realFetch(input, init);
     return new Response('not found', { status: 404 });
   }) as typeof fetch;

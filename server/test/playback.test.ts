@@ -204,9 +204,8 @@ test('an HDR10 file converts to SDR BT.709', { skip: hasX265 ? false : 'ffmpeg w
     assert.equal(playback.data.mode, 'hls');
     const segment = await fetch(`${server.base}/api/transcode/${playback.data.sessionId}/seg0.ts`, { headers: { cookie: client.cookie } });
     assert.equal(segment.status, 200);
-    const out = path.join(media, 'seg0.ts');
-    fs.writeFileSync(out, Buffer.from(await segment.arrayBuffer()));
-    const stream = JSON.parse(execFileSync('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=pix_fmt,color_transfer,color_primaries', '-of', 'json', out], { encoding: 'utf8' })).streams[0];
+    // Read from stdin: nothing downloaded is written to disk.
+    const stream = JSON.parse(execFileSync('ffprobe', ['-v', 'error', '-f', 'mpegts', '-select_streams', 'v:0', '-show_entries', 'stream=pix_fmt,color_transfer,color_primaries', '-of', 'json', '-i', 'pipe:0'], { encoding: 'utf8', input: Buffer.from(await segment.arrayBuffer()) })).streams[0];
     assert.equal(stream.pix_fmt, 'yuv420p');
     assert.notEqual(stream.color_transfer, 'smpte2084', 'no longer PQ (HDR)');
   } finally {

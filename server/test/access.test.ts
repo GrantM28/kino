@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
-import { type Client, startServer, type TestServer } from './helpers.ts';
+import { type Client, FAKE_JPEG, startServer, type TestServer } from './helpers.ts';
 
 const realFetch = globalThis.fetch;
 // Stand-in TMDB: each title's rating comes from the search query.
@@ -32,7 +32,7 @@ before(() => {
         release_dates: { results: [{ iso_3166_1: 'US', release_dates: [{ certification: title.rating }] }] },
       });
     }
-    if (url.hostname === 'image.tmdb.org') return new Response(Buffer.from('jpg'), { headers: { 'content-type': 'image/jpeg' } });
+    if (url.hostname === 'image.tmdb.org') return new Response(FAKE_JPEG, { headers: { 'content-type': 'image/jpeg' } });
     return realFetch(input, init);
   }) as typeof fetch;
 });
