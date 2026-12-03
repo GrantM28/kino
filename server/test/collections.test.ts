@@ -129,3 +129,15 @@ test('a movie that leaves its series leaves the collection, and empty collection
   const remaining = server.app.context.db.prepare('SELECT COUNT(*) AS count FROM collections').get() as { count: number };
   assert.equal(remaining.count, 1, 'Reloaded still belongs to it, so the row stays until no movie does');
 });
+
+test('large Wikipedia images are fetched as standard-size thumbnails, small ones as they are', async () => {
+  const { articleImage } = await import('../src/providers/wikidata.ts');
+  const big = {
+    originalimage: { source: 'https://upload.wikimedia.org/wikipedia/commons/a/ab/Poster.jpg', width: 4000 },
+    thumbnail: { source: 'https://upload.wikimedia.org/wikipedia/commons/thumb/a/ab/Poster.jpg/330px-Poster.jpg', width: 330 },
+  };
+  assert.equal(articleImage(big, 960), 'https://upload.wikimedia.org/wikipedia/commons/thumb/a/ab/Poster.jpg/960px-Poster.jpg');
+  assert.equal(articleImage({ ...big, originalimage: { ...big.originalimage, width: 640 } }, 960), big.originalimage.source);
+  assert.equal(articleImage({ originalimage: { source: big.originalimage.source } }, 500), big.originalimage.source, 'no thumbnail: the original');
+  assert.equal(articleImage({}, 500), null);
+});

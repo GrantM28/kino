@@ -42,3 +42,10 @@ test('season folders are numbered, and Specials are season 0', () => {
 test('leading articles are ignored when sorting', () => {
   assert.equal(sortTitle('The Office'), 'office');
 });
+
+test('dots that belong to a title are kept, so searches find it', () => {
+  assert.deepEqual(parseTitle('The Cabinet of Dr. Caligari (1920)'), { title: 'The Cabinet of Dr. Caligari', year: 1920 });
+  assert.deepEqual(parseTitle('E.T. the Extra-Terrestrial (1982)'), { title: 'E.T. the Extra-Terrestrial', year: 1982 });
+  assert.deepEqual(parseTitle('Mr. & Mrs. Smith (2005)'), { title: 'Mr. & Mrs. Smith', year: 2005 });
+  assert.deepEqual(parseTitle('Movie Name 1999.1080p.BluRay'), { title: 'Movie Name', year: 1999 }, 'a dot joining release tags is still a separator');
+});

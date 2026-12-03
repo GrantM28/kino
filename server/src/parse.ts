@@ -24,9 +24,16 @@ export interface ParsedEpisode {
 // Release-name tokens; everything from the first one on is noise, not title.
 const NOISE = /\b(2160p|1080p|720p|576p|480p|4k|uhd|hdr10?|dv|bluray|blu-ray|bdrip|brrip|web-?dl|webrip|web|hdtv|dvdrip|remux|x264|x265|h\.?264|h\.?265|hevc|av1|aac|ac3|dts|atmos|10bit|proper|repack|extended|unrated|imax)\b/i;
 
+/**
+ * A name with its separators turned into spaces. Release names
+ * (`The.Matrix.1999.1080p`) use dots as spaces, but a name that already has
+ * spaces keeps the dots that belong to the title (`Dr. Caligari`, `E.T.`,
+ * `Mr. & Mrs. Smith`), since searches fail without them; only a dot directly
+ * joining two longer words (`1999.1080p`) is still a separator.
+ */
 export function cleanName(raw: string): string {
-  return raw
-    .replace(/[._]+/g, ' ')
+  const spaced = /\s/.test(raw.trim());
+  return (spaced ? raw.replace(/_+/g, ' ').replace(/\.(?=[\p{L}\p{N}]{2,})/gu, ' ') : raw.replace(/[._]+/g, ' '))
     .replace(/\[[^\]]*\]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();

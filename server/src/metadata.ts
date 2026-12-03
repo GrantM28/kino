@@ -26,7 +26,7 @@ import { bestFrame } from './frames.ts';
 import { parseTitle, sortTitle } from './parse.ts';
 import { tmdbProvider } from './providers/tmdb.ts';
 import { tvmazeProvider } from './providers/tvmaze.ts';
-import { bestCandidate, type Candidate, type Details, type Kind, NetworkError, normalizeGenres, type Provider, type SourceName, USER_AGENT } from './providers/types.ts';
+import { bestCandidate, type Candidate, type Details, type Kind, NetworkError, normalizeGenres, politeFetch, type Provider, type SourceName } from './providers/types.ts';
 import { findPerson, wikidataPerson, wikidataProvider } from './providers/wikidata.ts';
 import type { CastMember, PersonDetails } from './providers/types.ts';
 
@@ -331,13 +331,10 @@ export class MetadataService {
       return null;
     }
     if (parsed.protocol !== 'https:' || !IMAGE_HOSTS.has(parsed.hostname)) return null;
-    let response: Response;
-    try {
-      response = await fetch(parsed, { headers: { 'User-Agent': USER_AGENT, Accept: 'image/*' }, signal: AbortSignal.timeout(30_000), redirect: 'follow' });
-    } catch {
-      throw new NetworkError('Image download failed');
-    }
-    if (response.status === 429 || response.status >= 500) throw new NetworkError(`Image HTTP ${response.status}`);
+    // Paced and retried like metadata requests: Wikimedia limits image downloads too.
+    const response = await politeFetch(parsed, { Accept: 'image/*' }, 30_000);
+    if (!response) throw new NetworkError(`${parsed.hostname} unreachable (image)`);
+    if (response.status === 429 || response.status >= 500) throw new NetworkError(`${parsed.hostname} image HTTP ${response.status}`);
     const finalHost = new URL(response.url || parsed.href).hostname;
     const extension = IMAGE_TYPES[(response.headers.get('content-type') ?? '').split(';')[0]!.trim().toLowerCase()];
     const declared = Number(response.headers.get('content-length'));

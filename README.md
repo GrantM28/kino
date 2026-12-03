@@ -1,9 +1,51 @@
-# Kino
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/logo-dark.svg">
+    <img src="docs/images/logo-light.svg" alt="Kino" width="300">
+  </picture>
+</p>
 
-A self-hosted media server for your movies and TV shows. Point it at your folders and Kino:
-- scans them and fetches artwork, descriptions, genres, ratings and cast
-- streams to any browser, converting on the fly (on your GPU when you have one) when a device can't play a file as-is
+<p align="center">
+  <strong>Your movies and shows, streamed from your own server.</strong><br>
+  One Docker container. No account with anyone, no API keys, no tracking.
+</p>
+
+<p align="center">
+  <a href="https://github.com/GrantM28/kino/releases"><img src="https://img.shields.io/badge/release-0.2.0-F5A300" alt="Release 0.2.0"></a>
+  <a href="#install"><img src="https://img.shields.io/badge/docker-ghcr.io%2Fgrantm28%2Fkino-0B0B0C?logo=docker&logoColor=white" alt="Docker image"></a>
+  <img src="https://img.shields.io/badge/platforms-amd64%20%7C%20arm64-0B0B0C" alt="amd64 and arm64">
+  <img src="https://img.shields.io/badge/metadata-no%20API%20key%20needed-0B0B0C" alt="No API key needed">
+</p>
+
+<p align="center">
+  <img src="docs/images/screenshots/home.png" alt="Kino's home screen" width="900">
+</p>
+
+Point Kino at your folders and it:
+- finds your movies and shows, with artwork, descriptions, cast and ratings
+- plays them in any browser, converting on the fly (on your GPU if you have one) when a device can't play a file as-is
 - remembers where everyone in the house stopped watching
+
+**Contents:** [Screenshots](#screenshots) · [Features](#features) · [Install](#install) · [First run](#first-run) · [Remote access](#remote-access) · [Configuration](#configuration) · [Naming your files](#naming-your-files) · [Development](#development) · [Roadmap](#roadmap)
+
+## Screenshots
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/images/screenshots/movie.png" alt="A movie page with cast and recommendations"><br><sub><b>Title pages:</b> cast with photos, details, and more like this</sub></td>
+    <td width="50%"><img src="docs/images/screenshots/person.png" alt="An actor's page"><br><sub><b>People:</b> age, birthplace, a short bio, and their other work</sub></td>
+  </tr>
+  <tr>
+    <td><img src="docs/images/screenshots/library.png" alt="A movie library"><br><sub><b>Libraries:</b> sort, filter unwatched, three poster sizes</sub></td>
+    <td><img src="docs/images/screenshots/settings.png" alt="Appearance settings"><br><sub><b>Make it yours:</b> four themes, any accent color, your own home rows</sub></td>
+  </tr>
+  <tr>
+    <td><img src="docs/images/screenshots/security.png" alt="Account security settings"><br><sub><b>Secure by default:</b> two-step sign-in, sessions, security log</sub></td>
+    <td align="center"><img src="docs/images/screenshots/phone.png" alt="Kino on a phone" width="260"><br><sub><b>Installable app</b> on phones and desktops</sub></td>
+  </tr>
+</table>
+
+<sub>Screenshots show public-domain and Creative Commons films.</sub>
 
 ## Features
 
@@ -24,7 +66,7 @@ A self-hosted media server for your movies and TV shows. Point it at your folder
 - **Metadata with zero setup:** TVmaze (shows) and Wikidata + Wikipedia (movies) need no API key. They supply artwork, descriptions, genres, ratings, age ratings, cast, and episode titles and stills. Add a TMDB key and TMDB is tried first, with the free sources as fallback. Local `poster.jpg`/`fanart.jpg` files always win. Titles no source has a backdrop for get one taken from the video itself.
 - **Cast with photos and person pages:** click an actor to see their age, birth date and place, a short bio from Wikipedia or TMDB, the titles you have with them, and what else they're known for.
 - **Collections:** movies from the same series (The Matrix films, the Toy Story films) are grouped automatically, from TMDB or Wikidata. Each collection has its own page with the films in release order, how many you've watched, and a button for the next one.
-- **Fix match** for when TMDB picks the wrong title. Your choice survives rescans.
+- **Fix match** for when a source picks the wrong title. Your choice survives rescans.
 
 **On every device**
 - **Installable app:** add Kino to a phone's home screen or install it on a desktop. It opens full screen with its own icon, and fits around notches and home indicators. Use the account menu's **Install app** (in Safari: Share → Add to Home Screen).
@@ -41,45 +83,254 @@ A self-hosted media server for your movies and TV shows. Point it at your folder
 
 See [SECURITY.md](SECURITY.md) for the full threat model.
 
-## Run it with Docker
+## Install
 
-1. Optional: get a free TMDB key at <https://www.themoviedb.org/settings/api>. Kino fetches metadata without one; a key adds TMDB's backdrops and broader coverage.
-2. Copy `compose.yaml` to your server and edit the media paths, for example `/mnt/user/media/movies:/media/movies:ro`. Create the `config` folder so the container's user (uid 1000) can write to it:
+Pick whichever suits your server. All of them end at the same [first run](#first-run).
+
+| Method | Best for |
+| --- | --- |
+| [Docker Compose](#docker-compose-recommended) | Most Linux servers. Recommended. |
+| [`docker run`](#docker-run) | A quick try, or scripts. |
+| [Portainer, Unraid, TrueNAS, Synology](#portainer-unraid-truenas-synology) | Container dashboards and NAS apps. |
+| [Build the image yourself](#build-the-image-yourself) | Running unreleased changes, or your own fork. |
+| [Without Docker](#without-docker) | A plain Linux machine with Node.js and systemd. |
+
+Images are published to `ghcr.io/grantm28/kino` for **amd64** and **arm64**, such as a Raspberry Pi 4 or 5. On a Pi, files your devices can play directly work well; converting video needs a GPU or a fast CPU. Every image is published only after the full test suite passes inside it.
+
+| Tag | What it is |
+| --- | --- |
+| `latest` | The newest build of `main`. Every merge is tested before it is published. |
+| `0.2.0` | A [release](https://github.com/GrantM28/kino/releases). Pin one to upgrade on your own schedule. |
+| `sha-1a2b3c4` | One exact build, for rolling back. |
+
+> [!NOTE]
+> While the repository is private, so are its images. Sign in once on the server with a [personal access token](https://github.com/settings/tokens) that has the `read:packages` scope:
+> `echo YOUR_TOKEN | docker login ghcr.io -u YOUR_GITHUB_USERNAME --password-stdin`
+
+### Docker Compose (recommended)
+
+1. Make a folder for Kino, and in it a `config` folder the container can write to (it runs as uid 1000, never as root):
 
    ```sh
-   mkdir -p config && sudo chown 1000:1000 config
+   mkdir -p ~/kino/config && cd ~/kino
+   sudo chown 1000:1000 config
    ```
 
-3. Start it, then read the one-time setup code from the log:
+2. Save this as `compose.yaml`, changing the two media paths to where your files are:
+
+   ```yaml
+   services:
+     kino:
+       image: ghcr.io/grantm28/kino:latest
+       container_name: kino
+       restart: unless-stopped
+       ports:
+         - "8092:8092"
+       environment:
+         TMDB_API_KEY: ""            # optional, see Configuration
+         HTTPS: "false"              # "true" behind HTTPS, see Remote access
+         TRUST_PROXY: "false"        # "true" behind a reverse proxy or tunnel
+       volumes:
+         - ./config:/config
+         - kino-transcodes:/transcodes
+         - /path/to/movies:/media/movies:ro
+         - /path/to/tv:/media/tv:ro
+       read_only: true
+       tmpfs:
+         - /tmp:size=64m
+       cap_drop:
+         - ALL
+       security_opt:
+         - no-new-privileges:true
+       pids_limit: 512
+
+   volumes:
+     kino-transcodes:
+   ```
+
+   The [`compose.yaml`](compose.yaml) in this repository is the same file with every option explained, including the GPU lines.
+
+3. Start it:
 
    ```sh
-   TMDB_API_KEY=your-key docker compose up -d
-   docker logs kino
+   docker compose up -d
    ```
 
-4. Open `http://SERVER-IP:8092`, enter the setup code, and create your admin account.
-5. Go to **Settings → Libraries** and add `/media/movies` (Movies) and `/media/tv` (TV Shows). Use the paths *as the container sees them*.
+**Update:** `docker compose pull && docker compose up -d`. The database upgrades itself.
 
-To update, run `docker compose pull && docker compose up -d` (or `docker compose build` if building locally). The database upgrades itself.
+### `docker run`
+
+The same container in one command:
+
+```sh
+docker run -d --name kino --restart unless-stopped \
+  -p 8092:8092 \
+  -v ~/kino/config:/config \
+  -v kino-transcodes:/transcodes \
+  -v /path/to/movies:/media/movies:ro \
+  -v /path/to/tv:/media/tv:ro \
+  --read-only --tmpfs /tmp:size=64m \
+  --cap-drop ALL --security-opt no-new-privileges:true --pids-limit 512 \
+  ghcr.io/grantm28/kino:latest
+```
+
+**Update:** `docker pull ghcr.io/grantm28/kino:latest`, then `docker rm -f kino` and run the command again. Your library and settings live in `~/kino/config`, so nothing is lost.
+
+### Portainer, Unraid, TrueNAS, Synology
+
+Any container manager works. Use these settings:
+
+| Setting | Value |
+| --- | --- |
+| Image | `ghcr.io/grantm28/kino:latest` |
+| Port | container `8092` → any host port |
+| Volume: settings | a folder on the host → `/config` (writable by uid 1000) |
+| Volume: temporary files | a folder or volume → `/transcodes` |
+| Volume: media | each media folder → under `/media`, read-only |
+| Restart policy | unless stopped |
+
+- **Portainer:** *Stacks → Add stack* and paste the Compose file above.
+- **Unraid:** *Docker → Add Container*, fill in the settings above, and map media from `/mnt/user/...`. Make the settings folder writable first: `mkdir -p /mnt/user/appdata/kino && chown 1000:1000 /mnt/user/appdata/kino`.
+- **TrueNAS SCALE:** *Apps → Discover Apps → Custom App* with the settings above.
+- **Synology:** *Container Manager → Project → Create*, and paste the Compose file above.
+
+### Build the image yourself
+
+```sh
+git clone https://github.com/GrantM28/kino.git && cd kino
+docker compose up -d --build
+```
+
+The repository's `compose.yaml` builds from source. The build runs the type checker and every test, including real video conversion with the bundled ffmpeg, and stops if anything fails. To update: `git pull && docker compose up -d --build`.
+
+### Without Docker
+
+You need **Node.js 24 or newer** and **ffmpeg**. Any recent ffmpeg works. [jellyfin-ffmpeg](https://jellyfin.org/docs/general/installation/linux#repository-manual) is the one the image ships, with the best GPU and HDR support.
+
+```sh
+git clone https://github.com/GrantM28/kino.git /opt/kino && cd /opt/kino
+npm ci && npm run build
+```
+
+Run it as its own user with systemd. Save this as `/etc/systemd/system/kino.service`:
+
+```ini
+[Unit]
+Description=Kino media server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=kino
+WorkingDirectory=/opt/kino
+ExecStart=/usr/bin/node server/src/main.ts
+Environment=NODE_ENV=production
+Environment=PORT=8092
+Environment=DATA_DIR=/var/lib/kino
+Environment=TRANSCODE_DIR=/var/cache/kino
+Environment=LIBRARY_ROOTS=/srv/media
+# With jellyfin-ffmpeg:
+# Environment=FFMPEG_PATH=/usr/lib/jellyfin-ffmpeg/ffmpeg
+# Environment=FFPROBE_PATH=/usr/lib/jellyfin-ffmpeg/ffprobe
+StateDirectory=kino
+CacheDirectory=kino
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateTmp=true
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target
+```
+
+```sh
+sudo useradd --system --no-create-home kino
+sudo systemctl daemon-reload && sudo systemctl enable --now kino
+journalctl -u kino -f      # shows the setup code
+```
+
+For GPU conversion, add the `kino` user to the `render` and `video` groups. **Update:** `git pull && npm ci && npm run build && sudo systemctl restart kino`.
+
+## First run
+
+1. Get the one-time setup code from the log: `docker logs kino` (or `journalctl -u kino` without Docker). It proves the person setting up Kino can see the server.
+2. Open `http://SERVER-IP:8092`, enter the code, and create your admin account.
+3. Go to **Settings → Libraries → Add library** and choose your folders with **Browse…**. In Docker, these are the paths *inside* the container, such as `/media/movies`.
+
+Kino scans the folders and looks everything up. A few hundred titles take a few minutes; free metadata services are asked politely, one request at a time. Then turn on **two-step verification** under **Settings → Account**, and add the rest of the household under **Settings → Users**.
 
 ### GPU acceleration
 
-The image ships Jellyfin's ffmpeg build, so no ffmpeg install is needed. Give the container access to your GPU:
+The image ships Jellyfin's ffmpeg build, so there is nothing else to install. Give the container your GPU:
 
-- **Intel or AMD:** in `compose.yaml`, uncomment `devices: /dev/dri` and `group_add`. Set `group_add` to the host's render group id: `getent group render | cut -d: -f3`.
-- **NVIDIA:** install the NVIDIA Container Toolkit on the host, then uncomment `runtime: nvidia` and the two `NVIDIA_*` lines.
+- **Intel or AMD:** add `devices: ["/dev/dri:/dev/dri"]` and `group_add: ["<render group id>"]` to the service. Get the id with `getent group render | cut -d: -f3`.
+- **NVIDIA:** install the [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html), then add `runtime: nvidia` and the environment variables `NVIDIA_VISIBLE_DEVICES=all` and `NVIDIA_DRIVER_CAPABILITIES=compute,video,utility`.
 
 **Settings → Activity** shows which encoder Kino picked and what is being converted right now.
 
-### Behind Cloudflare Tunnel or a reverse proxy
+## Remote access
 
-Set `HTTPS=true`, which turns on Secure cookies and HSTS, and `TRUST_PROXY=true`, so sign-in limits see each visitor's real address. Turn on two-step verification for admin accounts.
+Kino is built to face the internet, but put HTTPS in front of it. Whichever you choose, set **`HTTPS=true`** (Secure cookies and HSTS) and **`TRUST_PROXY=true`** (sign-in limits see each visitor's real address), and turn on two-step verification for admins.
 
-### Settings
+<details>
+<summary><b>Cloudflare Tunnel</b>: no open ports, no certificates to manage</summary>
+
+Create a tunnel in the Cloudflare dashboard (*Zero Trust → Networks → Tunnels*). Point its public hostname at `http://kino:8092` and add the connector to the same Compose file:
+
+```yaml
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: "your-tunnel-token"
+```
+
+You can then remove Kino's `ports:` section, since nothing else needs to reach it.
+</details>
+
+<details>
+<summary><b>Caddy</b>: automatic HTTPS certificates</summary>
+
+```caddy
+kino.example.com {
+    reverse_proxy localhost:8092
+}
+```
+</details>
+
+<details>
+<summary><b>nginx</b></summary>
+
+```nginx
+server {
+    listen 443 ssl;
+    http2 on;
+    server_name kino.example.com;
+    # ssl_certificate and ssl_certificate_key here
+
+    location / {
+        proxy_pass http://127.0.0.1:8092;
+        proxy_set_header Host $host;   # required: Kino checks requests come from its own address
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_buffering off;           # stream video as it is read
+    }
+}
+```
+</details>
+
+> [!IMPORTANT]
+> The proxy must pass the original `Host` header through, as these examples do. Without it, sign-in fails with "Cross-site request blocked".
+
+## Configuration
+
+Everything works with the defaults. Set these as environment variables:
 
 | Variable | Default | What it does |
 | --- | --- | --- |
-| `TMDB_API_KEY` | *(empty)* | Optional TMDB v3 API key or v4 read access token. Adds TMDB ahead of the free sources. |
+| `TMDB_API_KEY` | *(empty)* | Optional [TMDB](https://www.themoviedb.org/settings/api) v3 API key or v4 read access token. Adds TMDB ahead of the free sources, with more backdrops and broader coverage. |
 | `METADATA_SOURCES` | `tmdb,tvmaze,wikidata` | Sources to use, in order (`tmdb` needs the key). `none` turns online lookups off. |
 | `HTTPS` | `false` | `true` when users reach Kino over HTTPS: Secure, `__Host-` cookies and HSTS. |
 | `TRUST_PROXY` | `false` | `true` only when a proxy or tunnel in front sets `CF-Connecting-IP` / `X-Forwarded-For`. |
@@ -90,11 +341,14 @@ Set `HTTPS=true`, which turns on Secure cookies and HSTS, and `TRUST_PROXY=true`
 | `VIDEO_ARTWORK` | `true` | When no source has a backdrop or episode still, take the most detailed of a few frames from the video. |
 | `RENDER_DEVICE` | `/dev/dri/renderD128` | GPU device for VA-API and Quick Sync. |
 | `SCAN_INTERVAL_MINUTES` | `60` | How often libraries are rescanned. `0` turns this off. |
-| `PORT` | `8092` | Port inside the container. |
-| `DATA_DIR` | `/config` | Database, artwork and settings. |
+| `PORT` | `8092` | Port Kino listens on. |
+| `DATA_DIR` | `/config` | Database, artwork and settings. Back this folder up. |
 | `TRANSCODE_DIR` | `/transcodes` | Temporary conversion files. They are deleted when playback stops. |
+| `FFMPEG_PATH`, `FFPROBE_PATH` | bundled | Only needed without Docker, to use a specific ffmpeg. |
 
-### Naming your files
+**Backups:** stop Kino and copy the `config` folder. It holds the database (accounts, watch history, settings) and downloaded artwork.
+
+## Naming your files
 
 ```
 movies/
@@ -110,13 +364,14 @@ tv/
 - **Movies** can be loose files or in their own folders.
 - **Shows** need one folder per show. Episodes need `S01E02` or `1x02` in the name; season folders are optional.
 - **Subtitles** sit beside the video with the same name, plus an optional language and flags, like `.en.srt`, `.spa.forced.srt` or `.English.sdh.vtt`.
+- **Your own artwork:** `poster.jpg` (or `folder.jpg`, `cover.jpg`) and `fanart.jpg` (or `backdrop.jpg`, `background.jpg`) in a title's folder are used instead of downloaded artwork.
 - **Ignored folders:** `Extras`, `Featurettes`, `Trailers` and similar.
 
-**Settings → Libraries** lists any file a scan had to skip.
+**Settings → Libraries** lists any file a scan had to skip. If a title is matched wrong, open it and use **Fix match**.
 
 ## Development
 
-Needs Node.js 24 or newer; install ffmpeg to run the conversion test locally.
+Needs Node.js 24 or newer; install ffmpeg to run the conversion tests locally.
 
 ```sh
 npm install
@@ -127,15 +382,16 @@ npm test             # API, security, playback, metadata and parser tests
 npm run typecheck
 ```
 
-The server is TypeScript that Node runs directly: no compile step and no runtime dependencies. The code is organized as follows:
+The server is TypeScript that Node runs directly: no compile step and no runtime dependencies.
 
 | Path | What it holds |
 | --- | --- |
 | `server/src/app.ts` | the HTTP server, security headers and CSRF checks |
 | `server/src/routes/` | `accounts.ts` (sign-in, 2FA, sessions, preferences), `admin.ts` (users, libraries, logs), `media.ts` (browsing, playback) |
-| `server/src/auth.ts`, `totp.ts`, `security.ts` | passwords, sessions, two-factor, rate limits, audit log |
-| `server/src/playback.ts`, `transcode.ts`, `probe.ts` | direct-play decisions, HLS conversion, ffprobe |
-| `server/src/scanner.ts`, `metadata.ts`, `subtitles.ts`, `catalog.ts`, `db.ts` | scanning, TMDB, subtitles, queries, migrations |
+| `server/src/auth.ts`, `totp.ts`, `security.ts`, `access.ts` | passwords, sessions, two-factor, rate limits, audit log, parental controls |
+| `server/src/playback.ts`, `transcode.ts`, `probe.ts`, `trickplay.ts` | direct-play decisions, HLS conversion, ffprobe, seek previews |
+| `server/src/scanner.ts`, `metadata.ts`, `providers/` | scanning, artwork and metadata from TMDB, TVmaze and Wikidata |
+| `server/src/catalog.ts`, `db.ts` | queries and database migrations |
 
 The web app is React in `web/src`. Pages are in `pages/` and the custom player is `pages/Player.tsx`.
 
