@@ -10,7 +10,7 @@ import { after, before, test } from 'node:test';
 import { fileTitle } from '../src/metadata.ts';
 import { genreName, mpaa } from '../src/providers/wikidata.ts';
 import { bestCandidate, normalizeGenres, stripHtml, titleSimilarity } from '../src/providers/types.ts';
-import { type Client, startServer, type TestServer } from './helpers.ts';
+import { type Client, FAKE_JPEG, startServer, type TestServer } from './helpers.ts';
 
 const realFetch = globalThis.fetch;
 const calls: string[] = [];
@@ -84,7 +84,7 @@ before(() => {
         break;
       case 'static.tvmaze.com':
       case 'upload.wikimedia.org':
-        return new Response(Buffer.from('fake image bytes'), { headers: JPEG });
+        return new Response(FAKE_JPEG, { headers: JPEG });
       case 'evil.example':
         throw new Error('the test must never contact evil.example');
     }

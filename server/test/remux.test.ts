@@ -91,11 +91,13 @@ const hasFfmpeg = (() => {
   }
 })();
 
-function probeSegment(file: string): { codec: string; profile: string; firstVideo: number; keyframeFirst: boolean } {
-  const stream = JSON.parse(execFileSync('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=codec_name,profile', '-of', 'json', file], { encoding: 'utf8' })).streams[0];
-  const packets = execFileSync('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'packet=pts_time,flags', '-of', 'csv=p=0', file], { encoding: 'utf8' }).trim().split('\n');
-  const first = packets[0]!.split(',');
-  return { codec: stream.codec_name, profile: stream.profile, firstVideo: Number(first[0]), keyframeFirst: first[1]!.includes('K') };
+/** Reads a downloaded segment through ffprobe's stdin, so nothing downloaded is written to disk. */
+function probeSegment(bytes: Buffer): { codec: string; profile: string; firstVideo: number; keyframeFirst: boolean } {
+  // One run that reads every packet, so ffprobe takes all of stdin (stopping early would break the pipe).
+  const result = JSON.parse(execFileSync('ffprobe', ['-v', 'error', '-f', 'mpegts', '-select_streams', 'v:0', '-show_entries', 'stream=codec_name,profile:packet=pts_time,flags', '-of', 'json', '-i', 'pipe:0'], { encoding: 'utf8', input: bytes, maxBuffer: 16 << 20 }));
+  const stream = result.streams[0];
+  const first = result.packets[0];
+  return { codec: stream.codec_name, profile: stream.profile, firstVideo: Number(first.pts_time), keyframeFirst: String(first.flags).includes('K') };
 }
 
 test('an H.264 file with audio the browser cannot play is remuxed, with the video copied', { skip: hasFfmpeg ? false : 'ffmpeg is not installed here' }, async () => {
@@ -133,9 +135,7 @@ test('an H.264 file with audio the browser cannot play is remuxed, with the vide
     const fetchSegment = async (index: number) => {
       const response = await fetch(`${server.base}/api/transcode/${playback.data.sessionId}/seg${index}.ts`, { headers: { cookie: client.cookie } });
       assert.equal(response.status, 200, `segment ${index}`);
-      const out = path.join(library, `seg${index}.ts`);
-      fs.writeFileSync(out, Buffer.from(await response.arrayBuffer()));
-      return probeSegment(out);
+      return probeSegment(Buffer.from(await response.arrayBuffer()));
     };
     // A seek first: the last segment, which restarts ffmpeg there.
     const last = await fetchSegment(2);

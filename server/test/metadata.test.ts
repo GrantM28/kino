@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
+import { imageExtension } from '../src/metadata.ts';
 import { type Client, startServer, type TestServer } from './helpers.ts';
 
 const realFetch = globalThis.fetch;
@@ -116,4 +117,14 @@ test('an admin can fix a wrong match, and unsafe image paths from TMDB are not f
   await admin.call('POST', '/api/libraries/1/refresh-metadata');
   await server.app.libraries.idle();
   assert.equal((await admin.call('GET', `/api/items/${movie.id}`)).data.item.title, 'The Matrix Reloaded');
+});
+
+test('only real JPEG, PNG or WebP data is saved as artwork, whatever the server says it is', () => {
+  assert.equal(imageExtension(Buffer.from([0xff, 0xd8, 0xff, 0xdb, 0, 0])), '.jpg');
+  assert.equal(imageExtension(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0])), '.png');
+  assert.equal(imageExtension(Buffer.concat([Buffer.from('RIFF'), Buffer.from([1, 2, 3, 4]), Buffer.from('WEBPVP8 ')])), '.webp');
+  assert.equal(imageExtension(Buffer.from('<html><script>alert(1)</script>')), null, 'HTML labelled as an image');
+  assert.equal(imageExtension(Buffer.from('RIFF....WAVEfmt ')), null, 'a RIFF file that is not WebP');
+  assert.equal(imageExtension(Buffer.from([0x50, 0x4b, 0x03, 0x04])), null, 'a ZIP archive');
+  assert.equal(imageExtension(Buffer.alloc(0)), null);
 });
