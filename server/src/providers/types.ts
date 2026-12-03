@@ -81,6 +81,15 @@ export interface EpisodeDetails {
   stillUrl: string | null;
 }
 
+/** Ids a title is known by elsewhere, as an NFO file lists them; each already checked for shape. */
+export interface ExternalIds {
+  imdb?: string;
+  tmdb?: string;
+  tvdb?: string;
+  tvmaze?: string;
+  wikidata?: string;
+}
+
 export interface Provider {
   name: SourceName;
   /** Shown in the fix-match dialog and in Activity. */
@@ -88,6 +97,8 @@ export interface Provider {
   kinds: Kind[];
   search(kind: Kind, title: string, year: number | null): Promise<Candidate[]>;
   details(kind: Kind, id: string): Promise<Details | null>;
+  /** This source's id for a title known by other ids (an NFO's), or null; exact, unlike a search by name. */
+  lookup?(kind: Kind, ids: ExternalIds): Promise<string | null>;
   /** Episode titles, descriptions and stills for the given seasons of a show. */
   episodes?(id: string, seasons: number[]): Promise<EpisodeDetails[]>;
   /** Details for a person this source credited in a cast. */

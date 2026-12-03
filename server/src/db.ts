@@ -175,6 +175,10 @@ const MIGRATIONS: string[] = [
   UPDATE items SET metadata_checked_at = NULL
    WHERE kind IN ('movie', 'show') AND metadata_id IS NULL AND (COALESCE(folder, '') LIKE '%.%' OR COALESCE(path, '') LIKE '%.% %');
   `,
+  `
+  -- When a title's NFO files last changed, so an edited NFO is read again; NULL when it has none.
+  ALTER TABLE items ADD COLUMN nfo_mtime INTEGER;
+  `,
 ];
 
 export type Db = DatabaseSync;

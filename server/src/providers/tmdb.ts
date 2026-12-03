@@ -3,7 +3,7 @@
  * or a v4 read access token). Movies and shows, with backdrops, ratings and
  * episode stills. Used before the keyless sources when configured.
  */
-import { type Candidate, collectionName, type CollectionRef, type Details, type EpisodeDetails, getJson, isoDate, type Kind, type KnownFor, type PersonDetails, type Provider, str, yearOf } from './types.ts';
+import { type Candidate, collectionName, type CollectionRef, type Details, type EpisodeDetails, type ExternalIds, getJson, isoDate, type Kind, type KnownFor, type PersonDetails, type Provider, str, yearOf } from './types.ts';
 
 const API = 'https://api.themoviedb.org/3';
 const IMAGES = 'https://image.tmdb.org/t/p';
@@ -118,6 +118,17 @@ export function tmdbProvider(key: string): Provider {
         backdropUrl: safeImagePath(details.backdrop_path) ? `${IMAGES}/w1280${details.backdrop_path}` : null,
         collection: kind === 'movie' ? tmdbCollection(details.belongs_to_collection) : null,
       };
+    },
+
+    async lookup(kind: Kind, ids: ExternalIds): Promise<string | null> {
+      if (ids.tmdb) return ids.tmdb;
+      for (const [source, value] of [['imdb_id', ids.imdb], ['tvdb_id', ids.tvdb]] as const) {
+        if (!value) continue;
+        const found = (await request(`/find/${value}`, { external_source: source })) as { movie_results?: { id?: number }[]; tv_results?: { id?: number }[] } | null;
+        const id = (kind === 'movie' ? found?.movie_results : found?.tv_results)?.[0]?.id;
+        if (Number.isSafeInteger(id)) return String(id);
+      }
+      return null;
     },
 
     async person(id: string): Promise<PersonDetails | null> {

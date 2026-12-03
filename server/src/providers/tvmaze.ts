@@ -6,7 +6,7 @@
  * TVmaze allows about 20 calls per 10 seconds per address, so calls are
  * spaced at least {@link SPACING_MS} apart.
  */
-import { type Candidate, type Details, type EpisodeDetails, getJson, isoDate, type Kind, type PersonDetails, type Provider, str, stripHtml, yearOf } from './types.ts';
+import { type Candidate, type Details, type EpisodeDetails, type ExternalIds, getJson, isoDate, type Kind, type PersonDetails, type Provider, str, stripHtml, yearOf } from './types.ts';
 
 const API = 'https://api.tvmaze.com';
 const SPACING_MS = 550;
@@ -55,6 +55,18 @@ export function tvmazeProvider(): Provider {
         .filter((show): show is Show => !!show && Number.isSafeInteger(show.id))
         .slice(0, 12)
         .map(show => ({ source: 'tvmaze', id: String(show.id), title: str(show.name, 200) ?? '', year: yearOf(show.premiered), overview: (stripHtml(show.summary) ?? '').slice(0, 300) }));
+    },
+
+    async lookup(kind: Kind, ids: ExternalIds): Promise<string | null> {
+      if (kind !== 'show') return null;
+      if (ids.tvmaze) return ids.tvmaze;
+      // /lookup redirects to the show, so the answer is the show itself.
+      for (const [source, value] of [['imdb', ids.imdb], ['thetvdb', ids.tvdb]] as const) {
+        if (!value) continue;
+        const show = (await call(`/lookup/shows?${source}=${value}`)) as Show | null;
+        if (show && Number.isSafeInteger(show.id)) return String(show.id);
+      }
+      return null;
     },
 
     async details(kind: Kind, id: string): Promise<Details | null> {
