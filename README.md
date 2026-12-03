@@ -23,6 +23,7 @@ A self-hosted media server for your movies and TV shows. Point it at your folder
 - **Movies and TV libraries,** scanned on startup, on a schedule, and on demand.
 - **Metadata with zero setup:** TVmaze (shows) and Wikidata + Wikipedia (movies) need no API key. They supply artwork, descriptions, genres, ratings, age ratings, cast, and episode titles and stills. Add a TMDB key and TMDB is tried first, with the free sources as fallback. Local `poster.jpg`/`fanart.jpg` files always win. Titles no source has a backdrop for get one taken from the video itself.
 - **Cast with photos and person pages:** click an actor to see their age, birth date and place, a short bio from Wikipedia or TMDB, the titles you have with them, and what else they're known for.
+- **Collections:** movies from the same series (The Matrix films, the Toy Story films) are grouped automatically, from TMDB or Wikidata. Each collection has its own page with the films in release order, how many you've watched, and a button for the next one.
 - **Fix match** for when TMDB picks the wrong title. Your choice survives rescans.
 
 **On every device**
@@ -56,7 +57,7 @@ See [SECURITY.md](SECURITY.md) for the full threat model.
    docker logs kino
    ```
 
-4. Open `http://SERVER-IP:8096`, enter the setup code, and create your admin account.
+4. Open `http://SERVER-IP:8092`, enter the setup code, and create your admin account.
 5. Go to **Settings → Libraries** and add `/media/movies` (Movies) and `/media/tv` (TV Shows). Use the paths *as the container sees them*.
 
 To update, run `docker compose pull && docker compose up -d` (or `docker compose build` if building locally). The database upgrades itself.
@@ -89,7 +90,7 @@ Set `HTTPS=true`, which turns on Secure cookies and HSTS, and `TRUST_PROXY=true`
 | `VIDEO_ARTWORK` | `true` | When no source has a backdrop or episode still, take the most detailed of a few frames from the video. |
 | `RENDER_DEVICE` | `/dev/dri/renderD128` | GPU device for VA-API and Quick Sync. |
 | `SCAN_INTERVAL_MINUTES` | `60` | How often libraries are rescanned. `0` turns this off. |
-| `PORT` | `8096` | Port inside the container. |
+| `PORT` | `8092` | Port inside the container. |
 | `DATA_DIR` | `/config` | Database, artwork and settings. |
 | `TRANSCODE_DIR` | `/transcodes` | Temporary conversion files. They are deleted when playback stops. |
 
@@ -120,7 +121,7 @@ Needs Node.js 24 or newer; install ffmpeg to run the conversion test locally.
 ```sh
 npm install
 npm run build        # builds the web app into web/dist
-npm run dev          # server on http://localhost:8096, restarts on changes
+npm run dev          # server on http://localhost:8092, restarts on changes
 npm run dev:web      # optional: hot-reloading UI on http://localhost:5173 (proxies /api)
 npm test             # API, security, playback, metadata and parser tests
 npm run typecheck
@@ -143,7 +144,7 @@ The web app is React in `web/src`. Pages are in `pages/` and the custom player i
 1. **Keyframe-aware remuxing:** when only the container or audio needs changing, copy the video instead of re-encoding it.
 2. **Hardware tone mapping** (OpenCL/VPP) to take HDR conversion off the CPU on GPU servers.
 3. **Profiles:** avatars and quick switching between people on one device.
-4. **Collections, NFO files, and trailers.**
+4. **NFO files and trailers.**
 5. **Music and audiobooks** libraries.
 6. **Watch together:** synchronized playback with friends.
 7. **Intro and credits skipping.**

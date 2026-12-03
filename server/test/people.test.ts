@@ -90,6 +90,8 @@ test('the cast links to people, with photos where the source has one', async () 
   const photo = await fetch(server.base + cast[0]!.photo!, { headers: { cookie: admin.cookie } });
   assert.equal(photo.status, 200);
   assert.equal(photo.headers.get('content-type'), 'image/jpeg');
+  assert.match(cast[0]!.photo!, /\/photo\?v=[0-9a-f]{12}$/, 'the URL changes when the photo does');
+  assert.equal(photo.headers.get('cache-control'), 'private, max-age=31536000, immutable');
 });
 
 test('a person page has birth details, a Wikipedia bio matched by birth date, the library and other work', async () => {

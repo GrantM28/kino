@@ -18,6 +18,7 @@
  * An item is marked checked once a lookup completes (found or not); a network
  * failure leaves it unchecked so the next scan retries it.
  */
+import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { Db } from './db.ts';
@@ -117,8 +118,8 @@ export class MetadataService {
     return this.providers.map(({ name, label, kinds }) => ({ name, label, kinds }));
   }
 
-  /** Looks up every movie and show not checked yet. */
-  async refreshPending(libraryId?: number): Promise<void> {
+  /** Looks up every movie and show not checked yet; returns how many were put off by a source being unreachable or busy. */
+  async refreshPending(libraryId?: number): Promise<number> {
     await fs.mkdir(this.imageDir, { recursive: true });
     const rows = this.db
       .prepare(
@@ -127,17 +128,23 @@ export class MetadataService {
          WHERE i.kind IN ('movie', 'show') AND i.metadata_checked_at IS NULL ${libraryId ? 'AND i.library_id = ?' : ''}`,
       )
       .all(...(libraryId ? [libraryId] : [])) as unknown as PendingItem[];
+    let deferred = 0;
     for (const item of rows) {
       try {
         await this.refreshItem(item);
         this.markChecked(item.id);
       } catch (error) {
-        if (!(error instanceof NetworkError)) {
+        if (error instanceof NetworkError) {
+          // Left unchecked, so it is tried again shortly.
+          console.warn(`[metadata] ${item.title}: ${error.message}; will try again`);
+          deferred++;
+        } else {
           console.warn(`[metadata] ${item.title}: ${(error as Error).message}`);
           this.markChecked(item.id);
         }
       }
     }
+    return deferred;
   }
 
   private markChecked(id: number): void {
@@ -210,14 +217,14 @@ export class MetadataService {
       ).get(item.id) as { path: string | null; duration: number | null } | undefined;
       if (source?.path && source.duration) {
         const name = `${item.id}-backdrop-frame.jpg`;
-        if (await bestFrame(this.frameFfmpeg, source.path, source.duration, path.join(this.imageDir, name), 1280, [0.22, 0.38, 0.52, 0.67])) this.setImage(item.id, 'backdrop', name);
+        if (await bestFrame(this.frameFfmpeg, source.path, source.duration, path.join(this.imageDir, name), 1280, [0.22, 0.38, 0.52, 0.67])) this.setImage(item.id, 'backdrop', await this.fingerprint(name));
       }
     }
     if (item.kind !== 'show') return;
     const episodes = this.db.prepare("SELECT id, path, duration FROM items WHERE parent_id = ? AND kind = 'episode' AND poster IS NULL AND path IS NOT NULL AND duration IS NOT NULL").all(item.id) as { id: number; path: string; duration: number }[];
     for (const episode of episodes) {
       const name = `${episode.id}-still-frame.jpg`;
-      if (await bestFrame(this.frameFfmpeg, episode.path, episode.duration, path.join(this.imageDir, name), 480, [0.3, 0.5])) this.setImage(episode.id, 'poster', name);
+      if (await bestFrame(this.frameFfmpeg, episode.path, episode.duration, path.join(this.imageDir, name), 480, [0.3, 0.5])) this.setImage(episode.id, 'poster', await this.fingerprint(name));
     }
   }
 
@@ -225,7 +232,7 @@ export class MetadataService {
     const { title, year } = fileTitle(item);
     this.db.prepare(
       `UPDATE items SET metadata_source = NULL, metadata_id = NULL, tmdb_id = NULL, title = ?, sort_title = ?, year = ?, overview = NULL, genres = NULL,
-       rating = NULL, content_rating = NULL, tagline = NULL, cast_members = NULL${keepPoster ? '' : ', poster = NULL'}${keepBackdrop ? '' : ', backdrop = NULL'} WHERE id = ?`,
+       rating = NULL, content_rating = NULL, tagline = NULL, cast_members = NULL, collection_id = NULL${keepPoster ? '' : ', poster = NULL'}${keepBackdrop ? '' : ', backdrop = NULL'} WHERE id = ?`,
     ).run(title, sortTitle(title), year, item.id);
   }
 
@@ -248,6 +255,20 @@ export class MetadataService {
       JSON.stringify(details.cast),
       itemId,
     );
+    this.setCollection(itemId, details);
+  }
+
+  /** Files the movie under its film series, and drops collections no title belongs to any more. */
+  private setCollection(itemId: number, details: Details): void {
+    let collectionId: number | null = null;
+    if (details.collection) {
+      collectionId = (this.db.prepare(
+        `INSERT INTO collections (source, source_id, name) VALUES (?, ?, ?)
+         ON CONFLICT (source, source_id) DO UPDATE SET name = excluded.name RETURNING id`,
+      ).get(details.source, details.collection.id, details.collection.name) as { id: number }).id;
+    }
+    this.db.prepare('UPDATE items SET collection_id = ? WHERE id = ?').run(collectionId, itemId);
+    this.db.exec('DELETE FROM collections WHERE id NOT IN (SELECT collection_id FROM items WHERE collection_id IS NOT NULL)');
   }
 
   private async refreshEpisodes(showId: number, provider: Provider, sourceId: string): Promise<void> {
@@ -328,7 +349,27 @@ export class MetadataService {
     if (bytes.length > MAX_IMAGE_BYTES || bytes.length === 0) return null;
     const name = `${baseName}${extension}`;
     await fs.writeFile(path.join(this.imageDir, name), bytes);
-    return name;
+    return this.fingerprint(name);
+  }
+
+  /**
+   * Renames a freshly written image to include a hash of its contents
+   * (`12-poster.3f9a0c41b2d7.jpg`) and deletes the versions it replaces. A
+   * changed image gets a new URL, so browsers can cache images for good and
+   * still show new artwork straight after a fix-match or refresh.
+   */
+  private async fingerprint(name: string): Promise<string> {
+    const extension = path.extname(name);
+    const base = name.slice(0, -extension.length);
+    const hash = createHash('sha256').update(await fs.readFile(path.join(this.imageDir, name))).digest('hex').slice(0, 12);
+    const final = `${base}.${hash}${extension}`;
+    await fs.rename(path.join(this.imageDir, name), path.join(this.imageDir, final));
+    // Base names are Kino's own (`12-poster`, `person-7`): letters, digits and dashes only.
+    const older = /^[\w-]+$/.test(base) ? new RegExp(`^${base}(\\.[0-9a-f]{12})?\\.(jpg|jpeg|png|webp)$`, 'i') : null;
+    for (const entry of older ? await fs.readdir(this.imageDir) : []) {
+      if (entry !== final && older!.test(entry)) await fs.rm(path.join(this.imageDir, entry), { force: true });
+    }
+    return final;
   }
 
   // ---- People -----------------------------------------------------------------
@@ -394,7 +435,7 @@ export class MetadataService {
   private async copyLocal(file: string, baseName: string): Promise<string> {
     const name = `${baseName}${path.extname(file).toLowerCase()}`;
     await fs.copyFile(file, path.join(this.imageDir, name));
-    return name;
+    return this.fingerprint(name);
   }
 
   private setImage(id: number, column: 'poster' | 'backdrop', name: string): void {

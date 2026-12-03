@@ -7,7 +7,7 @@ import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
-  becauseYouWatched, byGenre, canSeePerson, continueWatching, getPerson, personPhoto, episodes, genreCounts, getItem, itemExtras, libraryItems, myList, nextEpisode, playableFile, recentlyAdded, saveProgress, search,
+  becauseYouWatched, byGenre, canSeePerson, collectionFor, getCollection, listCollections, continueWatching, getPerson, personPhoto, episodes, genreCounts, getItem, itemExtras, libraryItems, myList, nextEpisode, playableFile, recentlyAdded, saveProgress, search,
   setInList, setWatched, similar,
 } from '../catalog.ts';
 import { canAccess, canSeeLibrary } from '../access.ts';
@@ -118,6 +118,18 @@ export function mediaRoutes(ctx: Context): void {
     sendJson(res, 200, query ? search(db, user, query.slice(0, 100)) : []);
   });
 
+  router.add('GET', '/api/collections', (req, res) => {
+    const { user } = ctx.requireUser(req);
+    sendJson(res, 200, listCollections(db, user));
+  });
+
+  router.add('GET', '/api/collections/:id', (req, res, params) => {
+    const { user } = ctx.requireUser(req);
+    const collection = getCollection(db, user, ctx.idParam(params.id));
+    if (!collection) throw new HttpError(404, 'Not found.');
+    sendJson(res, 200, collection);
+  });
+
   router.add('GET', '/api/items/:id', (req, res, params) => {
     const { user } = ctx.requireUser(req);
     const item = getItem(db, user, ctx.idParam(params.id));
@@ -129,6 +141,7 @@ export function mediaRoutes(ctx: Context): void {
       ...itemExtras(db, item.showId ?? item.id),
       episodes: item.kind === 'show' ? episodes(db, user, item.id) : undefined,
       similar: item.kind === 'episode' ? undefined : similar(db, user, item.id),
+      collection: item.kind === 'movie' ? collectionFor(db, user, item.id) : undefined,
       next: item.kind === 'episode' ? nextEpisode(db, user, item.id) : undefined,
       subtitles: item.kind === 'show' ? undefined : [
         ...listSubtitles(db, item.id),
@@ -313,16 +326,21 @@ export function mediaRoutes(ctx: Context): void {
     const { user } = ctx.requireUser(req);
     const id = ctx.idParam(params.id);
     const photo = canSeePerson(db, user, id) ? personPhoto(db, id) : null;
-    if (!photo || !/^person-\d{1,12}\.(jpg|png|webp)$/.test(photo)) throw new HttpError(404, 'Not found.');
-    await sendFile(req, res, path.join(ctx.metadata.imagesPath, photo), 'private, max-age=86400');
+    if (!photo || !/^person-\d{1,12}(\.[0-9a-f]{12})?\.(jpg|png|webp)$/.test(photo)) throw new HttpError(404, 'Not found.');
+    await sendFile(req, res, path.join(ctx.metadata.imagesPath, photo), imageCaching(photo));
   });
 
   router.add('GET', '/api/images/:name', async (req, res, params) => {
     const { user } = ctx.requireUser(req);
-    const name = /^(\d{1,12})-[\w-]{1,60}\.(jpg|jpeg|png|webp)$/i.exec(params.name ?? '');
+    const name = /^(\d{1,12})-[\w-]{1,60}(\.[0-9a-f]{12})?\.(jpg|jpeg|png|webp)$/i.exec(params.name ?? '');
     if (!name) throw new HttpError(404, 'Not found.');
     // Artwork is named after its item, so it is as private as the item.
     requireAccess(user, Number(name[1]));
-    await sendFile(req, res, path.join(ctx.metadata.imagesPath, params.name!), 'private, max-age=86400');
+    await sendFile(req, res, path.join(ctx.metadata.imagesPath, params.name!), imageCaching(params.name!));
   });
+}
+
+/** Images named with a hash of their contents never change, so browsers may keep them; older names are rechecked daily. */
+function imageCaching(name: string): string {
+  return /\.[0-9a-f]{12}\.\w+$/.test(name) ? 'private, max-age=31536000, immutable' : 'private, max-age=86400';
 }

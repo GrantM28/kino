@@ -57,7 +57,7 @@ function flag(value: string | undefined): boolean {
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
-  const port = Number(env.PORT ?? 8096);
+  const port = Number(env.PORT ?? 8092);
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('PORT must be between 1 and 65535.');
   const interval = Number(env.SCAN_INTERVAL_MINUTES ?? 60);
   if (!Number.isFinite(interval) || interval < 0) throw new Error('SCAN_INTERVAL_MINUTES must be 0 or more.');

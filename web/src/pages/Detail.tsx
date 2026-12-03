@@ -229,6 +229,14 @@ export function DetailPage({ id, user }: { id: number; user: User }) {
         </section>
       )}
 
+      {detail.collection && (
+        <div className="in-collection">
+          <Row title={`${detail.collection.name} collection`} link={{ to: `/collection/${detail.collection.id}`, label: 'View collection' }}>
+            {detail.collection.items.map(entry => <PosterCard key={entry.id} item={entry} />)}
+          </Row>
+        </div>
+      )}
+
       {!!detail.similar?.length && (
         <div className="more-like-this">
           <Row title="More like this">{detail.similar.map(similar => <PosterCard key={similar.id} item={similar} />)}</Row>

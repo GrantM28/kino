@@ -101,6 +101,13 @@ const SHOW_COUNTS = `,
 
 const image = (name: string | null | undefined): string | null => (name ? `/api/images/${encodeURIComponent(name)}` : null);
 
+/** A person's photo URL, carrying the photo's content hash so a new photo gets a new URL. */
+const personPhotoUrl = (id: number, photo: string | null): string | null => {
+  if (!photo) return null;
+  const version = /\.([0-9a-f]{12})\.\w+$/.exec(photo)?.[1];
+  return `/api/people/${id}/photo${version ? `?v=${version}` : ''}`;
+};
+
 export function playability(file: string | null): Playability | null {
   if (!file) return null;
   const extension = path.extname(file).toLowerCase();
@@ -159,7 +166,7 @@ export function itemExtras(db: Db, id: number): ItemExtras {
   if (linked.length) {
     return {
       tagline: row?.tagline ?? null,
-      cast: linked.map(person => ({ id: person.id, name: person.name, character: person.character, photo: person.photo ? `/api/people/${person.id}/photo` : null })),
+      cast: linked.map(person => ({ id: person.id, name: person.name, character: person.character, photo: personPhotoUrl(person.id, person.photo) })),
       matchLocked: row?.match_locked === 1,
     };
   }
@@ -219,7 +226,7 @@ export function getPerson(db: Db, viewer: User, personId: number): PersonView | 
   return {
     id: row.id,
     name: row.name,
-    photo: row.photo ? `/api/people/${row.id}/photo` : null,
+    photo: personPhotoUrl(row.id, row.photo),
     birthDate: row.birth_date,
     deathDate: row.death_date,
     birthplace: row.birthplace,
@@ -417,4 +424,43 @@ export function becauseYouWatched(db: Db, viewer: User, limit = 20): { basedOn: 
     .filter(item => (item.kind === 'show' ? !(item.unwatched === 0 && (item.episodeCount ?? 0) > 0) : !item.progress?.watched))
     .slice(0, limit);
   return items.length ? { basedOn: { id: base.id, title: base.title }, items } : null;
+}
+
+export interface CollectionView {
+  id: number;
+  name: string;
+  /** The movies in it this viewer may see, in release order. */
+  items: ItemView[];
+  poster: string | null;
+  backdrop: string | null;
+}
+
+/**
+ * A film series as this viewer sees it: only movies they may see, oldest
+ * first. A collection is only worth showing with at least two of them, so
+ * with fewer it is null, as if it didn't exist.
+ */
+export function getCollection(db: Db, viewer: User, id: number): CollectionView | null {
+  const row = db.prepare('SELECT id, name FROM collections WHERE id = ?').get(id) as { id: number; name: string } | undefined;
+  if (!row) return null;
+  const items = (db
+    .prepare(`${SELECT} WHERE i.collection_id = :collection AND i.kind = 'movie'${scopeSql(viewer)} ORDER BY i.year IS NULL, i.year, i.sort_title`)
+    .all({ user: viewer.id, collection: id }) as unknown as Row[]).map(view);
+  if (items.length < 2) return null;
+  return { id: row.id, name: row.name, items, poster: items.find(item => item.poster)?.poster ?? null, backdrop: items.find(item => item.backdrop)?.backdrop ?? null };
+}
+
+/** The collection a movie belongs to, if the viewer can see it. */
+export function collectionFor(db: Db, viewer: User, itemId: number): CollectionView | null {
+  const row = db.prepare("SELECT collection_id FROM items WHERE id = ? AND kind = 'movie'").get(itemId) as { collection_id: number | null } | undefined;
+  return row?.collection_id ? getCollection(db, viewer, row.collection_id) : null;
+}
+
+/** Every collection the viewer can see, by name. */
+export function listCollections(db: Db, viewer: User): CollectionView[] {
+  const ids = db.prepare('SELECT id FROM collections').all() as { id: number }[];
+  return ids
+    .map(row => getCollection(db, viewer, row.id))
+    .filter((collection): collection is CollectionView => !!collection)
+    .sort((a, b) => normalizeTitle(a.name).localeCompare(normalizeTitle(b.name)));
 }

@@ -75,7 +75,7 @@ test('TMDB details fill in the title, overview, genres, rating, age rating, tagl
   assert.deepEqual(movie.genres, ['Action', 'Science Fiction']);
   assert.equal(movie.rating, 8.2);
   assert.equal(movie.contentRating, 'R');
-  assert.match(movie.poster, /^\/api\/images\/\d+-poster\.png$/);
+  assert.match(movie.poster, /^\/api\/images\/\d+-poster\.[0-9a-f]{12}\.png$/);
   const detail = (await admin.call('GET', `/api/items/${movie.id}`)).data;
   assert.equal(detail.tagline, 'Welcome to the Real World.');
   assert.deepEqual({ name: detail.cast[0].name, character: detail.cast[0].character }, { name: 'Keanu Reeves', character: 'Neo' });

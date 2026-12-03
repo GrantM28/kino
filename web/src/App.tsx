@@ -8,6 +8,7 @@ import { api, type Preferences, setUnauthorizedHandler, type Status, type User }
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { NavBar } from './components/NavBar';
 import { AuthPage } from './pages/Auth';
+import { CollectionPage, CollectionsPage } from './pages/Collection';
 import { DetailPage } from './pages/Detail';
 import { HomePage } from './pages/Home';
 import { LibraryPage } from './pages/Library';
@@ -56,6 +57,8 @@ export function App() {
   let page;
   if (path.startsWith('/watch/')) page = <PlayerPage key={location} id={id('/watch/')} />;
   else if (path.startsWith('/library/')) page = <LibraryPage key={path} id={id('/library/')} />;
+  else if (path.startsWith('/collection/')) page = <CollectionPage key={path} id={id('/collection/')} />;
+  else if (path === '/collections') page = <CollectionsPage />;
   else if (path.startsWith('/person/')) page = <PersonPage key={path} id={id('/person/')} />;
   else if (path.startsWith('/item/')) page = <DetailPage key={path} id={id('/item/')} user={user} />;
   else if (path === '/search') page = <SearchPage key={location} />;

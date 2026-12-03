@@ -279,15 +279,15 @@ test('titles without artwork get a detailed frame from the video, not a black on
     await client.call('POST', '/api/libraries', { name: 'TV', kind: 'shows', path: path.dirname(shows) });
     await server.app.libraries.idle();
     const movie = (await client.call('GET', '/api/search?q=untitled')).data[0];
-    assert.match(movie.backdrop, /backdrop-frame\.jpg$/);
+    assert.match(movie.backdrop, /backdrop-frame\.[0-9a-f]{12}\.jpg$/);
     const image = Buffer.from(await (await fetch(server.base + movie.backdrop, { headers: { cookie: client.cookie } })).arrayBuffer());
     const black = path.join(media, 'black.jpg');
     execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', 'color=c=black:s=1280x720', '-frames:v', '1', '-q:v', '3', black]);
     assert.ok(image.length > fs.statSync(black).size * 5, 'the kept frame has far more detail than a black one');
     const show = (await client.call('GET', '/api/search?q=home')).data[0];
     const [episode] = (await client.call('GET', `/api/items/${show.id}`)).data.episodes;
-    assert.match(episode.poster, /still-frame\.jpg$/);
-    assert.match(show.backdrop, /backdrop-frame\.jpg$/);
+    assert.match(episode.poster, /still-frame\.[0-9a-f]{12}\.jpg$/);
+    assert.match(show.backdrop, /backdrop-frame\.[0-9a-f]{12}\.jpg$/);
   } finally {
     await server.close();
     fs.rmSync(media, { recursive: true, force: true });
