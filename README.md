@@ -57,7 +57,7 @@ See [SECURITY.md](SECURITY.md) for the full threat model.
    docker logs kino
    ```
 
-4. Open `http://SERVER-IP:8096`, enter the setup code, and create your admin account.
+4. Open `http://SERVER-IP:8092`, enter the setup code, and create your admin account.
 5. Go to **Settings → Libraries** and add `/media/movies` (Movies) and `/media/tv` (TV Shows). Use the paths *as the container sees them*.
 
 To update, run `docker compose pull && docker compose up -d` (or `docker compose build` if building locally). The database upgrades itself.
@@ -90,7 +90,7 @@ Set `HTTPS=true`, which turns on Secure cookies and HSTS, and `TRUST_PROXY=true`
 | `VIDEO_ARTWORK` | `true` | When no source has a backdrop or episode still, take the most detailed of a few frames from the video. |
 | `RENDER_DEVICE` | `/dev/dri/renderD128` | GPU device for VA-API and Quick Sync. |
 | `SCAN_INTERVAL_MINUTES` | `60` | How often libraries are rescanned. `0` turns this off. |
-| `PORT` | `8096` | Port inside the container. |
+| `PORT` | `8092` | Port inside the container. |
 | `DATA_DIR` | `/config` | Database, artwork and settings. |
 | `TRANSCODE_DIR` | `/transcodes` | Temporary conversion files. They are deleted when playback stops. |
 
@@ -121,7 +121,7 @@ Needs Node.js 24 or newer; install ffmpeg to run the conversion test locally.
 ```sh
 npm install
 npm run build        # builds the web app into web/dist
-npm run dev          # server on http://localhost:8096, restarts on changes
+npm run dev          # server on http://localhost:8092, restarts on changes
 npm run dev:web      # optional: hot-reloading UI on http://localhost:5173 (proxies /api)
 npm test             # API, security, playback, metadata and parser tests
 npm run typecheck

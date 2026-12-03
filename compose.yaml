@@ -1,4 +1,4 @@
-# Run with: docker compose up -d   (then open http://SERVER-IP:8096)
+# Run with: docker compose up -d   (then open http://SERVER-IP:8092)
 # On first start, get the setup code with: docker logs kino
 services:
   kino:
@@ -8,7 +8,7 @@ services:
     container_name: kino
     restart: unless-stopped
     ports:
-      - "8096:8096"
+      - "8092:8092"
     environment:
       # Optional. Metadata works without it (TVmaze for shows, Wikipedia for movies); a free TMDB key
       # (https://www.themoviedb.org/settings/api) adds TMDB in front of those.
