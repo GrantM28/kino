@@ -104,16 +104,25 @@ export function nfoContentRating(value: string | null): string | null {
 
 /** Reads NFO text. Null when it is neither recognizable XML nor a URL NFO with an id. */
 export function parseNfo(content: string): NfoData | null {
-  const xml = content.replace(/<!--[\s\S]*?-->/g, '').replace(/<!DOCTYPE[^>[]*(\[[\s\S]*?\])?\s*>/gi, '');
+  // Comments are removed until none are left, so removing one can't form another.
+  let xml = content;
+  for (let previous = ''; previous !== xml;) {
+    previous = xml;
+    xml = xml.replace(/<!--[\s\S]*?-->/g, '');
+  }
+  xml = xml.replace(/<!DOCTYPE[^>[]*(\[[\s\S]*?\])?\s*>/gi, '');
   const root = /<(movie|tvshow|episodedetails)[\s>]/i.exec(xml);
   if (!root) {
     // A URL NFO: just a link to the title's page.
     const ids = cleanIds({ imdb: IMDB.exec(content)?.[1], tmdb: /themoviedb\.org\/(?:movie|tv)\/(\d+)/.exec(content)?.[1] });
     return Object.keys(ids).length ? { kind: null, title: null, year: null, plot: null, tagline: null, contentRating: null, genres: [], rating: null, cast: [], ids } : null;
   }
-  const kind = ({ movie: 'movie', tvshow: 'show', episodedetails: 'episode' } as const)[root[1]!.toLowerCase() as 'movie' | 'tvshow' | 'episodedetails'];
+  // The tag is one of three fixed names, never text from the file, before it goes into a pattern.
+  const name = root[1]!.toLowerCase();
+  const tag = name === 'movie' ? 'movie' : name === 'tvshow' ? 'tvshow' : 'episodedetails';
+  const kind = tag === 'movie' ? 'movie' : tag === 'tvshow' ? 'show' : 'episode';
   // Only the first root element; a multi-episode file's later entries are ignored.
-  const body = elements(xml, root[1]!)[0]?.[1] ?? '';
+  const body = elements(xml, tag)[0]?.[1] ?? '';
   // Actor and set blocks hold their own <name>/<title>, so fields are read with them removed.
   const actors = elements(body, 'actor');
   const own = body.replace(/<(actor|set|ratings|fileinfo|thumb|fanart)(\s[^>]*)?>[\s\S]*?<\/\1\s*>/gi, '');
@@ -174,9 +183,15 @@ export async function readNfo(kind: 'movie' | 'show' | 'episode', file: string |
   for (const candidate of nfoCandidates(kind, file, ownFolder)) {
     let content: string;
     try {
-      const stat = await fs.stat(candidate);
-      if (!stat.isFile() || stat.size > MAX_NFO_BYTES) continue;
-      content = await fs.readFile(candidate, 'utf8');
+      // Checked and read through one handle, so the file checked is the file read.
+      const handle = await fs.open(candidate, 'r');
+      try {
+        const stat = await handle.stat();
+        if (!stat.isFile() || stat.size > MAX_NFO_BYTES) continue;
+        content = await handle.readFile('utf8');
+      } finally {
+        await handle.close();
+      }
     } catch {
       continue;
     }
