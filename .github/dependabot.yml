@@ -7,6 +7,11 @@ updates:
     groups:
       web:
         patterns: ["*"]
+    ignore:
+      # Node's type definitions follow the Node version Kino runs on (the
+      # Dockerfile's LTS line), so they move with it, not ahead of it.
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: docker
     directory: /
     schedule:

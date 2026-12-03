@@ -15,10 +15,13 @@ import type { User } from '../auth.ts';
 import type { Context } from '../context.ts';
 import { HttpError, readJson, sendFile, sendJson } from '../http.ts';
 import { cleanCapabilities, decidePlayback, defaultAudioOrder, type Quality } from '../playback.ts';
+import { keyframeSegments } from '../transcode.ts';
 import { Semaphore } from '../security.ts';
 import { listSubtitles, readAsVtt, subtitlePath } from '../subtitles.ts';
 
 const QUALITIES: Quality[] = ['auto', 'original', '1080p', '720p', '480p'];
+// How long a first play waits for a file's key frames before re-encoding instead of copying.
+const COPY_WAIT_MS = 8000;
 const extracting = new Semaphore(2, 20);
 
 export function mediaRoutes(ctx: Context): void {
@@ -202,6 +205,11 @@ export function mediaRoutes(ctx: Context): void {
       sendJson(res, 200, { mode: 'direct', url: `/api/items/${file.id}/stream`, reasons: [], audio: decision.audioOrder });
       return;
     }
+    // Copying the video needs its key frames. The first play of a file reads them
+    // (seconds, at disk speed); if that takes too long this time, the video is
+    // re-encoded instead and the next play copies.
+    const keyframes = decision.copyVideo && file.info.duration ? await ctx.keyframes.lookup(file, COPY_WAIT_MS) : null;
+    const copyStarts = keyframes ? keyframeSegments(keyframes, file.info.duration!) : null;
     const session = await transcoder.start({
       userId: user.id,
       username: user.username,
@@ -212,8 +220,9 @@ export function mediaRoutes(ctx: Context): void {
       audioOrder: decision.audioOrder,
       target: decision.target!,
       reasons: decision.reasons,
+      copyStarts,
     });
-    sendJson(res, 200, { mode: 'hls', url: session.playlist, sessionId: session.sessionId, reasons: decision.reasons, audio: decision.audioOrder, height: decision.target!.height });
+    sendJson(res, 200, { mode: 'hls', url: session.playlist, sessionId: session.sessionId, reasons: decision.reasons, audio: decision.audioOrder, height: decision.target!.height, videoCopied: !!copyStarts });
   });
 
   router.add('GET', '/api/transcode/:session/:file', async (req, res, params) => {

@@ -9,6 +9,11 @@
  * video codec, bit depth, or audio codec won't play, when a lower quality was
  * asked for, or when a non-default audio track was picked (browsers can't
  * switch audio tracks in a single file).
+ *
+ * When only the container or the audio is the problem and the video is
+ * 8-bit H.264 the browser decodes, the conversion copies the video as it is
+ * and converts only the audio: no quality is lost and it costs the server
+ * almost nothing.
  */
 import path from 'node:path';
 import type { MediaInfo } from './probe.ts';
@@ -50,6 +55,8 @@ export interface PlaybackDecision {
   audioOrder: number | null;
   /** Target output height and video bitrate when converting. */
   target: QualityLevel | null;
+  /** Converting can keep the video stream as it is (H.264 into HLS), changing only the container and audio. */
+  copyVideo: boolean;
 }
 
 // ffprobe's `format_name` lists every container the demuxer covers.
@@ -81,7 +88,7 @@ export function decidePlayback(file: string, info: MediaInfo | null, request: Pl
   const caps = request.capabilities;
   if (!info) {
     // Nothing is known about the file (no ffprobe); let the browser try it.
-    return { mode: 'direct', reasons: [], audioOrder: null, target: null };
+    return { mode: 'direct', reasons: [], audioOrder: null, target: null, copyVideo: false };
   }
   const reasons: string[] = [];
   const container = containerOf(file, info);
@@ -113,12 +120,15 @@ export function decidePlayback(file: string, info: MediaInfo | null, request: Pl
       target = level;
     }
   }
+  // A lower quality needs re-encoding; so does anything but 8-bit SDR H.264, the
+  // one codec every browser plays from HLS's MPEG-TS segments.
+  const copyVideo = !!video && reasons.length > 0 && !target && VIDEO_CODEC_NAMES[video.codec] === 'h264' && video.bitDepth <= 8 && !video.hdr && caps.videoCodecs.includes('h264');
   if (reasons.length && !target) {
     // Convert at the source's size, with a bitrate generous enough to look like it.
     const height = Math.min(sourceHeight || 1080, 2160);
     target = { height, videoBitrate: height > 1080 ? 20_000_000 : height > 720 ? 10_000_000 : height > 480 ? 5_000_000 : 2_500_000 };
   }
-  return { mode: reasons.length ? 'transcode' : 'direct', reasons, audioOrder, target };
+  return { mode: reasons.length ? 'transcode' : 'direct', reasons, audioOrder, target, copyVideo };
 }
 
 /** Reads and sanitizes capabilities a browser sent; unknown values are dropped. */
