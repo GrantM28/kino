@@ -1,4 +1,5 @@
 /** Starts a Kino server on a random port against a temporary folder, with a cookie-keeping client. */
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import os from 'node:os';
@@ -7,8 +8,30 @@ import { type App, createApp } from '../src/app.ts';
 import { loadConfig } from '../src/config.ts';
 import { retryTiming } from '../src/providers/types.ts';
 
-/** Bytes that start like a JPEG, for stand-in image servers: Kino only saves real image data. */
-export const FAKE_JPEG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.from('stand-in image')]);
+/** Whether ffmpeg is installed: CI and the Docker build have it, so every test runs there. */
+export const hasFfmpeg = (() => {
+  try {
+    execFileSync('ffmpeg', ['-hide_banner', '-version'], { stdio: 'ignore' });
+    return true;
+  } catch {
+    return false;
+  }
+})();
+
+/**
+ * A small real image for stand-in image servers. Kino stores artwork only as
+ * ffmpeg's re-encoding of it, so without ffmpeg this is just the format's
+ * signature and no artwork gets saved.
+ */
+function testImage(codec: 'mjpeg' | 'png'): Uint8Array<ArrayBuffer> {
+  if (!hasFfmpeg) return new Uint8Array(codec === 'png' ? [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a] : [0xff, 0xd8, 0xff, 0xe0]);
+  return execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', 'color=c=orange:s=64x96', '-frames:v', '1', '-c:v', codec, '-f', 'image2pipe', 'pipe:1']);
+}
+export const TEST_JPEG = testImage('mjpeg');
+export const TEST_PNG = testImage('png');
+
+/** Settings for suites that check artwork: the real ffmpeg where there is one, with nothing else that would use it. */
+export const ARTWORK_ENV: Record<string, string> = hasFfmpeg ? { FFMPEG_PATH: 'ffmpeg', VIDEO_ARTWORK: 'false', TRICKPLAY: 'false' } : {};
 
 // Stand-in metadata services answer instantly; no pacing or waits between retries.
 retryTiming.gapMs = 0;

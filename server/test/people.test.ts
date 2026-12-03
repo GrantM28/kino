@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
-import { type Client, FAKE_JPEG, startServer, type TestServer } from './helpers.ts';
+import { ARTWORK_ENV, type Client, hasFfmpeg, startServer, TEST_JPEG, type TestServer } from './helpers.ts';
 
 const realFetch = globalThis.fetch;
 const JPEG = { 'content-type': 'image/jpeg' };
@@ -57,7 +57,7 @@ before(() => {
     }
     if (url.hostname === 'www.wikidata.org' && url.searchParams.get('action') === 'wbgetentities') return Response.json({ entities: { Q99: { labels: { en: { value: 'Santa Cruz' } } } } });
     if (url.hostname === 'en.wikipedia.org' && url.pathname.endsWith('/Adam_Scott_(actor)')) return Response.json({ extract: 'Adam Scott is an American actor and comedian.' });
-    if (url.hostname === 'static.tvmaze.com') return new Response(FAKE_JPEG, { headers: JPEG });
+    if (url.hostname === 'static.tvmaze.com') return new Response(TEST_JPEG, { headers: JPEG });
     if (url.hostname === '127.0.0.1') return realFetch(input, init);
     return new Response('not found', { status: 404 });
   }) as typeof fetch;
@@ -68,7 +68,7 @@ let admin: Client;
 let showId = 0;
 
 before(async () => {
-  server = await startServer({ METADATA_SOURCES: 'tvmaze' });
+  server = await startServer({ METADATA_SOURCES: 'tvmaze', ...ARTWORK_ENV });
   const shows = path.join(server.root, 'tv');
   fs.mkdirSync(path.join(shows, 'Severance (2022)'), { recursive: true });
   fs.writeFileSync(path.join(shows, 'Severance (2022)', 'Severance - S01E01.mkv'), 'x');
@@ -86,7 +86,9 @@ after(async () => {
 
 test('the cast links to people, with photos where the source has one', async () => {
   const cast = (await admin.call('GET', `/api/items/${showId}`)).data.cast as { id: number; name: string; photo: string | null }[];
-  assert.deepEqual(cast.map(member => [member.name, !!member.photo]), [['Adam Scott', true], ['Zach Cherry', false]]);
+  // Photos are saved only where ffmpeg can re-encode them.
+  assert.deepEqual(cast.map(member => [member.name, !!member.photo]), [['Adam Scott', hasFfmpeg], ['Zach Cherry', false]]);
+  if (!hasFfmpeg) return;
   const photo = await fetch(server.base + cast[0]!.photo!, { headers: { cookie: admin.cookie } });
   assert.equal(photo.status, 200);
   assert.equal(photo.headers.get('content-type'), 'image/jpeg');
@@ -122,6 +124,6 @@ test('people are only visible through titles the viewer may see', async () => {
   const kid = server.client();
   await kid.call('POST', '/api/login', { username: 'kiddo', password: 'a long viewing pass' });
   assert.equal((await kid.call('GET', `/api/people/${cast[0]!.id}`)).status, 404);
-  assert.equal((await kid.call('GET', cast[0]!.photo)).status, 404);
+  if (cast[0]!.photo) assert.equal((await kid.call('GET', cast[0]!.photo)).status, 404);
   assert.equal((await server.client().call('GET', `/api/people/${cast[0]!.id}`)).status, 401);
 });

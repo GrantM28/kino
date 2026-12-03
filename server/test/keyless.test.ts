@@ -10,7 +10,7 @@ import { after, before, test } from 'node:test';
 import { fileTitle } from '../src/metadata.ts';
 import { genreName, mpaa } from '../src/providers/wikidata.ts';
 import { bestCandidate, normalizeGenres, stripHtml, titleSimilarity } from '../src/providers/types.ts';
-import { type Client, FAKE_JPEG, startServer, type TestServer } from './helpers.ts';
+import { ARTWORK_ENV, type Client, hasFfmpeg, startServer, TEST_JPEG, type TestServer } from './helpers.ts';
 
 const realFetch = globalThis.fetch;
 const calls: string[] = [];
@@ -84,7 +84,7 @@ before(() => {
         break;
       case 'static.tvmaze.com':
       case 'upload.wikimedia.org':
-        return new Response(FAKE_JPEG, { headers: JPEG });
+        return new Response(TEST_JPEG, { headers: JPEG });
       case 'evil.example':
         throw new Error('the test must never contact evil.example');
     }
@@ -97,7 +97,7 @@ let server: TestServer;
 let admin: Client;
 
 before(async () => {
-  server = await startServer({ METADATA_SOURCES: 'tmdb,tvmaze,wikidata', TMDB_API_KEY: 'k' });
+  server = await startServer({ METADATA_SOURCES: 'tmdb,tvmaze,wikidata', TMDB_API_KEY: 'k', ...ARTWORK_ENV });
   const write = (file: string) => {
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(file, 'x');
@@ -128,10 +128,13 @@ test('shows get TVmaze details and episode titles when TMDB has no match', async
   assert.deepEqual(show.genres, ['Drama', 'Science Fiction'], 'TVmaze genre names are normalized');
   assert.equal(show.rating, 8.4);
   assert.equal(show.overview, 'Mark leads a team of office workers whose memories have been surgically divided.');
-  assert.match(show.poster, /^\/api\/images\/\d+-poster\.[0-9a-f]{12}\.jpg$/, 'named with a hash of the image');
-  const poster = await fetch(server.base + show.poster, { headers: { cookie: admin.cookie } });
-  assert.equal(poster.status, 200);
-  assert.equal(poster.headers.get('cache-control'), 'private, max-age=31536000, immutable', 'a new image gets a new name, so this one can be kept');
+  // Artwork is saved only where ffmpeg can re-encode it.
+  if (hasFfmpeg) {
+    assert.match(show.poster, /^\/api\/images\/\d+-poster\.[0-9a-f]{12}\.jpg$/, 'named with a hash of the image');
+    const poster = await fetch(server.base + show.poster, { headers: { cookie: admin.cookie } });
+    assert.equal(poster.status, 200);
+    assert.equal(poster.headers.get('cache-control'), 'private, max-age=31536000, immutable', 'a new image gets a new name, so this one can be kept');
+  }
   assert.equal(show.backdrop, null, 'artwork from a host off the allow-list is never fetched');
   const detail = (await admin.call('GET', `/api/items/${show.id}`)).data;
   assert.deepEqual(detail.cast.map(({ name, character }: { name: string; character: string | null }) => ({ name, character })), [{ name: 'Adam Scott', character: 'Mark Scout' }]);
@@ -148,7 +151,7 @@ test('movies get Wikidata facts and the Wikipedia description and poster when TM
   assert.equal(movie.year, 2016);
   assert.deepEqual(movie.genres, ['Science Fiction', 'Drama']);
   assert.equal(movie.contentRating, 'PG-13');
-  assert.match(movie.poster, /^\/api\/images\/\d+-poster\.[0-9a-f]{12}\.jpg$/);
+  if (hasFfmpeg) assert.match(movie.poster, /^\/api\/images\/\d+-poster\.[0-9a-f]{12}\.jpg$/);
   const detail = (await admin.call('GET', `/api/items/${movie.id}`)).data;
   assert.equal(detail.item.overview, 'Arrival is a 2016 science fiction drama film.');
   assert.deepEqual(detail.cast.map(({ name, character }: { name: string; character: string | null }) => ({ name, character })), [{ name: 'Amy Adams', character: 'Louise Banks' }]);
