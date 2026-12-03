@@ -250,6 +250,8 @@ label input, label select { width: 100%; color: var(--text); font-weight: 400; f
 .rows { display: grid; gap: 40px; }
 .row h2 { font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.14em; margin-bottom: 14px; color: var(--text-soft); display: flex; align-items: center; gap: 12px; }
 .row h2::after { content: ''; flex: 1; height: 1px; background: var(--line); }
+.row-link { order: 2; font-size: 0.72rem; letter-spacing: 0.12em; color: var(--text); white-space: nowrap; }
+.row-link:hover, .row-link:focus-visible { color: var(--accent); }
 .row-scroll { display: grid; grid-auto-flow: column; grid-auto-columns: var(--card-width); gap: 12px; overflow-x: auto; padding: 2px 4vw 12px; margin: -2px -4vw 0; scroll-snap-type: x proximity; scroll-padding: 0 4vw; scrollbar-width: thin; }
 .row-scroll:has(.wide-card) { grid-auto-columns: calc(var(--card-width) * 1.9); }
 .row-scroll > * { scroll-snap-align: start; }
@@ -543,3 +545,26 @@ details summary { cursor: pointer; color: var(--muted); }
   .player-bottom { padding-bottom: calc(12px + env(safe-area-inset-bottom)); }
   .page { padding-bottom: calc(64px + env(safe-area-inset-bottom)); }
 }
+
+/* Collections: film series in release order. */
+.in-collection .row { margin-top: 48px; }
+.collection { position: relative; }
+.collection-head { display: grid; gap: 14px; max-width: 760px; padding: 16vh 0 40px; animation: rise 0.3s var(--ease); }
+.collection-head h1 { font-size: clamp(2.4rem, 6vw, 4.6rem); font-weight: 900; letter-spacing: -0.04em; line-height: 0.95; }
+.collection-head .actions .button { padding: 11px 18px; }
+.collection-progress { display: flex; gap: 3px; max-width: 360px; }
+.collection-progress span { flex: 1; height: 4px; background: var(--line-strong); }
+.collection-progress .done { background: var(--accent); }
+.collection-progress .next { background: var(--text); }
+.collection-list { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(var(--card-width), 1fr)); gap: 28px 12px; border-top: 1px solid var(--line); padding-top: 24px; }
+.collection-number { display: block; font-weight: 900; font-size: 0.78rem; letter-spacing: 0.12em; color: var(--muted); margin-bottom: 8px; font-variant-numeric: tabular-nums; border-bottom: 2px solid var(--line-strong); padding-bottom: 4px; }
+.collection-list li:has(.badge.watched) .collection-number { color: var(--accent); border-color: var(--accent); }
+.collection-card { display: block; min-width: 0; }
+.collection-stack { position: relative; aspect-ratio: 2 / 3; margin-right: 16px; }
+.collection-stack > * { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; outline: 1px solid var(--line-strong); background: var(--surface-2); }
+.collection-stack > :nth-last-child(2) { transform: translate(8px, -8px); }
+.collection-stack > :nth-last-child(3) { transform: translate(16px, -16px); }
+.collection-stack > :last-child { z-index: 1; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45); }
+.collection-card:hover .collection-stack > :last-child, .collection-card:focus-visible .collection-stack > :last-child { outline: 2px solid var(--accent); }
+.collection-card:focus-visible { outline: none; }
+.collection-grid { padding-top: 16px; }

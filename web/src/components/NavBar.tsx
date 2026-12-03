@@ -14,6 +14,7 @@ export const LIBRARIES_CHANGED = 'kino:libraries-changed';
 
 export function NavBar({ user, onSignedOut }: { user: User; onSignedOut: () => void }) {
   const [libraries, setLibraries] = useState<Library[]>([]);
+  const [hasCollections, setHasCollections] = useState(false);
   const [query, setQuery] = useState(() => new URLSearchParams(location.search).get('q') ?? '');
   const [scrolled, setScrolled] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -25,7 +26,10 @@ export function NavBar({ user, onSignedOut }: { user: User; onSignedOut: () => v
   const path = usePath().split('?')[0]!;
 
   useEffect(() => {
-    const load = () => api.libraries().then(setLibraries, () => {});
+    const load = () => {
+      api.libraries().then(setLibraries, () => {});
+      api.collections().then(list => setHasCollections(list.length > 0), () => {});
+    };
     void load();
     window.addEventListener(LIBRARIES_CHANGED, load);
     return () => window.removeEventListener(LIBRARIES_CHANGED, load);
@@ -75,6 +79,7 @@ export function NavBar({ user, onSignedOut }: { user: User; onSignedOut: () => v
           <Icon name={library.kind === 'shows' ? 'tv' : 'film'} size={17} /> {library.name}
         </Link>
       ))}
+      {hasCollections && <Link to="/collections" className={path.startsWith('/collection') ? 'active' : ''}><Icon name="library" size={17} /> Collections</Link>}
     </>
   );
 

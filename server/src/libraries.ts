@@ -38,6 +38,10 @@ export class LibraryManager {
   private running: number | null = null;
   private results = new Map<number, ScanResult & { error?: string }>();
   private idleWaiters: (() => void)[] = [];
+  /** Libraries whose lookups were put off by a busy or unreachable source, and when they will be tried again. */
+  private retries = new Map<number, NodeJS.Timeout>();
+  /** How long to wait before looking up titles a busy source turned away; tests shorten it. */
+  retryDelayMs = 5 * 60_000;
   private roots: string[];
 
   constructor(db: Db, metadata: MetadataService, ffprobePath: string, roots: string[] = []) {
@@ -148,6 +152,12 @@ export class LibraryManager {
     this.scan(id);
   }
 
+  /** Cancels any pending retries; used at shutdown. */
+  stop(): void {
+    for (const timer of this.retries.values()) clearTimeout(timer);
+    this.retries.clear();
+  }
+
   /** Resolves when no scan is running or queued; used by tests and shutdown. */
   idle(): Promise<void> {
     if (this.running === null && this.queue.length === 0) return Promise.resolve();
@@ -166,7 +176,16 @@ export class LibraryManager {
         const result = await scanLibrary(this.db, library, this.ffprobePath);
         this.results.set(id, result);
         console.log(`[scan] ${library.name}: ${result.added} added, ${result.updated} updated, ${result.removed} removed, ${result.skipped.length} skipped in ${Date.now() - started} ms`);
-        await this.metadata.refreshPending(id);
+        const deferred = await this.metadata.refreshPending(id);
+        // A rate limit should not cost an hour: try those titles again in a few minutes.
+        if (deferred && !this.retries.has(id)) {
+          const timer = setTimeout(() => {
+            this.retries.delete(id);
+            this.scan(id);
+          }, this.retryDelayMs);
+          timer.unref();
+          this.retries.set(id, timer);
+        }
       } catch (error) {
         this.results.set(id, { added: 0, updated: 0, removed: 0, skipped: [], error: (error as Error).message });
         console.warn(`[scan] ${library.name}: ${(error as Error).message}`);

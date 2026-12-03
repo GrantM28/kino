@@ -157,6 +157,19 @@ const MIGRATIONS: string[] = [
   -- Fetch cast again so it links to people with photos.
   UPDATE items SET metadata_checked_at = NULL WHERE kind IN ('movie', 'show') AND metadata_id IS NOT NULL;
   `,
+  `
+  CREATE TABLE collections (
+    id INTEGER PRIMARY KEY,
+    source TEXT NOT NULL,
+    source_id TEXT NOT NULL,
+    name TEXT NOT NULL,
+    UNIQUE (source, source_id)
+  );
+  ALTER TABLE items ADD COLUMN collection_id INTEGER REFERENCES collections(id) ON DELETE SET NULL;
+  CREATE INDEX items_collection ON items(collection_id);
+  -- Look movies up again so they join their collections.
+  UPDATE items SET metadata_checked_at = NULL WHERE kind = 'movie' AND metadata_id IS NOT NULL;
+  `,
 ];
 
 export type Db = DatabaseSync;

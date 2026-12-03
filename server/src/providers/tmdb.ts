@@ -3,7 +3,7 @@
  * or a v4 read access token). Movies and shows, with backdrops, ratings and
  * episode stills. Used before the keyless sources when configured.
  */
-import { type Candidate, type Details, type EpisodeDetails, getJson, isoDate, type Kind, type KnownFor, type PersonDetails, type Provider, str, yearOf } from './types.ts';
+import { type Candidate, collectionName, type CollectionRef, type Details, type EpisodeDetails, getJson, isoDate, type Kind, type KnownFor, type PersonDetails, type Provider, str, yearOf } from './types.ts';
 
 const API = 'https://api.themoviedb.org/3';
 const IMAGES = 'https://image.tmdb.org/t/p';
@@ -23,10 +23,16 @@ interface TmdbDetails extends Result {
   poster_path?: string | null;
   backdrop_path?: string | null;
   genres?: { name: string }[];
+  belongs_to_collection?: { id?: number; name?: string } | null;
   credits?: { cast?: { id?: number; name: string; character?: string; profile_path?: string | null }[] };
   aggregate_credits?: { cast?: { id?: number; name: string; profile_path?: string | null; roles?: { character?: string }[] }[] };
   release_dates?: { results?: { iso_3166_1: string; release_dates?: { certification?: string }[] }[] };
   content_ratings?: { results?: { iso_3166_1: string; rating?: string }[] };
+}
+
+function tmdbCollection(value: TmdbDetails['belongs_to_collection']): CollectionRef | null {
+  const name = typeof value?.name === 'string' ? collectionName(value.name) : null;
+  return value && Number.isSafeInteger(value.id) && name ? { id: String(value.id), name } : null;
 }
 
 /** TMDB image paths look like `/abc123.jpg`; anything else is ignored rather than put into a URL. */
@@ -110,6 +116,7 @@ export function tmdbProvider(key: string): Provider {
         })),
         posterUrl: safeImagePath(details.poster_path) ? `${IMAGES}/w500${details.poster_path}` : null,
         backdropUrl: safeImagePath(details.backdrop_path) ? `${IMAGES}/w1280${details.backdrop_path}` : null,
+        collection: kind === 'movie' ? tmdbCollection(details.belongs_to_collection) : null,
       };
     },
 

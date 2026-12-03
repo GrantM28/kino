@@ -142,6 +142,14 @@ export interface AudioTrack {
   isDefault: boolean;
 }
 
+export interface Collection {
+  id: number;
+  name: string;
+  items: Item[];
+  poster: string | null;
+  backdrop: string | null;
+}
+
 export interface ItemDetail {
   item: Item;
   tagline: string | null;
@@ -149,6 +157,7 @@ export interface ItemDetail {
   matchLocked: boolean;
   episodes?: Item[];
   similar?: Item[];
+  collection?: Collection | null;
   next?: Item | null;
   subtitles?: SubtitleTrack[];
   audioTracks?: AudioTrack[];
@@ -259,6 +268,8 @@ export const api = {
   saveProgress: (id: number, position: number, duration: number | null) => request<{ ok: true }>('PUT', `/api/items/${id}/progress`, { position, duration }),
   setWatched: (id: number, watched: boolean) => request<{ ok: true }>('PUT', `/api/items/${id}/watched`, { watched }),
   playback: (id: number, capabilities: Capabilities, quality: Quality, audio: number | null) => request<PlaybackInfo>('POST', `/api/items/${id}/playback`, { capabilities, quality, audio }),
+  collections: () => request<Collection[]>('GET', '/api/collections'),
+  collection: (id: number) => request<Collection>('GET', `/api/collections/${id}`),
   person: (id: number) => request<Person>('GET', `/api/people/${id}`),
   setInList: (id: number, inList: boolean) => request<{ inList: boolean }>('PUT', `/api/items/${id}/list`, { inList }),
   myList: () => request<Item[]>('GET', '/api/mylist'),

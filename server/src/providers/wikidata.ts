@@ -8,7 +8,7 @@
  * Wikidata's language-neutral `mul` label, which many names and titles now use. Wikimedia asks automated clients for a
  * descriptive User-Agent, which {@link getJson} sends.
  */
-import { type Candidate, type Details, getJson, isoDate, type Kind, type KnownFor, normalizeTitle, type PersonDetails, type Provider, str, yearOf } from './types.ts';
+import { type Candidate, collectionName, type Details, getJson, isoDate, type Kind, type KnownFor, normalizeTitle, type PersonDetails, type Provider, str, yearOf } from './types.ts';
 
 const WIKIDATA = 'https://www.wikidata.org';
 const WIKIPEDIA = 'https://en.wikipedia.org/api/rest_v1/page/summary/';
@@ -80,7 +80,7 @@ export async function wikidataPerson(id: string): Promise<PersonDetails | null> 
 
   // Films and series they were cast in, newest first.
   const rows = await sparql(`SELECT ?work ?workLabel ?date ?type WHERE {
-    ?work wdt:P161 wd:${id} . ?work wdt:P31 ?type . VALUES ?type { wd:Q11424 wd:Q5398426 }
+    ?work wdt:P161|wdt:P725 wd:${id} . ?work wdt:P31 ?type . VALUES ?type { wd:Q11424 wd:Q5398426 }
     OPTIONAL { ?work wdt:P577 ?date }
     SERVICE wikibase:label { bd:serviceParam wikibase:language "en,mul". }
   } ORDER BY DESC(?date) LIMIT 80`);
@@ -143,6 +143,27 @@ async function labels(ids: string[]): Promise<Map<string, string>> {
   return result;
 }
 
+const FILM_SERIES = 'Q24856';
+const LIST_ARTICLE = 'Q13406463';
+
+/**
+ * Which "part of the series" statement is the film series. Films are often
+ * also filed under list articles ("list of Pixar films"), which are not
+ * collections, so those are skipped and a real film series is preferred.
+ */
+export async function filmSeries(ids: string[]): Promise<string | null> {
+  const unique = [...new Set(ids)].filter(id => /^Q\d{1,12}$/.test(id)).slice(0, 10);
+  if (!unique.length) return null;
+  const types = new Map<string, Set<string>>(unique.map(id => [id, new Set<string>()]));
+  for (const row of await sparql(`SELECT ?s ?t WHERE { VALUES ?s { ${unique.map(id => `wd:${id}`).join(' ')} } ?s wdt:P31 ?t }`)) {
+    const series = row.s?.value?.split('/').pop();
+    const type = row.t?.value?.split('/').pop();
+    if (series && type) types.get(series)?.add(type);
+  }
+  const usable = unique.filter(id => !types.get(id)!.has(LIST_ARTICLE));
+  return usable.find(id => types.get(id)!.has(FILM_SERIES)) ?? usable[0] ?? null;
+}
+
 /** "science fiction film" → "Science Fiction"; non-genre labels are dropped. */
 export function genreName(label: string): string | null {
   const cleaned = label.replace(/\s+(film|movie|cinema)$/i, '').replace(/^film\s+/i, '').trim();
@@ -186,10 +207,16 @@ export function wikidataProvider(): Provider {
 
       const genreIds = claims(entity, 'P136').map(claim => itemId(claim.mainsnak?.datavalue?.value)).filter((value): value is string => !!value);
       const ratingIds = claims(entity, 'P1657').map(claim => itemId(claim.mainsnak?.datavalue?.value)).filter((value): value is string => !!value);
-      const castClaims = claims(entity, 'P161').slice(0, 12);
+      // Animated films credit their cast as voice actors (P725) rather than cast members (P161).
+      const castClaims = (claims(entity, 'P161').length ? claims(entity, 'P161') : claims(entity, 'P725')).slice(0, 12);
       const castIds = castClaims.map(claim => itemId(claim.mainsnak?.datavalue?.value));
       const roleIds = castClaims.map(claim => itemId(claim.qualifiers?.P453?.[0]?.datavalue?.value));
-      const names = await labels([...genreIds, ...ratingIds, ...castIds, ...roleIds].filter((value): value is string => !!value));
+      const seriesId = await filmSeries(
+        [...claims(entity, 'P179')].sort((a, b) => Number(b.rank === 'preferred') - Number(a.rank === 'preferred')).map(claim => itemId(claim.mainsnak?.datavalue?.value)).filter((value): value is string => !!value),
+      );
+      const names = await labels([...genreIds, ...ratingIds, ...castIds, ...roleIds, seriesId].filter((value): value is string => !!value));
+      const seriesLabel = seriesId ? names.get(seriesId) ?? '' : '';
+      const seriesName = /^list of\b/i.test(seriesLabel) ? null : collectionName(seriesLabel);
 
       const dates = claims(entity, 'P577').map(claim => (claim.mainsnak?.datavalue?.value as { time?: string } | undefined)?.time).filter((time): time is string => !!time).sort();
       const genres = [...new Set(genreIds.map(genre => names.get(genre)).filter((label): label is string => !!label).map(genreName).filter((name): name is string => !!name))].slice(0, 6);
@@ -226,6 +253,7 @@ export function wikidataProvider(): Provider {
         cast,
         posterUrl,
         backdropUrl: null,
+        collection: seriesId && seriesName ? { id: seriesId, name: seriesName } : null,
       };
     },
 

@@ -86,6 +86,7 @@ export function tvmazeProvider(): Provider {
         }),
         posterUrl: str(show.image?.original, 500) ?? str(show.image?.medium, 500),
         backdropUrl: str(background?.resolutions?.original?.url, 500),
+        collection: null,
       };
     },
 

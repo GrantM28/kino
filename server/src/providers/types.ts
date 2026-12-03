@@ -32,6 +32,19 @@ export interface Details {
   cast: CastMember[];
   posterUrl: string | null;
   backdropUrl: string | null;
+  /** The film series this movie belongs to at the source, such as The Matrix films. */
+  collection: CollectionRef | null;
+}
+
+export interface CollectionRef {
+  id: string;
+  name: string;
+}
+
+/** "The Matrix Collection" or "The Matrix film series" → "The Matrix", so names look alike whichever source supplied them. */
+export function collectionName(label: string): string | null {
+  const name = label.replace(/\s*\((film series|film franchise|franchise|series)\)$/i, '').replace(/\s+(film series|film franchise|film trilogy|franchise|collection|series)$/i, '').trim();
+  return name ? name.slice(0, 200) : null;
 }
 
 /** One credited actor: who they are at the source (for their page) and a photo if the source has one. */
@@ -95,23 +108,62 @@ export class NetworkError extends Error {}
 export const USER_AGENT = 'Kino/0.2 (self-hosted media server)';
 const MAX_JSON_BYTES = 8 * 1024 * 1024;
 
-/** Fetches JSON; null for 404, {@link NetworkError} for transient failures, Error for the rest. */
+/** Request pacing; tests set these to zero so they don't sleep. */
+export const retryTiming = {
+  /** The wait before retry number `attempt` (0-based): Retry-After when given, else 1 s, 2 s, 4 s; at most 15 s. */
+  delayMs: (attempt: number, retryAfter: string | null): number => Math.min(Number(retryAfter) > 0 ? Number(retryAfter) * 1000 : 1000 * 2 ** attempt, 15_000),
+  /** The least time between two requests to the same host. */
+  gapMs: 200,
+};
+
+const RETRIES = 3;
+/** When each host may next be asked; a rate limit pushes it back for every request to that host. */
+const nextSlot = new Map<string, number>();
+
+async function waitForSlot(host: string): Promise<void> {
+  const now = Date.now();
+  const at = Math.max(now, nextSlot.get(host) ?? 0);
+  nextSlot.set(host, at + retryTiming.gapMs);
+  if (at > now) await new Promise(resolve => setTimeout(resolve, at - now));
+}
+
+/**
+ * Fetches JSON; null for 404, {@link NetworkError} for transient failures, Error for the rest.
+ *
+ * Free services such as Wikimedia's throttle bursts, and a title that fails
+ * here waits for the next scan, so requests to a host are spaced out, and a
+ * rate limit or server error is retried after a wait (honouring Retry-After)
+ * that holds back every request to that host, not just this one.
+ */
 export async function getJson(url: string | URL, headers: Record<string, string> = {}): Promise<unknown> {
-  let response: Response;
-  try {
-    response = await fetch(url, { headers: { Accept: 'application/json', 'User-Agent': USER_AGENT, ...headers }, signal: AbortSignal.timeout(15_000), redirect: 'follow' });
-  } catch {
-    throw new NetworkError(`${new URL(url).hostname} unreachable`);
+  const host = new URL(url).hostname;
+  let response: Response | null = null;
+  for (let attempt = 0; ; attempt++) {
+    await waitForSlot(host);
+    try {
+      response = await fetch(url, { headers: { Accept: 'application/json', 'User-Agent': USER_AGENT, ...headers }, signal: AbortSignal.timeout(15_000), redirect: 'follow' });
+    } catch {
+      response = null;
+    }
+    const transient = !response || response.status === 429 || response.status >= 500;
+    if (!transient || attempt >= RETRIES) break;
+    await response?.body?.cancel().catch(() => {});
+    const delay = retryTiming.delayMs(attempt, response?.headers.get('retry-after') ?? null);
+    nextSlot.set(host, Math.max(nextSlot.get(host) ?? 0, Date.now() + delay));
   }
+  if (!response) throw new NetworkError(`${host} unreachable`);
   if (response.status === 404) return null;
-  if (response.status === 429 || response.status >= 500) throw new NetworkError(`${new URL(url).hostname} HTTP ${response.status}`);
-  if (!response.ok) throw new Error(`${new URL(url).hostname} HTTP ${response.status}`);
+  if (response.status === 429 || response.status >= 500) {
+    const action = new URL(url).searchParams.get('action');
+    throw new NetworkError(`${host}${new URL(url).pathname}${action ? ` (${action})` : ''} HTTP ${response.status}${response.headers.get('retry-after') ? `, retry after ${response.headers.get('retry-after')} s` : ''}`);
+  }
+  if (!response.ok) throw new Error(`${host} HTTP ${response.status}`);
   const text = await response.text();
   if (text.length > MAX_JSON_BYTES) throw new Error('Metadata response too large');
   try {
     return JSON.parse(text);
   } catch {
-    throw new Error(`${new URL(url).hostname} sent something that isn't JSON`);
+    throw new Error(`${host} sent something that isn't JSON`);
   }
 }
 

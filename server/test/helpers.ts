@@ -5,6 +5,11 @@ import os from 'node:os';
 import path from 'node:path';
 import { type App, createApp } from '../src/app.ts';
 import { loadConfig } from '../src/config.ts';
+import { retryTiming } from '../src/providers/types.ts';
+
+// Stand-in metadata services answer instantly; no pacing or waits between retries.
+retryTiming.gapMs = 0;
+retryTiming.delayMs = () => 0;
 
 export interface Client {
   cookie: string;

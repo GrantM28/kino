@@ -144,6 +144,7 @@ export function createApp(config: Config): App {
     libraries,
     async close() {
       for (const timer of timers) clearInterval(timer);
+      libraries.stop();
       transcoder.close();
       await new Promise<void>(resolve => {
         server.close(() => resolve());
