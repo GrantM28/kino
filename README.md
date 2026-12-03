@@ -50,7 +50,7 @@ Point Kino at your folders and it:
 ## Features
 
 **Watching**
-- **Plays everything:** Kino checks what each browser can decode. Files it can play are sent as-is; the rest are converted to HLS on the fly with the bundled ffmpeg. Seeking is instant either way.
+- **Plays everything:** Kino checks what each browser can decode. Files it can play are sent as-is; the rest are converted to HLS on the fly with the bundled ffmpeg. When only the container or audio is the problem (an H.264 MKV in Safari, DTS audio in Chrome), the video is copied rather than re-encoded, so it keeps full quality and costs the server almost nothing. Seeking is instant either way.
 - **GPU acceleration:** NVIDIA NVENC, Intel Quick Sync and VA-API (Intel/AMD), detected automatically, with fallback to the CPU.
 - **HDR on SDR screens:** HDR10 and HLG are tone mapped to SDR when converted, so colors don't wash out. Devices that play HDR get the original file.
 - **Custom player:**
@@ -95,7 +95,7 @@ Pick whichever suits your server. All of them end at the same [first run](#first
 | [Build the image yourself](#build-the-image-yourself) | Running unreleased changes, or your own fork. |
 | [Without Docker](#without-docker) | A plain Linux machine with Node.js and systemd. |
 
-Images are published to `ghcr.io/grantm28/kino` for **amd64** and **arm64**, such as a Raspberry Pi 4 or 5. On a Pi, files your devices can play directly work well; converting video needs a GPU or a fast CPU. Every image is published only after the full test suite passes inside it.
+Images are published to `ghcr.io/grantm28/kino` for **amd64** and **arm64**, such as a Raspberry Pi 4 or 5. On a Pi, files your devices can play directly, or that only need their audio or container changed, work well; re-encoding video needs a GPU or a fast CPU. Every image is published only after the full test suite passes inside it.
 
 | Tag | What it is |
 | --- | --- |
@@ -397,12 +397,11 @@ The web app is React in `web/src`. Pages are in `pages/` and the custom player i
 
 ## Roadmap
 
-1. **Keyframe-aware remuxing:** when only the container or audio needs changing, copy the video instead of re-encoding it.
-2. **Hardware tone mapping** (OpenCL/VPP) to take HDR conversion off the CPU on GPU servers.
-3. **Profiles:** avatars and quick switching between people on one device.
-4. **NFO files and trailers.**
-5. **Music and audiobooks** libraries.
-6. **Watch together:** synchronized playback with friends.
-7. **Intro and credits skipping.**
-8. **Live TV and DVR** with an HDHomeRun tuner.
-9. **TV apps** (Android TV, Apple TV, Roku); phones and desktops already install the web app.
+1. **Hardware tone mapping** (OpenCL/VPP) to take HDR conversion off the CPU on GPU servers.
+2. **Profiles:** avatars and quick switching between people on one device.
+3. **NFO files and trailers.**
+4. **Music and audiobooks** libraries.
+5. **Watch together:** synchronized playback with friends.
+6. **Intro and credits skipping.**
+7. **Live TV and DVR** with an HDHomeRun tuner.
+8. **TV apps** (Android TV, Apple TV, Roku); phones and desktops already install the web app.

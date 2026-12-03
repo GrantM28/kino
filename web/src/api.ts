@@ -179,6 +179,8 @@ export interface PlaybackInfo {
   reasons: string[];
   audio: number | null;
   height?: number;
+  /** The video is copied as it is; only the container and audio change. */
+  videoCopied?: boolean;
 }
 
 export interface SessionInfo {

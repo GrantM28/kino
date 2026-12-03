@@ -433,7 +433,7 @@ export function PlayerPage({ id }: { id: number }) {
           {item.kind === 'episode' && <div className="muted">{episodeCode(item)} · {item.title}</div>}
         </div>
         {playback?.mode === 'hls' && (
-          <span className="pill converting" title={playback.reasons.join('; ')}>Converting{playback.height ? ` · ${playback.height}p` : ''}</span>
+          <span className="pill converting" title={playback.reasons.join('; ')}>{playback.videoCopied ? 'Remuxing · original video' : `Converting${playback.height ? ` · ${playback.height}p` : ''}`}</span>
         )}
       </div>
 
@@ -521,7 +521,7 @@ export function PlayerPage({ id }: { id: number }) {
                     {quality === option && <Icon name="check" size={16} />} {QUALITY_LABELS[option]}
                   </button>
                 ))}
-                <div className="popover-note">{playback?.mode === 'hls' ? `Converting: ${playback.reasons.join(', ')}.` : 'Playing the original file.'}</div>
+                <div className="popover-note">{playback?.mode === 'hls' ? `${playback.videoCopied ? 'Video copied, not re-encoded' : 'Converting'}: ${playback.reasons.join(', ')}.` : 'Playing the original file.'}</div>
               </div>
             )}
           </div>
