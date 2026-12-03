@@ -8,7 +8,7 @@
  * Wikidata's language-neutral `mul` label, which many names and titles now use. Wikimedia asks automated clients for a
  * descriptive User-Agent, which {@link getJson} sends.
  */
-import { type Candidate, collectionName, type Details, getJson, isoDate, type Kind, type KnownFor, normalizeTitle, type PersonDetails, type Provider, str, yearOf } from './types.ts';
+import { type Candidate, collectionName, type Details, type ExternalIds, getJson, isoDate, type Kind, type KnownFor, normalizeTitle, type PersonDetails, type Provider, str, yearOf } from './types.ts';
 
 const WIKIDATA = 'https://www.wikidata.org';
 const WIKIPEDIA = 'https://en.wikipedia.org/api/rest_v1/page/summary/';
@@ -216,6 +216,19 @@ export function wikidataProvider(): Provider {
           year: yearOf(/\b(1[89]\d\d|20\d\d)\b/.exec(result.description ?? '')?.[1]),
           overview: str(result.description, 300) ?? '',
         }));
+    },
+
+    async lookup(kind: Kind, ids: ExternalIds): Promise<string | null> {
+      if (kind !== 'movie') return null;
+      if (ids.wikidata) return ids.wikidata;
+      // IMDb ids (P345) and TMDB movie ids (P4947) are recorded on Wikidata's film items.
+      for (const [property, value] of [['P345', ids.imdb], ['P4947', ids.tmdb]] as const) {
+        if (!value) continue;
+        const data = (await getJson(`${WIKIDATA}/w/api.php?action=query&format=json&list=search&srlimit=1&srsearch=${encodeURIComponent(`haswbstatement:${property}=${value}`)}`)) as { query?: { search?: { title?: string }[] } } | null;
+        const id = data?.query?.search?.[0]?.title;
+        if (id && /^Q\d{1,12}$/.test(id)) return id;
+      }
+      return null;
     },
 
     async details(kind: Kind, id: string): Promise<Details | null> {

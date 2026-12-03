@@ -14,6 +14,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { Db } from './db.ts';
 import { transaction } from './db.ts';
+import { nfoCandidates } from './nfo.ts';
 import { parseEpisode, parseSeasonFolder, parseTitle, sortTitle, VIDEO_EXTENSIONS } from './parse.ts';
 import { type MediaInfo, probe } from './probe.ts';
 import { syncSidecars } from './subtitles.ts';
@@ -168,7 +169,43 @@ export async function scanLibrary(db: Db, library: Library, ffprobePath: string)
     }
     db.prepare('UPDATE libraries SET last_scan_at = ? WHERE id = ?').run(Date.now(), library.id);
   });
+  await markChangedNfos(db, library);
   return result;
+}
+
+/** The newest modification time among the files that exist, or null if none do. */
+async function newestMtime(files: string[]): Promise<number | null> {
+  let newest: number | null = null;
+  for (const file of files) {
+    try {
+      const stat = await fs.stat(file);
+      if (stat.isFile()) newest = Math.max(newest ?? 0, Math.floor(stat.mtimeMs));
+    } catch {
+      // Not there.
+    }
+  }
+  return newest;
+}
+
+/**
+ * Queues a fresh metadata lookup for every title whose NFO files appeared,
+ * changed or went away since the last scan (a show counts its episodes' NFOs).
+ */
+async function markChangedNfos(db: Db, library: Library): Promise<void> {
+  const titles = db.prepare("SELECT id, kind, path, folder, nfo_mtime FROM items WHERE library_id = ? AND kind IN ('movie', 'show')").all(library.id) as {
+    id: number; kind: 'movie' | 'show'; path: string | null; folder: string | null; nfo_mtime: number | null;
+  }[];
+  for (const title of titles) {
+    const ownFolder = title.folder && path.resolve(title.folder) !== path.resolve(library.path) ? title.folder : null;
+    const files = nfoCandidates(title.kind, title.path, ownFolder);
+    if (title.kind === 'show') {
+      for (const episode of db.prepare("SELECT path FROM items WHERE parent_id = ? AND kind = 'episode' AND path IS NOT NULL").all(title.id) as { path: string }[]) {
+        files.push(...nfoCandidates('episode', episode.path, null));
+      }
+    }
+    const stamp = await newestMtime(files);
+    if (stamp !== title.nfo_mtime) db.prepare('UPDATE items SET nfo_mtime = ?, metadata_checked_at = NULL WHERE id = ?').run(stamp, title.id);
+  }
 }
 
 function ensureShow(db: Db, libraryId: number, folder: string, folderName: string, now: number): number {

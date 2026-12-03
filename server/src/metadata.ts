@@ -7,8 +7,10 @@
  *   so a fresh install gets metadata with no setup.
  * Local artwork still wins: a `poster.jpg`/`folder.jpg`/`cover.jpg` (and
  * `fanart.jpg`/`backdrop.jpg`) beside a movie or in a show folder is used
- * instead of downloaded artwork. An admin's manual match pins a title to one
- * source and id across rescans.
+ * instead of downloaded artwork. An NFO file beside the media (see nfo.ts)
+ * matches a title exactly by the ids it lists, and its own fields win over
+ * any source's; with no source match, the NFO alone describes the title. An
+ * admin's manual match pins a title to one source and id across rescans.
  *
  * Artwork is downloaded and served from this server, so browsers never
  * contact a third party. Downloads are accepted only over HTTPS from an
@@ -23,10 +25,11 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { Db } from './db.ts';
 import { bestFrame } from './frames.ts';
+import { type NfoData, readNfo } from './nfo.ts';
 import { parseTitle, sortTitle } from './parse.ts';
 import { tmdbProvider } from './providers/tmdb.ts';
 import { tvmazeProvider } from './providers/tvmaze.ts';
-import { bestCandidate, type Candidate, type Details, type Kind, NetworkError, normalizeGenres, politeFetch, type Provider, type SourceName } from './providers/types.ts';
+import { bestCandidate, type Candidate, type Details, type ExternalIds, type Kind, NetworkError, normalizeGenres, politeFetch, type Provider, type SourceName } from './providers/types.ts';
 import { findPerson, wikidataPerson, wikidataProvider } from './providers/wikidata.ts';
 import type { CastMember, PersonDetails } from './providers/types.ts';
 
@@ -167,25 +170,71 @@ export class MetadataService {
     const localBackdrop = ownFolder ? await findImage(ownFolder, BACKDROP_NAMES) : null;
     if (localPoster) this.setImage(item.id, 'poster', await this.copyLocal(localPoster, `${item.id}-poster`));
     if (localBackdrop) this.setImage(item.id, 'backdrop', await this.copyLocal(localBackdrop, `${item.id}-backdrop`));
+    const nfo = await readNfo(item.kind, item.path, ownFolder);
 
-    const found = await this.find(item);
+    const found = await this.find(item, nfo?.ids);
     if (!found) {
       // An earlier automatic match that no longer holds is undone, not kept.
       if (item.metadata_source && !item.match_locked) this.clear(item, !!localPoster, !!localBackdrop);
+      if (nfo) {
+        this.applyNfo(item.id, nfo);
+        if (nfo.cast.length) await this.linkCast(item.id, 'nfo', nfo.cast);
+      }
+      if (item.kind === 'show') await this.applyEpisodeNfos(item.id);
       await this.artworkFromVideo(item);
       return;
     }
     const { provider, details } = found;
     this.store(item.id, details);
-    await this.linkCast(item.id, details.source, details.cast);
+    if (nfo) this.applyNfo(item.id, nfo);
+    // The source's cast has people pages; the NFO's is used only when the source lists none.
+    if (details.cast.length || !nfo?.cast.length) await this.linkCast(item.id, details.source, details.cast);
+    else await this.linkCast(item.id, 'nfo', nfo.cast);
     if (!localPoster && details.posterUrl) await this.saveImage(item.id, 'poster', details.posterUrl, `${item.id}-poster`);
     if (!localBackdrop && details.backdropUrl) await this.saveImage(item.id, 'backdrop', details.backdropUrl, `${item.id}-backdrop`);
     if (item.kind === 'show' && provider.episodes) await this.refreshEpisodes(item.id, provider, details.id);
+    if (item.kind === 'show') await this.applyEpisodeNfos(item.id);
     await this.artworkFromVideo(item);
   }
 
-  /** The details for an item: from its pinned match, or the first source whose search finds it. */
-  private async find(item: PendingItem): Promise<{ provider: Provider; details: Details } | null> {
+  /**
+   * Writes what an NFO says over what is stored: the library owner's own
+   * title, description, year, ratings and genres win over any source's.
+   */
+  private applyNfo(itemId: number, nfo: NfoData): void {
+    this.db.prepare(
+      `UPDATE items SET title = COALESCE(?, title), sort_title = COALESCE(?, sort_title), overview = COALESCE(?, overview), tagline = COALESCE(?, tagline),
+       year = COALESCE(?, year), content_rating = COALESCE(?, content_rating), rating = COALESCE(?, rating), genres = COALESCE(?, genres) WHERE id = ?`,
+    ).run(
+      nfo.title,
+      nfo.title ? sortTitle(nfo.title) : null,
+      nfo.plot,
+      nfo.tagline,
+      nfo.year,
+      nfo.contentRating,
+      nfo.rating,
+      nfo.genres.length ? JSON.stringify(normalizeGenres(nfo.genres)) : null,
+      itemId,
+    );
+  }
+
+  /** Episode titles and descriptions from `<episode file>.nfo` files, over whatever the source said. */
+  private async applyEpisodeNfos(showId: number): Promise<void> {
+    const episodes = this.db.prepare("SELECT id, path FROM items WHERE parent_id = ? AND kind = 'episode' AND path IS NOT NULL").all(showId) as { id: number; path: string }[];
+    for (const episode of episodes) {
+      const nfo = await readNfo('episode', episode.path, null);
+      if (nfo && (nfo.kind === 'episode' || nfo.kind === null)) {
+        this.db.prepare('UPDATE items SET title = COALESCE(?, title), overview = COALESCE(?, overview) WHERE id = ?').run(nfo.title, nfo.plot, episode.id);
+      }
+    }
+  }
+
+  /**
+   * The details for an item: from its pinned match, then from the first source
+   * that knows the ids its NFO lists, then from the first whose search by name
+   * finds it.
+   */
+  private async find(item: PendingItem, ids: ExternalIds = {}): Promise<{ provider: Provider; details: Details } | null> {
     if (item.match_locked && item.metadata_source && item.metadata_id) {
       const provider = this.providers.find(candidate => candidate.name === item.metadata_source);
       if (!provider) return null;
@@ -193,6 +242,18 @@ export class MetadataService {
       return details ? { provider, details } : null;
     }
     let transient: unknown = null;
+    if (Object.keys(ids).length) {
+      for (const provider of this.providers.filter(candidate => candidate.kinds.includes(item.kind) && candidate.lookup)) {
+        try {
+          const id = await provider.lookup!(item.kind, ids);
+          const details = id ? await provider.details(item.kind, id) : null;
+          if (details) return { provider, details };
+        } catch (error) {
+          if (error instanceof NetworkError) transient = error;
+          else console.warn(`[metadata] ${provider.label}, ${item.title}: ${(error as Error).message}`);
+        }
+      }
+    }
     const { title, year } = fileTitle(item);
     for (const provider of this.providers.filter(candidate => candidate.kinds.includes(item.kind))) {
       try {
@@ -389,7 +450,7 @@ export class MetadataService {
    * id), and downloads a portrait for anyone who has none yet. Cast members a
    * source gave no id for are linked by name under that source.
    */
-  private async linkCast(itemId: number, source: SourceName, cast: CastMember[]): Promise<void> {
+  private async linkCast(itemId: number, source: SourceName | 'nfo', cast: CastMember[]): Promise<void> {
     this.db.prepare('DELETE FROM item_people WHERE item_id = ?').run(itemId);
     for (const [position, member] of cast.entries()) {
       const sourceId = member.personId ?? `name:${member.name.toLowerCase()}`;
