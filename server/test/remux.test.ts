@@ -93,12 +93,11 @@ const hasFfmpeg = (() => {
 
 /** Reads a downloaded segment through ffprobe's stdin, so nothing downloaded is written to disk. */
 function probeSegment(bytes: Buffer): { codec: string; profile: string; firstVideo: number; keyframeFirst: boolean } {
-  const ffprobe = (entries: string, format: string) =>
-    execFileSync('ffprobe', ['-v', 'error', '-f', 'mpegts', '-select_streams', 'v:0', '-show_entries', entries, '-of', format, '-i', 'pipe:0'], { encoding: 'utf8', input: bytes });
-  const stream = JSON.parse(ffprobe('stream=codec_name,profile', 'json')).streams[0];
-  const packets = ffprobe('packet=pts_time,flags', 'csv=p=0').trim().split('\n');
-  const first = packets[0]!.split(',');
-  return { codec: stream.codec_name, profile: stream.profile, firstVideo: Number(first[0]), keyframeFirst: first[1]!.includes('K') };
+  // One run that reads every packet, so ffprobe takes all of stdin (stopping early would break the pipe).
+  const result = JSON.parse(execFileSync('ffprobe', ['-v', 'error', '-f', 'mpegts', '-select_streams', 'v:0', '-show_entries', 'stream=codec_name,profile:packet=pts_time,flags', '-of', 'json', '-i', 'pipe:0'], { encoding: 'utf8', input: bytes, maxBuffer: 16 << 20 }));
+  const stream = result.streams[0];
+  const first = result.packets[0];
+  return { codec: stream.codec_name, profile: stream.profile, firstVideo: Number(first.pts_time), keyframeFirst: String(first.flags).includes('K') };
 }
 
 test('an H.264 file with audio the browser cannot play is remuxed, with the video copied', { skip: hasFfmpeg ? false : 'ffmpeg is not installed here' }, async () => {
