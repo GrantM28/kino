@@ -25,6 +25,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { Db } from './db.ts';
 import { bestFrame } from './frames.ts';
+import { outputExtension, reencodeImage } from './images.ts';
 import { type NfoData, readNfo } from './nfo.ts';
 import { parseTitle, sortTitle } from './parse.ts';
 import { tmdbProvider } from './providers/tmdb.ts';
@@ -88,9 +89,12 @@ export class MetadataService {
   private providers: Provider[];
   /** ffmpeg, when artwork may be taken from the video itself; null turns that off. */
   private frameFfmpeg: string | null;
+  /** ffmpeg, which re-encodes every downloaded image before it is stored. */
+  private imageFfmpeg: string;
 
-  constructor(db: Db, dataDir: string, tmdbKey: string | null, sources: string[], frameFfmpeg: string | null = null) {
+  constructor(db: Db, dataDir: string, tmdbKey: string | null, sources: string[], imageFfmpeg: string, frameFfmpeg: string | null = null) {
     this.db = db;
+    this.imageFfmpeg = imageFfmpeg;
     this.frameFfmpeg = frameFfmpeg;
     this.imageDir = path.join(dataDir, 'images');
     const available: Record<string, () => Provider | null> = {
@@ -415,11 +419,16 @@ export class MetadataService {
     const bytes = Buffer.from(await response.arrayBuffer());
     if (bytes.length > MAX_IMAGE_BYTES || bytes.length === 0) return null;
     // The bytes must really be an image: a mislabeled or hostile response (HTML,
-    // a script, an archive) is never written, whatever its Content-Type said.
+    // a script, an archive) is never handed on, whatever its Content-Type said.
     const actual = imageExtension(bytes);
     if (!actual) return null;
-    const name = `${baseName}${actual}`;
-    await fs.writeFile(path.join(this.imageDir, name), bytes);
+    // What is stored is ffmpeg's re-encoding of the decoded pixels, never the bytes as downloaded.
+    const name = `${baseName}${outputExtension(actual)}`;
+    const target = path.join(this.imageDir, name);
+    if (!(await reencodeImage(this.imageFfmpeg, actual, bytes, target))) {
+      await fs.rm(target, { force: true });
+      return null;
+    }
     return this.fingerprint(name);
   }
 

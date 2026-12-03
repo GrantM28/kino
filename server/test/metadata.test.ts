@@ -4,15 +4,16 @@
  * and image paths TMDB returns are checked before they're fetched.
  */
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
+import { MAX_IMAGE_WIDTH, reencodeArgs, reencodeImage } from '../src/images.ts';
 import { imageExtension } from '../src/metadata.ts';
-import { type Client, startServer, type TestServer } from './helpers.ts';
+import { ARTWORK_ENV, type Client, hasFfmpeg, startServer, TEST_JPEG, TEST_PNG, type TestServer } from './helpers.ts';
 
 const realFetch = globalThis.fetch;
 const requested: string[] = [];
-const PNG = Buffer.from('89504e470d0a1a0a', 'hex');
 
 const MOVIES: Record<number, object> = {
   603: {
@@ -41,7 +42,7 @@ before(() => {
     }
     if (url.hostname === 'image.tmdb.org') {
       requested.push(url.pathname);
-      return new Response(PNG, { headers: { 'content-type': 'image/png' } });
+      return new Response(TEST_PNG, { headers: { 'content-type': 'image/png' } });
     }
     return realFetch(input, init);
   }) as typeof fetch;
@@ -52,7 +53,7 @@ let admin: Client;
 let viewer: Client;
 
 before(async () => {
-  server = await startServer({ TMDB_API_KEY: 'test-key', METADATA_SOURCES: 'tmdb' });
+  server = await startServer({ TMDB_API_KEY: 'test-key', METADATA_SOURCES: 'tmdb', ...ARTWORK_ENV });
   const media = path.join(server.root, 'media');
   fs.mkdirSync(path.join(media, 'The Matrix (1999)'), { recursive: true });
   fs.writeFileSync(path.join(media, 'The Matrix (1999)', 'the matrix (1999).mp4'), 'x');
@@ -76,7 +77,8 @@ test('TMDB details fill in the title, overview, genres, rating, age rating, tagl
   assert.deepEqual(movie.genres, ['Action', 'Science Fiction']);
   assert.equal(movie.rating, 8.2);
   assert.equal(movie.contentRating, 'R');
-  assert.match(movie.poster, /^\/api\/images\/\d+-poster\.[0-9a-f]{12}\.png$/);
+  // Artwork is saved only where ffmpeg can re-encode it.
+  if (hasFfmpeg) assert.match(movie.poster, /^\/api\/images\/\d+-poster\.[0-9a-f]{12}\.png$/, 'a PNG stays a PNG');
   const detail = (await admin.call('GET', `/api/items/${movie.id}`)).data;
   assert.equal(detail.tagline, 'Welcome to the Real World.');
   assert.deepEqual({ name: detail.cast[0].name, character: detail.cast[0].character }, { name: 'Keanu Reeves', character: 'Neo' });
@@ -127,4 +129,38 @@ test('only real JPEG, PNG or WebP data is saved as artwork, whatever the server 
   assert.equal(imageExtension(Buffer.from('RIFF....WAVEfmt ')), null, 'a RIFF file that is not WebP');
   assert.equal(imageExtension(Buffer.from([0x50, 0x4b, 0x03, 0x04])), null, 'a ZIP archive');
   assert.equal(imageExtension(Buffer.alloc(0)), null);
+});
+
+test('artwork is re-encoded by ffmpeg from a fixed input format, reading stdin only', () => {
+  const args = reencodeArgs('.webp', '/data/images/1-poster.jpg');
+  const joined = args.join(' ');
+  assert.ok(joined.includes('-protocol_whitelist pipe,file'));
+  assert.ok(joined.includes('-f webp_pipe -i pipe:0'), 'the format the bytes were checked to be, never a guess');
+  assert.ok(joined.includes('-map_metadata -1'));
+  assert.ok(joined.includes(`scale='min(${MAX_IMAGE_WIDTH},iw)':-2`));
+  assert.ok(joined.includes('-c:v mjpeg'));
+  assert.equal(args.at(-1), '/data/images/1-poster.jpg');
+  assert.ok(reencodeArgs('.png', 'x.png').join(' ').includes('-c:v png'), 'PNG stays PNG, transparency included');
+});
+
+test('what is stored is a fresh image: anything riding along is gone, and broken data stores nothing', { skip: hasFfmpeg ? false : 'ffmpeg is not installed here' }, async () => {
+  const dir = fs.mkdtempSync(path.join(server.root, 'reencode-'));
+  // A real JPEG with a ZIP and markup appended, as a polyglot file would have.
+  const hostile = Buffer.concat([TEST_JPEG, Buffer.from('PK\x03\x04<script>alert("riding along")</script>')]);
+  const out = path.join(dir, 'clean.jpg');
+  assert.equal(await reencodeImage('ffmpeg', '.jpg', hostile, out), true);
+  const stored = fs.readFileSync(out);
+  assert.equal(imageExtension(stored), '.jpg');
+  assert.ok(!stored.includes('riding along'), 'the appended data is not in the stored file');
+
+  const broken = path.join(dir, 'broken.jpg');
+  assert.equal(await reencodeImage('ffmpeg', '.jpg', Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]), broken), false);
+  assert.equal(await reencodeImage('kino-no-ffmpeg', '.jpg', TEST_JPEG, path.join(dir, 'none.jpg')), false, 'no ffmpeg, no artwork');
+
+  // An enormous original is scaled down.
+  const huge = execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', 'color=c=navy:s=4000x6000', '-frames:v', '1', '-c:v', 'mjpeg', '-f', 'image2pipe', 'pipe:1']);
+  const scaled = path.join(dir, 'scaled.jpg');
+  assert.equal(await reencodeImage('ffmpeg', '.jpg', huge, scaled), true);
+  const size = execFileSync('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', scaled], { encoding: 'utf8' }).trim();
+  assert.equal(size, `${MAX_IMAGE_WIDTH},2880`);
 });

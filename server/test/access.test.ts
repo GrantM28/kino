@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
-import { type Client, FAKE_JPEG, startServer, type TestServer } from './helpers.ts';
+import { ARTWORK_ENV, type Client, hasFfmpeg, startServer, TEST_JPEG, type TestServer } from './helpers.ts';
 
 const realFetch = globalThis.fetch;
 // Stand-in TMDB: each title's rating comes from the search query.
@@ -32,7 +32,7 @@ before(() => {
         release_dates: { results: [{ iso_3166_1: 'US', release_dates: [{ certification: title.rating }] }] },
       });
     }
-    if (url.hostname === 'image.tmdb.org') return new Response(FAKE_JPEG, { headers: { 'content-type': 'image/jpeg' } });
+    if (url.hostname === 'image.tmdb.org') return new Response(TEST_JPEG, { headers: { 'content-type': 'image/jpeg' } });
     return realFetch(input, init);
   }) as typeof fetch;
 });
@@ -45,7 +45,7 @@ let kidId = 0;
 let librariesByName: Record<string, number> = {};
 
 before(async () => {
-  server = await startServer({ TMDB_API_KEY: 'test-key', METADATA_SOURCES: 'tmdb' });
+  server = await startServer({ TMDB_API_KEY: 'test-key', METADATA_SOURCES: 'tmdb', ...ARTWORK_ENV });
   const write = (file: string) => {
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(file, 'x');
@@ -112,9 +112,10 @@ test('a rating limit hides higher-rated and unrated titles everywhere', async ()
     ['PUT', `/api/items/${hidden}/watched`, { watched: true }],
     ['PUT', `/api/items/${hidden}/list`, { inList: true }],
     ['GET', detail.subtitles[0].url],
-    ['GET', detail.item.poster],
     ['GET', `/api/items/${ids['Unknown Thing']}`],
   ];
+  // Artwork is saved only where ffmpeg can re-encode it.
+  if (hasFfmpeg) checks.push(['GET', detail.item.poster]);
   for (const [method, url, body] of checks) assert.equal((await kid.call(method, url, body)).status, 404, `${method} ${url}`);
   // The parent still sees everything.
   assert.equal((await admin.call('GET', `/api/items/${hidden}/stream`)).status, 200);
