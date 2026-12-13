@@ -9,7 +9,7 @@ import { Icon } from '../components/Icon';
 
 type Step = 'credentials' | 'two-factor';
 
-export function AuthPage({ mode, onSignedIn }: { mode: 'setup' | 'login'; onSignedIn: (user: User, preferences: Preferences) => void }) {
+export function AuthPage({ mode, onSignedIn, onCancel }: { mode: 'setup' | 'login'; onSignedIn: (user: User, preferences: Preferences) => void; onCancel?: () => void }) {
   const [step, setStep] = useState<Step>('credentials');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
@@ -77,9 +77,9 @@ export function AuthPage({ mode, onSignedIn }: { mode: 'setup' | 'login'; onSign
       {step === 'credentials' ? (
         <form className="auth-card" onSubmit={submit}>
           <div className="brand big"><span className="brand-mark"><Icon name="play" size={18} /></span>Kino</div>
-          <h1>{setup ? 'Set up your server' : 'Welcome back'}</h1>
+          <h1>{setup ? 'Set up your server' : onCancel ? 'Add a profile' : 'Welcome back'}</h1>
           <p className="muted">
-            {setup ? 'Create the admin account. You can invite family and friends afterwards.' : 'Sign in to keep watching.'}
+            {setup ? 'Create the admin account. You can invite family and friends afterwards.' : onCancel ? 'Sign in once and this profile stays on this device for one-tap switching.' : 'Sign in to keep watching.'}
           </p>
           {setup && (
             <label>
@@ -105,6 +105,7 @@ export function AuthPage({ mode, onSignedIn }: { mode: 'setup' | 'login'; onSign
           )}
           {error && <p className="error" role="alert">{error}</p>}
           <button className="primary wide" disabled={busy}>{busy ? 'One moment…' : setup ? 'Create admin account' : 'Sign in'}</button>
+          {onCancel && <button type="button" className="link-button" onClick={onCancel}>Back to profiles</button>}
         </form>
       ) : (
         <form className="auth-card" onSubmit={submitCode}>

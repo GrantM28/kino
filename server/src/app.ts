@@ -22,6 +22,7 @@ import { MetadataService } from './metadata.ts';
 import { accountRoutes } from './routes/accounts.ts';
 import { adminRoutes } from './routes/admin.ts';
 import { mediaRoutes } from './routes/media.ts';
+import { profileRoutes } from './routes/profiles.ts';
 import { pruneEvents, securityHeaders } from './security.ts';
 import { Transcoder } from './transcode.ts';
 import { TrickplayService } from './trickplay.ts';
@@ -68,6 +69,7 @@ export function createApp(config: Config): App {
   accountRoutes(context);
   adminRoutes(context);
   mediaRoutes(context);
+  profileRoutes(context);
   router.add('GET', '/healthz', (_req, res) => sendJson(res, 200, { ok: true }));
 
   async function serveWeb(req: IncomingMessage, res: ServerResponse, pathname: string): Promise<void> {

@@ -9,6 +9,10 @@
  * {@link IDLE_DAYS} days unused or {@link ABSOLUTE_DAYS} days after sign-in,
  * whichever comes first, and every session of a user ends when their
  * password changes.
+ *
+ * A session can also be locked: its profile is remembered on a shared device
+ * but waits behind the user's PIN, and until the PIN unlocks it the token
+ * signs nobody in.
  */
 import { createHash, randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
 import type { Db } from './db.ts';
@@ -34,6 +38,43 @@ export interface User {
   maxRating: string | null;
   /** Library ids this user may see, or null for all of them. */
   libraries: number[] | null;
+  avatar: Avatar;
+  /** Whether switching to this profile on a shared device needs a PIN. */
+  pin: boolean;
+}
+
+export interface Avatar {
+  color: string;
+  /** One of {@link AVATAR_EMOJI}, or null to show the username's first letter. */
+  emoji: string | null;
+}
+
+export const AVATAR_COLORS = ['#e5484d', '#f76b15', '#f5a300', '#30a46c', '#12a594', '#0090ff', '#6e56cf', '#d6409f'] as const;
+export const AVATAR_EMOJI = [
+  '🦊', '🐼', '🐯', '🐸', '🐙', '🦄', '🐧', '🐶', '🐱', '🦁', '🐻', '🐨',
+  '🚀', '🎸', '⚽', '🎨', '🌵', '🍕', '👾', '🤖', '👻', '🌈', '⭐', '🔥',
+] as const;
+
+/** A stable default for users who never chose one, so everyone starts out looking different. */
+export function defaultAvatar(userId: number): Avatar {
+  return { color: AVATAR_COLORS[userId % AVATAR_COLORS.length]!, emoji: null };
+}
+
+/** Validates a submitted avatar; returns null if any part is not one of the offered choices. */
+export function cleanAvatar(input: unknown): Avatar | null {
+  if (!input || typeof input !== 'object') return null;
+  const { color, emoji } = input as Record<string, unknown>;
+  if (typeof color !== 'string' || !(AVATAR_COLORS as readonly string[]).includes(color)) return null;
+  if (emoji !== null && (typeof emoji !== 'string' || !(AVATAR_EMOJI as readonly string[]).includes(emoji))) return null;
+  return { color, emoji };
+}
+
+function parseAvatar(json: string | null, userId: number): Avatar {
+  try {
+    return (json && cleanAvatar(JSON.parse(json))) || defaultAvatar(userId);
+  } catch {
+    return defaultAvatar(userId);
+  }
 }
 
 export interface SessionInfo {
@@ -53,9 +94,11 @@ interface UserRow {
   totp_secret: string | null;
   max_rating: string | null;
   library_access: string | null;
+  avatar: string | null;
+  pin_hash: string | null;
 }
 
-const USER_COLUMNS = 'id, username, password_hash, is_admin, totp_secret, max_rating, library_access';
+const USER_COLUMNS = 'id, username, password_hash, is_admin, totp_secret, max_rating, library_access, avatar, pin_hash';
 
 function parseLibraries(json: string | null): number[] | null {
   if (!json) return null;
@@ -75,6 +118,8 @@ const toUser = (row: UserRow): User => ({
   twoFactor: !!row.totp_secret,
   maxRating: row.is_admin === 1 ? null : row.max_rating,
   libraries: row.is_admin === 1 ? null : parseLibraries(row.library_access),
+  avatar: parseAvatar(row.avatar, row.id),
+  pin: !!row.pin_hash,
 });
 export const hashToken = (token: string): string => createHash('sha256').update(token).digest('hex');
 
@@ -148,7 +193,8 @@ export async function createUser(db: Db, username: string, password: string, isA
   const hash = await hashPassword(password);
   const now = Date.now();
   const result = db.prepare('INSERT INTO users (username, password_hash, is_admin, created_at, password_changed_at) VALUES (?, ?, ?, ?, ?)').run(username, hash, isAdmin ? 1 : 0, now, now);
-  return { id: Number(result.lastInsertRowid), username, isAdmin, twoFactor: false, maxRating: null, libraries: null };
+  const id = Number(result.lastInsertRowid);
+  return { id, username, isAdmin, twoFactor: false, maxRating: null, libraries: null, avatar: defaultAvatar(id), pin: false };
 }
 
 export function getUser(db: Db, id: number): User | null {
@@ -209,8 +255,8 @@ export function sessionUser(db: Db, token: string | undefined): User | null {
   const now = Date.now();
   const tokenHash = hashToken(token);
   const row = db
-    .prepare(`SELECT u.id, u.username, u.password_hash, u.is_admin, u.totp_secret, u.max_rating, u.library_access, s.last_seen_at FROM sessions s JOIN users u ON u.id = s.user_id
-              WHERE s.token_hash = ? AND s.expires_at > ? AND s.created_at > ?`)
+    .prepare(`SELECT ${USER_COLUMNS.split(', ').map(column => `u.${column}`).join(', ')}, s.last_seen_at FROM sessions s JOIN users u ON u.id = s.user_id
+              WHERE s.token_hash = ? AND s.expires_at > ? AND s.created_at > ? AND s.locked = 0`)
     .get(tokenHash, now, now - ABSOLUTE_DAYS * DAY_MS) as (UserRow & { last_seen_at: number }) | undefined;
   if (!row) return null;
   if (now - row.last_seen_at > 60_000) db.prepare('UPDATE sessions SET expires_at = ?, last_seen_at = ? WHERE token_hash = ?').run(now + IDLE_DAYS * DAY_MS, now, tokenHash);
@@ -249,6 +295,55 @@ export function revokeSessionById(db: Db, userId: number, id: string): boolean {
 export function pruneSessions(db: Db): void {
   const now = Date.now();
   db.prepare('DELETE FROM sessions WHERE expires_at <= ? OR created_at <= ?').run(now, now - ABSOLUTE_DAYS * DAY_MS);
+}
+
+// ---- Profiles on a shared device --------------------------------------------
+
+/** A session remembered on a device, whether or not it is locked; null once it has expired or ended. */
+export function deviceSession(db: Db, token: string): { user: User; tokenHash: string; locked: boolean; pinFailures: number } | null {
+  if (!token || token.length > 100) return null;
+  const now = Date.now();
+  const tokenHash = hashToken(token);
+  const row = db
+    .prepare(`SELECT ${USER_COLUMNS.split(', ').map(column => `u.${column}`).join(', ')}, s.locked, s.pin_failures FROM sessions s JOIN users u ON u.id = s.user_id
+              WHERE s.token_hash = ? AND s.expires_at > ? AND s.created_at > ?`)
+    .get(tokenHash, now, now - ABSOLUTE_DAYS * DAY_MS) as (UserRow & { locked: number; pin_failures: number }) | undefined;
+  return row ? { user: toUser(row), tokenHash, locked: row.locked === 1, pinFailures: row.pin_failures } : null;
+}
+
+/** Locks or unlocks a session; unlocking also clears its count of wrong PINs. */
+export function setSessionLocked(db: Db, tokenHash: string, locked: boolean): void {
+  db.prepare(`UPDATE sessions SET locked = ?${locked ? '' : ', pin_failures = 0'} WHERE token_hash = ?`).run(locked ? 1 : 0, tokenHash);
+}
+
+/** Counts a wrong PIN against a locked session and returns the new count. */
+export function failPin(db: Db, tokenHash: string): number {
+  db.prepare('UPDATE sessions SET pin_failures = pin_failures + 1 WHERE token_hash = ?').run(tokenHash);
+  return (db.prepare('SELECT pin_failures FROM sessions WHERE token_hash = ?').get(tokenHash) as { pin_failures: number } | undefined)?.pin_failures ?? 0;
+}
+
+export function endSessionByHash(db: Db, tokenHash: string): void {
+  db.prepare('DELETE FROM sessions WHERE token_hash = ?').run(tokenHash);
+}
+
+/** Returns why a PIN is unacceptable, or null. */
+export function pinProblem(pin: unknown): string | null {
+  return typeof pin === 'string' && /^\d{4,8}$/.test(pin) ? null : 'A PIN is 4 to 8 digits.';
+}
+
+/** Sets or clears a user's PIN. Clearing it unlocks every session of theirs, since nothing could open them otherwise. */
+export async function setPin(db: Db, userId: number, pin: string | null): Promise<void> {
+  db.prepare('UPDATE users SET pin_hash = ? WHERE id = ?').run(pin ? await hashPassword(pin) : null, userId);
+  if (!pin) db.prepare('UPDATE sessions SET locked = 0, pin_failures = 0 WHERE user_id = ?').run(userId);
+}
+
+export async function checkPin(db: Db, userId: number, pin: string): Promise<boolean> {
+  const row = db.prepare('SELECT pin_hash FROM users WHERE id = ?').get(userId) as { pin_hash: string | null } | undefined;
+  return await verifyPassword(pin, row?.pin_hash ?? DUMMY_HASH) && !!row?.pin_hash;
+}
+
+export function setAvatar(db: Db, userId: number, avatar: Avatar): void {
+  db.prepare('UPDATE users SET avatar = ? WHERE id = ?').run(JSON.stringify(avatar), userId);
 }
 
 // ---- Two-factor state -------------------------------------------------------

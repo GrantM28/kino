@@ -38,7 +38,10 @@ retryTiming.gapMs = 0;
 retryTiming.delayMs = () => 0;
 
 export interface Client {
-  cookie: string;
+  /** Every cookie the server has set and not cleared, as a Cookie header. */
+  readonly cookie: string;
+  /** The cookies by name, to inspect or tamper with. */
+  jar: Map<string, string>;
   call(method: string, url: string, body?: unknown, headers?: Record<string, string>): Promise<{ status: number; data: any; headers: Headers }>;
 }
 
@@ -71,15 +74,23 @@ export async function startServer(env: Record<string, string> = {}): Promise<Tes
     root,
     client() {
       const client: Client = {
-        cookie: '',
+        jar: new Map(),
+        get cookie() {
+          return [...client.jar].map(([name, value]) => `${name}=${value}`).join('; ');
+        },
         async call(method, url, body, headers = {}) {
           const res = await fetch(base + url, {
             method,
             headers: { ...(method !== 'GET' ? { 'content-type': 'application/json' } : {}), ...(client.cookie ? { cookie: client.cookie } : {}), ...headers },
             body: body === undefined ? (method === 'GET' ? undefined : '{}') : JSON.stringify(body),
           });
-          const setCookie = res.headers.get('set-cookie');
-          if (setCookie) client.cookie = /Max-Age=0/.test(setCookie) ? '' : setCookie.split(';')[0]!;
+          for (const header of res.headers.getSetCookie()) {
+            const [pair] = header.split(';');
+            const at = pair!.indexOf('=');
+            const name = pair!.slice(0, at);
+            if (/Max-Age=0/.test(header)) client.jar.delete(name);
+            else client.jar.set(name, pair!.slice(at + 1));
+          }
           const text = await res.text();
           let data: unknown = text;
           try {

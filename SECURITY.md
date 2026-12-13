@@ -52,6 +52,14 @@ Kino trusts its **admins** with library locations and user accounts. `LIBRARY_RO
   - An admin resetting a password or changing a role ends all of that user's sessions.
   - You can see your sessions (device, address, last use) and end any of them.
 
+### Profiles on a shared device
+
+- **What a profile is:** everyone who signs in on a browser is remembered there, in a second `HttpOnly` cookie listing that device's session tokens (at most 8). The profile picker switches between them without a password. It grants nothing the cookie did not already hold, and signing in again replaces your older session on that device rather than adding one.
+- **PINs:** a user can add a 4–8 digit PIN, which needs their password to set, change or remove. It is stored as a scrypt hash, like a password.
+  - When someone switches away from a profile with a PIN, its session is locked in the database. A locked session signs nobody in, even with its raw token, until the PIN unlocks it.
+  - Wrong PINs count against the client address and the username, like wrong passwords. The fifth wrong PIN on one session ends it, and only the password brings that profile back.
+- **Leaving a device:** signing out removes only your profile. **Manage profiles** removes anyone's profile from the device, which ends that session; it needs no PIN because it grants nothing.
+
 ### Requests and the browser
 
 - **Cross-site request forgery:** every state-changing request must be `application/json`, and a browser-supplied `Origin` (or `Sec-Fetch-Site`) must be this site. The cookie is also `SameSite=Lax`.
@@ -134,6 +142,7 @@ Everything else is skipped. Browsers load artwork from Kino itself, never from a
 The following are recorded with time, user and address, and kept for 180 days:
 - sign-ins, failures and blocks
 - two-factor changes and recovery-code use
+- profile switches, wrong PINs, and PIN changes
 - password changes and resets
 - role changes, and user and library changes
 - session revocations

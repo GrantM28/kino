@@ -69,6 +69,7 @@ Point Kino at your folders and it:
 - **Fix match** for when a source picks the wrong title. Your choice survives rescans.
 
 **On every device**
+- **Profiles:** everyone who signs in on a device appears on a "Who's watching?" screen, so a family TV or tablet switches people in one tap. Each person picks an avatar and can add a PIN, which keeps their profile locked until it is entered.
 - **Installable app:** add Kino to a phone's home screen or install it on a desktop. It opens full screen with its own icon, and fits around notches and home indicators. Use the account menu's **Install app** (in Safari: Share → Add to Home Screen).
 
 **Make it yours**
@@ -403,10 +404,9 @@ The web app is React in `web/src`. Pages are in `pages/` and the custom player i
 ## Roadmap
 
 1. **Hardware tone mapping** (OpenCL/VPP) to take HDR conversion off the CPU on GPU servers.
-2. **Profiles:** avatars and quick switching between people on one device.
-3. **Trailers.**
-4. **Music and audiobooks** libraries.
-5. **Watch together:** synchronized playback with friends.
-6. **Intro and credits skipping.**
-7. **Live TV and DVR** with an HDHomeRun tuner.
-8. **TV apps** (Android TV, Apple TV, Roku); phones and desktops already install the web app.
+2. **Trailers.**
+3. **Music and audiobooks** libraries.
+4. **Watch together:** synchronized playback with friends.
+5. **Intro and credits skipping.**
+6. **Live TV and DVR** with an HDHomeRun tuner.
+7. **TV apps** (Android TV, Apple TV, Roku); phones and desktops already install the web app.

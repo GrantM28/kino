@@ -135,9 +135,11 @@ export function accountRoutes(ctx: Context): void {
 
   router.add('POST', '/api/logout', (req, res) => {
     const user = ctx.currentUser(req);
-    endSession(db, readCookie(req, ctx.cookieName));
+    const token = readCookie(req, ctx.cookieName);
+    endSession(db, token);
     if (user) logEvent(db, 'logout', { userId: user.id, username: user.username, ip: ctx.ip(req) });
-    ctx.clearSessionCookie(res);
+    // Signing out removes only this profile; anyone else remembered on the device stays.
+    ctx.setDeviceCookies(res, null, ctx.deviceTokens(req).filter(other => other !== token));
     sendJson(res, 200, { ok: true });
   });
 

@@ -179,6 +179,13 @@ const MIGRATIONS: string[] = [
   -- When a title's NFO files last changed, so an edited NFO is read again; NULL when it has none.
   ALTER TABLE items ADD COLUMN nfo_mtime INTEGER;
   `,
+  `
+  -- Profiles: an avatar and an optional PIN per user; a session is locked while its profile waits behind the PIN.
+  ALTER TABLE users ADD COLUMN avatar TEXT;
+  ALTER TABLE users ADD COLUMN pin_hash TEXT;
+  ALTER TABLE sessions ADD COLUMN locked INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE sessions ADD COLUMN pin_failures INTEGER NOT NULL DEFAULT 0;
+  `,
 ];
 
 export type Db = DatabaseSync;

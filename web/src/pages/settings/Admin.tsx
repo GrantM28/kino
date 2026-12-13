@@ -364,9 +364,9 @@ const EVENT_LABELS: Record<string, string> = {
   two_factor_failed: 'Wrong 2FA code', two_factor_enabled: '2FA on', two_factor_disabled: '2FA off', recovery_code_used: 'Recovery code used',
   password_changed: 'Password changed', password_reset: 'Password reset', user_created: 'User added', user_deleted: 'User deleted',
   user_role_changed: 'Role changed', sessions_revoked: 'Sessions ended', library_added: 'Library added', library_removed: 'Library removed',
-  user_access_changed: 'Access changed',
+  user_access_changed: 'Access changed', profile_switched: 'Switched profile', pin_failed: 'Wrong PIN', pin_set: 'PIN set', pin_removed: 'PIN removed',
 };
-const WARNING_EVENTS = new Set(['login_failed', 'login_blocked', 'two_factor_failed', 'recovery_code_used', 'two_factor_disabled']);
+const WARNING_EVENTS = new Set(['login_failed', 'login_blocked', 'two_factor_failed', 'recovery_code_used', 'two_factor_disabled', 'pin_failed']);
 
 export function SecurityLog() {
   const [events, setEvents] = useState<SecurityEvent[] | null>(null);
