@@ -438,6 +438,24 @@ a.cast-link:hover strong { color: var(--accent); }
 .player-spinner { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; }
 .player-notice { position: absolute; top: 72px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; max-width: min(620px, 90vw); background: #0d0d0d; border: 1px solid rgba(255, 255, 255, 0.18); border-left: 3px solid var(--accent); padding: 10px 8px 10px 14px; animation: fade 0.15s; z-index: 2; }
 .player-notice .icon-button { color: #fff; }
+/* The panel sits beside the controls rather than over them. */
+@media (min-width: 720px) {
+  .player.with-together .player-top, .player.with-together .player-bottom { right: min(360px, 100vw); }
+}
+.together { position: absolute; top: 0; right: 0; bottom: 0; width: min(360px, 100vw); z-index: 3; display: flex; flex-direction: column; gap: 12px; padding: 18px; background: rgba(13, 13, 13, 0.96); border-left: 1px solid rgba(255, 255, 255, 0.14); animation: fade 0.15s; }
+.together h2 { font-size: 1.1rem; margin: 0; }
+.together-link { display: flex; gap: 6px; margin-top: 4px; }
+.together-link input { flex: 1; min-width: 0; font-size: 0.8rem; }
+.together-viewers { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 0.9rem; }
+.together-viewers li { display: flex; align-items: center; gap: 6px; }
+.together-chat { list-style: none; margin: 0; padding: 0; flex: 1; min-height: 80px; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; }
+.together-chat li { display: flex; gap: 8px; align-items: flex-start; overflow-wrap: anywhere; font-size: 0.9rem; }
+.together-say { display: flex; gap: 6px; }
+.together-say input { flex: 1; min-width: 0; }
+.together-count { position: absolute; top: 2px; right: 0; min-width: 16px; height: 16px; border-radius: 8px; background: var(--accent); color: #000; font-size: 0.65rem; font-weight: 700; display: grid; place-items: center; }
+.player-top .icon-button { position: relative; }
+.player-toast { position: absolute; left: 24px; bottom: 110px; max-width: min(480px, 80vw); background: rgba(13, 13, 13, 0.92); border-left: 3px solid var(--accent); padding: 10px 14px; z-index: 2; animation: rise 0.2s var(--ease); overflow-wrap: anywhere; }
+.together-join { cursor: pointer; color: #fff; padding-right: 14px; }
 .up-next { position: absolute; right: 24px; bottom: 104px; display: flex; gap: 16px; align-items: center; background: #0d0d0d; border: 1px solid rgba(255, 255, 255, 0.18); border-top: 3px solid var(--accent); padding: 14px; max-width: 460px; animation: rise 0.2s var(--ease); }
 .up-next img { width: 150px; aspect-ratio: 16 / 9; object-fit: cover; }
 .skip-button { position: absolute; right: 24px; bottom: 104px; z-index: 5; display: inline-flex; align-items: center; gap: 8px; padding: 12px 20px; background: rgba(13, 13, 13, 0.82); color: #fff; border: 1px solid rgba(255, 255, 255, 0.4); font-weight: 800; letter-spacing: 0.02em; animation: rise 0.2s var(--ease); backdrop-filter: blur(6px); }

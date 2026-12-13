@@ -254,6 +254,41 @@ export function setUnauthorizedHandler(handler: () => void): void {
   onUnauthorized = handler;
 }
 
+/** Watch together: the shared clock of a room (see `server/src/rooms.ts`). */
+export interface RoomState {
+  itemId: number;
+  playing: boolean;
+  position: number;
+  /** Server time in ms when `position` was true. */
+  at: number;
+  by: string | null;
+  byId: number | null;
+  action: 'start' | 'play' | 'pause' | 'seek' | 'title';
+}
+
+export interface RoomViewer {
+  userId: number;
+  name: string;
+  avatar: Avatar;
+}
+
+export interface RoomMessage {
+  id: number;
+  userId: number;
+  name: string;
+  avatar: Avatar;
+  text: string;
+  at: number;
+}
+
+export interface RoomSnapshot {
+  id: string;
+  state: RoomState;
+  viewers: RoomViewer[];
+  messages: RoomMessage[];
+  now: number;
+}
+
 async function request<T>(method: string, url: string, body?: unknown): Promise<T> {
   const response = await fetch(url, {
     method,
@@ -276,6 +311,9 @@ export const api = {
   login: (username: string, password: string) => request<LoginResult>('POST', '/api/login', { username, password }),
   loginTwoFactor: (ticket: string, code: string) => request<{ user: User; preferences: Preferences }>('POST', '/api/login/two-factor', { ticket, code }),
   logout: () => request<{ ok: true }>('POST', '/api/logout'),
+  createRoom: (itemId: number, position: number) => request<RoomSnapshot>('POST', '/api/rooms', { itemId, position }),
+  setRoomState: (room: string, change: { playing: boolean; position: number; itemId?: number }) => request<RoomState>('POST', `/api/rooms/${encodeURIComponent(room)}/state`, change),
+  sayInRoom: (room: string, text: string) => request<RoomMessage>('POST', `/api/rooms/${encodeURIComponent(room)}/messages`, { text }),
   profiles: () => request<Profile[]>('GET', '/api/profiles'),
   switchProfile: (userId: number, pin?: string) => request<{ ok: true }>('POST', '/api/profiles/switch', { userId, pin }),
   leaveProfile: () => request<{ ok: true }>('POST', '/api/profiles/leave'),

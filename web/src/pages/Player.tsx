@@ -16,15 +16,21 @@
  * (or skip it once by themselves, if the user chose that), and the up-next
  * countdown starts when the credits do, with a button to watch them instead.
  *
+ * Watching together (`?room=` in the address): play, pause, seek and the
+ * next episode go to the room, and the video follows the room's shared clock,
+ * correcting itself when it drifts more than a second away.
+ *
  * Keys: Space/K play-pause, ←/→ 10 s, ↑/↓ volume, M mute, F fullscreen,
  * C subtitles, S skip intro, N next episode, Esc back.
  */
 import type Hls from 'hls.js';
-import { type MouseEvent as ReactMouseEvent, useCallback, useEffect, useRef, useState } from 'react';
-import { api, clock, episodeCode, type ItemDetail, type PlaybackInfo, type Quality, type TrickplayManifest } from '../api';
+import { type FormEvent, type MouseEvent as ReactMouseEvent, useCallback, useEffect, useRef, useState } from 'react';
+import { api, clock, episodeCode, type ItemDetail, type PlaybackInfo, type Quality, type RoomState, type TrickplayManifest } from '../api';
 import { detectCapabilities } from '../capabilities';
+import { Avatar } from '../components/Avatar';
 import { Icon } from '../components/Icon';
 import { usePreferences } from '../prefs';
+import { roomFromLocation, roomPosition, type RoomView, useRoom } from '../room';
 import { navigate } from '../router';
 
 const SAVE_EVERY_MS = 10_000;
@@ -33,6 +39,104 @@ const HIDE_CONTROLS_MS = 3000;
 const QUALITY_LABELS: Record<Quality, string> = { auto: 'Auto', original: 'Original', '1080p': '1080p', '720p': '720p', '480p': '480p' };
 
 type Menu = 'subtitles' | 'audio' | 'quality' | null;
+
+/** How far the video may drift from the room's clock before it jumps back in step. */
+const DRIFT_SECONDS = 1;
+const TOAST_MS = 5000;
+
+const ACTIONS: Record<RoomState['action'], (state: RoomState) => string> = {
+  start: () => '',
+  play: () => 'pressed play',
+  pause: () => 'paused',
+  seek: state => `jumped to ${clock(state.position)}`,
+  title: () => 'changed the title',
+};
+
+/** The watch-together panel: the invitation, who's here, and the chat. */
+function TogetherPanel({ itemId, roomId, room, onStart, onClose }: { itemId: number; roomId: string | null; room: RoomView; onStart: () => Promise<void>; onClose: () => void }) {
+  const [text, setText] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const list = useRef<HTMLOListElement>(null);
+  const link = roomId ? `${location.origin}/watch/${itemId}?room=${roomId}` : '';
+
+  useEffect(() => {
+    list.current?.scrollTo({ top: list.current.scrollHeight });
+  }, [room.messages.length]);
+
+  const start = () => {
+    setBusy(true);
+    setError('');
+    onStart().catch(caught => {
+      setError((caught as Error).message);
+      setBusy(false);
+    });
+  };
+
+  const copy = () => {
+    void navigator.clipboard?.writeText(link).then(() => {
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 2000);
+    }, () => {});
+  };
+
+  const send = (event: FormEvent) => {
+    event.preventDefault();
+    const message = text.trim();
+    if (!message || !roomId) return;
+    setText('');
+    api.sayInRoom(roomId, message).catch(caught => {
+      setText(message);
+      setError((caught as Error).message);
+    });
+  };
+
+  return (
+    <aside className="together" aria-label="Watch together" onKeyDown={event => event.stopPropagation()}>
+      <div className="panel-head">
+        <h2>Watch together</h2>
+        <button className="icon-button" onClick={onClose} aria-label="Close"><Icon name="close" /></button>
+      </div>
+      {!roomId ? (
+        <>
+          <p className="muted small">Start a room and send its link to people on this Kino server. Play, pause and skipping stay in step for everyone. Each person needs their own account and access to this title.</p>
+          <button className="primary" disabled={busy} onClick={start}><Icon name="users" size={18} /> Start a room</button>
+        </>
+      ) : (
+        <>
+          <label className="small">Invite link
+            <span className="together-link">
+              <input readOnly value={link} onFocus={event => event.target.select()} />
+              <button onClick={copy}>{copied ? 'Copied' : 'Copy'}</button>
+            </span>
+          </label>
+          {room.ended ? <p className="notice">{room.ended}</p> : !room.connected && <p className="muted small">Reconnecting…</p>}
+          <ul className="together-viewers" aria-label="Watching now">
+            {room.viewers.map(viewer => (
+              <li key={viewer.userId}><Avatar avatar={viewer.avatar} name={viewer.name} size={24} /> {viewer.name}{viewer.userId === room.you && <span className="muted"> (you)</span>}</li>
+            ))}
+          </ul>
+          <ol className="together-chat" ref={list} aria-label="Chat" aria-live="polite">
+            {room.messages.map(message => (
+              <li key={message.id}>
+                <Avatar avatar={message.avatar} name={message.name} size={22} />
+                <span><strong>{message.name}</strong> {message.text}</span>
+              </li>
+            ))}
+            {!room.messages.length && <li className="muted small">No messages yet.</li>}
+          </ol>
+          <form className="together-say" onSubmit={send}>
+            <input value={text} onChange={event => setText(event.target.value)} placeholder="Say something" maxLength={500} aria-label="Message" disabled={!!room.ended} />
+            <button className="primary" disabled={!text.trim() || !!room.ended}>Send</button>
+          </form>
+          <button className="ghost" onClick={() => navigate(`/watch/${itemId}`, true)}>Leave room</button>
+        </>
+      )}
+      {error && <p className="error small">{error}</p>}
+    </aside>
+  );
+}
 
 function saveOnExit(id: number, position: number, duration: number | null): void {
   if (!position) return;
@@ -58,6 +162,15 @@ export function PlayerPage({ id }: { id: number }) {
   const lastSaved = useRef(0);
   const hideTimer = useRef(0);
   const triedConversion = useRef(false);
+  const roomId = useRef(roomFromLocation()).current;
+  const room = useRoom(roomId);
+  const roomRef = useRef(room);
+  roomRef.current = room;
+  const seenChange = useRef<number | null>(null);
+  const seenMessage = useRef<number | null>(null);
+  const [together, setTogether] = useState(() => !!roomId && sessionStorage.getItem('kino-room-opened') === roomId);
+  const [toast, setToast] = useState('');
+  const [needsTap, setNeedsTap] = useState(false);
 
   const [detail, setDetail] = useState<ItemDetail | null>(null);
   const [playback, setPlayback] = useState<PlaybackInfo | null>(null);
@@ -110,7 +223,8 @@ export function PlayerPage({ id }: { id: number }) {
     api.item(id).then(loaded => {
       setDetail(loaded);
       const progress = loaded.item.progress;
-      resumeAt.current = !startOver && progress && !progress.watched && progress.position > 5 ? progress.position : 0;
+      // In a room the room's clock says where to start.
+      resumeAt.current = roomId ? null : !startOver && progress && !progress.watched && progress.position > 5 ? progress.position : 0;
       const tracks = loaded.subtitles ?? [];
       const wanted = preferences.subtitleLanguage;
       const match = wanted ? tracks.find(track => track.language?.split('-')[0] === wanted.split('-')[0] && !track.forced) : undefined;
@@ -204,6 +318,72 @@ export function PlayerPage({ id }: { id: number }) {
     void api.saveProgress(id, element.currentTime, Number.isFinite(element.duration) ? element.duration : null).catch(() => {});
   }, [id]);
 
+  // ---- Watching together ----------------------------------------------------------------
+
+  /** Brings the video in step with the room: the right moment, playing or paused. */
+  const followRoom = useCallback(() => {
+    const element = video.current;
+    const current = roomRef.current;
+    if (!element || !current.state || current.state.itemId !== id || element.readyState < 1 || element.seeking) return;
+    const target = roomPosition(current);
+    const length = Number.isFinite(element.duration) ? element.duration : Infinity;
+    if (target >= length - 1) {
+      // The room has run past the end: stay at the end rather than replay it.
+      if (!element.paused) element.pause();
+      return;
+    }
+    if (Math.abs(element.currentTime - target) > DRIFT_SECONDS) element.currentTime = target;
+    if (current.state.playing && element.paused) void element.play().then(() => setNeedsTap(false), () => setNeedsTap(true));
+    else if (!current.state.playing && !element.paused) element.pause();
+  }, [id]);
+
+  /** Tells the room about a change made here; the room then tells everyone. */
+  const shareState = useCallback((playing: boolean, position: number) => {
+    if (!roomId) return;
+    api.setRoomState(roomId, { playing, position }).catch(caught => setNotice((caught as Error).message));
+  }, [roomId]);
+
+  useEffect(() => {
+    const state = room.state;
+    if (!roomId || !state) return;
+    if (state.itemId !== id) {
+      navigate(`/watch/${state.itemId}?room=${roomId}`, true);
+      return;
+    }
+    followRoom();
+    // Say what someone else did, but not for the snapshot that greets a new arrival.
+    if (seenChange.current !== null && state.at > seenChange.current && state.byId !== room.you && state.by) setToast(`${state.by} ${ACTIONS[state.action](state)}`);
+    seenChange.current = Math.max(seenChange.current ?? 0, state.at);
+  }, [room.state]);
+
+  useEffect(() => {
+    const last = room.messages[room.messages.length - 1];
+    if (!last) return;
+    if (seenMessage.current !== null && last.id > seenMessage.current && last.userId !== room.you && !together) setToast(`${last.name}: ${last.text}`);
+    seenMessage.current = Math.max(seenMessage.current ?? 0, last.id);
+  }, [room.messages]);
+
+  useEffect(() => {
+    if (!toast) return;
+    const timer = window.setTimeout(() => setToast(''), TOAST_MS);
+    return () => window.clearTimeout(timer);
+  }, [toast]);
+
+  // Check for drift now and then: devices play at slightly different speeds.
+  useEffect(() => {
+    if (!roomId) return;
+    const timer = window.setInterval(() => {
+      if ((video.current?.readyState ?? 0) >= 3) followRoom();
+    }, 2000);
+    return () => window.clearInterval(timer);
+  }, [roomId, followRoom]);
+
+  const startRoom = async () => {
+    const snapshot = await api.createRoom(id, video.current?.currentTime ?? 0);
+    sessionStorage.setItem('kino-room-opened', snapshot.id);
+    navigate(`/watch/${id}?room=${snapshot.id}`, true);
+  };
+
   const wake = useCallback(() => {
     setControls(true);
     window.clearTimeout(hideTimer.current);
@@ -218,14 +398,23 @@ export function PlayerPage({ id }: { id: number }) {
   const toggle = () => {
     const element = video.current;
     if (!element) return;
+    if (roomId && element.paused && room.state?.playing) {
+      // The room is already playing (this browser held back autoplay): catch up, quietly.
+      setNeedsTap(false);
+      void element.play().then(followRoom, () => {});
+      return;
+    }
     if (element.paused) void element.play().catch(() => {});
     else element.pause();
+    // play() and pause() change `paused` at once, so this is the new state.
+    shareState(!element.paused, element.currentTime);
   };
 
   const seek = (seconds: number) => {
     const element = video.current;
     if (!element) return;
     element.currentTime = Math.max(0, Math.min((element.duration || seconds) - 0.5, seconds));
+    shareState(!element.paused, element.currentTime);
     wake();
   };
 
@@ -249,8 +438,19 @@ export function PlayerPage({ id }: { id: number }) {
   }, [detail]);
 
   const playNext = useCallback(() => {
-    if (detail?.next) navigate(`/watch/${detail.next.id}`, true);
-  }, [detail]);
+    const next = detail?.next;
+    if (!next) return;
+    if (!roomId) {
+      navigate(`/watch/${next.id}`, true);
+      return;
+    }
+    // Everyone moves on together, so the room decides; it refuses an episode someone here may not see.
+    setCountdown(null);
+    api.setRoomState(roomId, { playing: true, position: 0, itemId: next.id }).then(
+      () => navigate(`/watch/${next.id}?room=${roomId}`, true),
+      caught => setNotice((caught as Error).message),
+    );
+  }, [detail, roomId]);
 
   const changeAudio = (order: number) => {
     setMenu(null);
@@ -316,6 +516,7 @@ export function PlayerPage({ id }: { id: number }) {
         changeSubtitle(subtitle === 'off' && first ? String(first.id) : 'off');
       } else if (key === 'escape' && !document.fullscreenElement) {
         if (menu) setMenu(null);
+        else if (together) setTogether(false);
         else exit();
       } else return;
       if (handled) {
@@ -348,8 +549,9 @@ export function PlayerPage({ id }: { id: number }) {
     if (intro) seek(intro.end);
   };
 
+  // In a room a skip moves everyone, so one person's setting doesn't decide it: the button is there for all.
   useEffect(() => {
-    if (inIntro && preferences.skipIntros && !autoSkipped.current) {
+    if (inIntro && preferences.skipIntros && !roomId && !autoSkipped.current) {
       autoSkipped.current = true;
       skipIntro();
     }
@@ -390,7 +592,7 @@ export function PlayerPage({ id }: { id: number }) {
   return (
     <div
       ref={shell}
-      className={controls || !playing ? 'player show-controls' : 'player'}
+      className={`player${controls || !playing ? ' show-controls' : ''}${together ? ' with-together' : ''}`}
       onMouseMove={wake}
       onTouchStart={wake}
       data-subtitle-size={preferences.subtitleSize}
@@ -398,7 +600,7 @@ export function PlayerPage({ id }: { id: number }) {
       <video
         ref={video}
         playsInline
-        autoPlay
+        autoPlay={!roomId}
         preload="auto"
         onClick={toggle}
         onDoubleClick={toggleFullscreen}
@@ -410,6 +612,7 @@ export function PlayerPage({ id }: { id: number }) {
             element.currentTime = resumeAt.current;
             resumeAt.current = null;
           }
+          followRoom();
         }}
         onDurationChange={() => setDuration(Number.isFinite(video.current!.duration) ? video.current!.duration : 0)}
         onTimeUpdate={() => {
@@ -454,6 +657,10 @@ export function PlayerPage({ id }: { id: number }) {
           <button className="icon-button small" onClick={() => setNotice('')} aria-label="Dismiss"><Icon name="close" size={16} /></button>
         </div>
       )}
+      {toast && <div className="player-toast" role="status">{toast}</div>}
+      {needsTap && (
+        <button className="player-notice together-join" onClick={toggle}><Icon name="play" size={18} /> The room is playing. Tap to join in.</button>
+      )}
       {!playing && !waiting && countdown === null && (
         <button className="big-play" onClick={toggle} aria-label="Play"><Icon name="play" size={44} /></button>
       )}
@@ -464,6 +671,9 @@ export function PlayerPage({ id }: { id: number }) {
           <div className="player-title">{item.kind === 'episode' ? item.showTitle : item.title}</div>
           {item.kind === 'episode' && <div className="muted">{episodeCode(item)} · {item.title}</div>}
         </div>
+        <button className={roomId ? 'icon-button on' : 'icon-button'} onClick={() => setTogether(!together)} aria-label="Watch together" aria-expanded={together} title="Watch together">
+          <Icon name="users" size={22} />{roomId && room.viewers.length > 0 && <span className="together-count">{room.viewers.length}</span>}
+        </button>
         {playback?.mode === 'hls' && (
           <span className="pill converting" title={playback.reasons.join('; ')}>{playback.videoCopied ? 'Remuxing · original video' : `Converting${playback.height ? ` · ${playback.height}p` : ''}`}</span>
         )}
@@ -568,6 +778,7 @@ export function PlayerPage({ id }: { id: number }) {
       {inIntro && !menu && (
         <button className="skip-button" onClick={skipIntro}>Skip intro <Icon name="skip" size={16} /></button>
       )}
+      {together && <TogetherPanel itemId={id} roomId={roomId} room={room} onStart={startRoom} onClose={() => setTogether(false)} />}
 
       {countdown !== null && next && (
         <div className="up-next">
