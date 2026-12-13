@@ -264,6 +264,16 @@ function run(file: string, args: string[], timeout: number): Promise<{ ok: boole
 
 const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
+/**
+ * Clears conversions left by an earlier run, keeping the folder itself. It is
+ * usually a mounted volume, and a mount point can't be removed, least of all
+ * from a read-only root filesystem like the one in compose.yaml.
+ */
+export function emptyFolder(dir: string): void {
+  fs.mkdirSync(dir, { recursive: true });
+  for (const entry of fs.readdirSync(dir)) fs.rmSync(path.join(dir, entry), { recursive: true, force: true });
+}
+
 export class Transcoder {
   private config: Config;
   private sessions = new Map<string, Session>();
@@ -273,7 +283,7 @@ export class Transcoder {
 
   constructor(config: Config) {
     this.config = config;
-    fs.rmSync(config.transcodeDir, { recursive: true, force: true });
+    emptyFolder(config.transcodeDir);
     this.sweeper = setInterval(() => this.sweep(), 10_000);
     this.sweeper.unref();
   }
