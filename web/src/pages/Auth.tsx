@@ -6,6 +6,7 @@
 import { type FormEvent, useState } from 'react';
 import { api, type Preferences, type User } from '../api';
 import { Icon } from '../components/Icon';
+import { PosterWall } from '../components/PosterWall';
 
 type Step = 'credentials' | 'two-factor';
 
@@ -73,7 +74,7 @@ export function AuthPage({ mode, onSignedIn, onCancel }: { mode: 'setup' | 'logi
 
   return (
     <div className="auth">
-      <div className="auth-art" aria-hidden="true" />
+      <div className="auth-art" aria-hidden="true"><PosterWall className="in-auth" /></div>
       {step === 'credentials' ? (
         <form className="auth-card" onSubmit={submit}>
           <div className="brand big"><span className="brand-mark"><Icon name="play" size={18} /></span>Kino</div>

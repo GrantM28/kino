@@ -80,7 +80,7 @@ export function App() {
   const user = status.user;
   const id = (prefix: string) => Number(path.slice(prefix.length));
   let page;
-  if (path.startsWith('/watch/')) page = <PlayerPage key={location} id={id('/watch/')} />;
+  if (path.startsWith('/watch/')) page = <PlayerPage key={location} id={id('/watch/')} isAdmin={user.isAdmin} />;
   else if (path.startsWith('/library/')) page = <LibraryPage key={path} id={id('/library/')} />;
   else if (path.startsWith('/collection/')) page = <CollectionPage key={path} id={id('/collection/')} />;
   else if (path === '/collections') page = <CollectionsPage />;

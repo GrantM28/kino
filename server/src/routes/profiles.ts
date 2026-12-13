@@ -12,12 +12,14 @@
  * session ends it, after which only the password brings the profile back.
  */
 import type { IncomingMessage } from 'node:http';
+import path from 'node:path';
+import { scopeSql } from '../access.ts';
 import {
   checkPassword, checkPin, cleanAvatar, deviceSession, endSessionByHash, failPin, pinProblem, setAvatar, setPin, setSessionLocked,
   type User,
 } from '../auth.ts';
 import type { Context } from '../context.ts';
-import { HttpError, readCookie, readJson, sendJson } from '../http.ts';
+import { HttpError, readCookie, readJson, sendFile, sendJson } from '../http.ts';
 import { logEvent } from '../security.ts';
 
 const PIN_ATTEMPTS = 5;
@@ -35,6 +37,33 @@ export function profileRoutes(ctx: Context): void {
   };
 
   const describe = (user: User, active: boolean) => ({ id: user.id, username: user.username, avatar: user.avatar, pin: user.pin, active });
+
+  /**
+   * Posters for the sign-in screen and profile picker, only on a device where
+   * someone has signed in before (a new visitor sees nothing of the library),
+   * and only of titles every profile remembered here may see.
+   */
+  const ART_COUNT = 36;
+  const artFor = (req: IncomingMessage, itemId?: number): { id: number; poster: string }[] => {
+    const users = remembered(req).map(session => session.user);
+    if (!users.length) return [];
+    const scope = users.map(user => scopeSql(user)).join('');
+    return db.prepare(
+      `SELECT i.id, i.poster FROM items i LEFT JOIN items s ON s.id = i.parent_id
+       WHERE i.kind IN ('movie', 'show') AND i.poster IS NOT NULL${itemId ? ' AND i.id = ?' : ''}${scope}
+       ORDER BY random() LIMIT ${ART_COUNT}`,
+    ).all(...(itemId ? [itemId] : [])) as { id: number; poster: string }[];
+  };
+
+  router.add('GET', '/api/profiles/art', (req, res) => {
+    sendJson(res, 200, artFor(req).map(item => `/api/profiles/art/${item.id}`));
+  });
+
+  router.add('GET', '/api/profiles/art/:id', async (req, res, params) => {
+    const [item] = artFor(req, ctx.idParam(params.id));
+    if (!item) throw new HttpError(404, 'Not found.');
+    await sendFile(req, res, path.join(ctx.metadata.imagesPath, path.basename(item.poster)), 'private, max-age=86400');
+  });
 
   router.add('GET', '/api/profiles', (req, res) => {
     const sessions = remembered(req);
