@@ -103,6 +103,7 @@ Kino trusts its **admins** with library locations and user accounts. `LIBRARY_RO
   - Idle sessions stop after 60 s and their files are deleted.
   - ffmpeg is paused when it gets far ahead of the viewer.
   - Subtitle extraction runs at most two at a time, with a timeout.
+  - Intro detection decodes one season's audio at a time (one ffmpeg process, mono 8 kHz, at most 10 minutes per run, 10-minute timeout), and fingerprinting gives the event loop a turn every few dozen milliseconds. Results are exposed only inside an episode's details, behind the same access checks.
   - Seek-preview thumbnails are generated one title at a time, from key frames only, with a 30-minute timeout. They are served only by item id and a numeric sheet index, with the same access checks as the video.
 
 ### Installed app (service worker)

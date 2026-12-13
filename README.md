@@ -57,7 +57,8 @@ Point Kino at your folders and it:
   - a seek bar showing the buffer, with a thumbnail of the frame under the pointer (made the first time a title is played)
   - menus for quality, audio track and subtitles
   - picture-in-picture and keyboard shortcuts
-  - an up-next countdown between episodes
+  - an up-next countdown between episodes, starting when the credits roll
+- **Skip intro:** after each scan, Kino listens to the episodes of each season and finds the theme they share near the start (the intro) and near the end (the credits). The player then shows **Skip intro** while it plays, or skips it by itself if you turn that on in **Settings → Playback**. Episodes that share nothing, and movies, simply get no button.
 - **Subtitles:** `.srt` and `.vtt` files beside your videos, plus text subtitles inside MKV/MP4 files. They turn on automatically in your preferred language.
 - **Continue watching, up next, My List, genres, and recommendations:** "More like this" on every title and "Because you watched …" on Home, from shared genres, skipping what you've finished and respecting parental limits.
 
@@ -339,6 +340,7 @@ Everything works with the defaults. Set these as environment variables:
 | `HARDWARE_ACCELERATION` | `auto` | `auto`, `none`, `nvenc`, `qsv` or `vaapi`. |
 | `MAX_TRANSCODES` | `3` | How many videos may be converted at once. `0` turns conversion off. |
 | `TRICKPLAY` | `true` | Generate seek-bar preview thumbnails on first play (key frames only, one title at a time). |
+| `DETECT_INTROS` | `true` | Find intros and end credits in TV episodes after each scan, for the skip buttons. Reads up to the first 10 and last 8 minutes of audio per episode, once per file, one season at a time. |
 | `VIDEO_ARTWORK` | `true` | When no source has a backdrop or episode still, take the most detailed of a few frames from the video. |
 | `RENDER_DEVICE` | `/dev/dri/renderD128` | GPU device for VA-API and Quick Sync. |
 | `SCAN_INTERVAL_MINUTES` | `60` | How often libraries are rescanned. `0` turns this off. |
@@ -396,6 +398,7 @@ The server is TypeScript that Node runs directly: no compile step and no runtime
 | `server/src/routes/` | `accounts.ts` (sign-in, 2FA, sessions, preferences), `admin.ts` (users, libraries, logs), `media.ts` (browsing, playback) |
 | `server/src/auth.ts`, `totp.ts`, `security.ts`, `access.ts` | passwords, sessions, two-factor, rate limits, audit log, parental controls |
 | `server/src/playback.ts`, `transcode.ts`, `probe.ts`, `trickplay.ts` | direct-play decisions, HLS conversion, ffprobe, seek previews |
+| `server/src/markers.ts`, `fingerprint.ts` | intro and credits detection by audio fingerprint |
 | `server/src/scanner.ts`, `metadata.ts`, `providers/` | scanning, artwork and metadata from TMDB, TVmaze and Wikidata |
 | `server/src/catalog.ts`, `db.ts` | queries and database migrations |
 
@@ -407,6 +410,5 @@ The web app is React in `web/src`. Pages are in `pages/` and the custom player i
 2. **Trailers.**
 3. **Music and audiobooks** libraries.
 4. **Watch together:** synchronized playback with friends.
-5. **Intro and credits skipping.**
-6. **Live TV and DVR** with an HDHomeRun tuner.
-7. **TV apps** (Android TV, Apple TV, Roku); phones and desktops already install the web app.
+5. **Live TV and DVR** with an HDHomeRun tuner.
+6. **TV apps** (Android TV, Apple TV, Roku); phones and desktops already install the web app.

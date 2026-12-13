@@ -12,8 +12,12 @@
  * so it survives navigation), the conversion session is closed on exit, and
  * at the end of an episode an up-next card counts down to the next one.
  *
+ * Episodes where the server found an intro offer Skip intro while it plays
+ * (or skip it once by themselves, if the user chose that), and the up-next
+ * countdown starts when the credits do, with a button to watch them instead.
+ *
  * Keys: Space/K play-pause, ←/→ 10 s, ↑/↓ volume, M mute, F fullscreen,
- * C subtitles, N next episode, Esc back.
+ * C subtitles, S skip intro, N next episode, Esc back.
  */
 import type Hls from 'hls.js';
 import { type MouseEvent as ReactMouseEvent, useCallback, useEffect, useRef, useState } from 'react';
@@ -92,6 +96,10 @@ export function PlayerPage({ id }: { id: number }) {
     };
   }, [id]);
   const [countdown, setCountdown] = useState<number | null>(null);
+  /** The user chose to watch this episode's credits, so the countdown waits for the end. */
+  const [watchingCredits, setWatchingCredits] = useState(false);
+  /** The intro was skipped automatically once; going back to it plays it. */
+  const autoSkipped = useRef(false);
   const [notice, setNotice] = useState('');
   const startOver = new URLSearchParams(location.search).get('start') === '0';
   const resumeAt = useRef<number | null>(null);
@@ -302,6 +310,7 @@ export function PlayerPage({ id }: { id: number }) {
       else if (key === 'm') element.muted = !element.muted;
       else if (key === 'f') toggleFullscreen();
       else if (key === 'n') playNext();
+      else if (key === 's' && inIntro) skipIntro();
       else if (key === 'c') {
         const first = detail?.subtitles?.[0];
         changeSubtitle(subtitle === 'off' && first ? String(first.id) : 'off');
@@ -328,6 +337,29 @@ export function PlayerPage({ id }: { id: number }) {
     const timer = window.setTimeout(() => setCountdown(countdown - 1), 1000);
     return () => window.clearTimeout(timer);
   }, [countdown, playNext]);
+
+  // ---- Intro and credits ----------------------------------------------------------------
+
+  const intro = detail?.markers?.intro;
+  const credits = detail?.markers?.credits;
+  // The last second of the intro isn't worth a button.
+  const inIntro = !!intro && time >= intro.start && time < intro.end - 1;
+  const skipIntro = () => {
+    if (intro) seek(intro.end);
+  };
+
+  useEffect(() => {
+    if (inIntro && preferences.skipIntros && !autoSkipped.current) {
+      autoSkipped.current = true;
+      skipIntro();
+    }
+  });
+
+  // The credits are rolling: count down to the next episode now rather than at the very end.
+  const inCredits = !!credits && time >= credits.start && time < credits.end;
+  useEffect(() => {
+    if (inCredits && detail?.next && preferences.autoplayNext && !watchingCredits && countdown === null && playing) setCountdown(UP_NEXT_SECONDS);
+  }, [inCredits, detail, preferences.autoplayNext, watchingCredits, countdown, playing]);
 
   // ---- Rendering ----------------------------------------------------------------------
 
@@ -397,7 +429,7 @@ export function PlayerPage({ id }: { id: number }) {
         }}
         onEnded={() => {
           save();
-          if (next && preferences.autoplayNext) setCountdown(UP_NEXT_SECONDS);
+          if (next && preferences.autoplayNext && countdown === null) setCountdown(UP_NEXT_SECONDS);
         }}
         onError={() => {
           // The file looked playable but wasn't: ask for a converted stream once.
@@ -533,6 +565,10 @@ export function PlayerPage({ id }: { id: number }) {
         </div>
       </div>
 
+      {inIntro && !menu && (
+        <button className="skip-button" onClick={skipIntro}>Skip intro <Icon name="skip" size={16} /></button>
+      )}
+
       {countdown !== null && next && (
         <div className="up-next">
           {next.poster && <img src={next.poster} alt="" />}
@@ -541,7 +577,9 @@ export function PlayerPage({ id }: { id: number }) {
             <div className="player-title">{episodeCode(next)} · {next.title}</div>
             <div className="actions">
               <button className="primary" onClick={playNext}><Icon name="play" size={16} /> Play now</button>
-              <button onClick={() => setCountdown(null)}>Cancel</button>
+              {inCredits ? (
+                <button onClick={() => { setCountdown(null); setWatchingCredits(true); }}>Watch credits</button>
+              ) : <button onClick={() => setCountdown(null)}>Cancel</button>}
             </div>
           </div>
         </div>

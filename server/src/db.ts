@@ -186,6 +186,29 @@ const MIGRATIONS: string[] = [
   ALTER TABLE sessions ADD COLUMN locked INTEGER NOT NULL DEFAULT 0;
   ALTER TABLE sessions ADD COLUMN pin_failures INTEGER NOT NULL DEFAULT 0;
   `,
+  `
+  -- Intro and credits detection: cached audio fingerprints per episode file, what was found, and which seasons are done.
+  CREATE TABLE fingerprints (
+    item_id INTEGER PRIMARY KEY REFERENCES items(id) ON DELETE CASCADE,
+    mtime INTEGER,
+    head BLOB NOT NULL,
+    tail BLOB NOT NULL,
+    tail_start REAL NOT NULL
+  );
+  CREATE TABLE markers (
+    item_id INTEGER NOT NULL REFERENCES items(id) ON DELETE CASCADE,
+    kind TEXT NOT NULL CHECK (kind IN ('intro', 'credits')),
+    start_at REAL NOT NULL,
+    end_at REAL NOT NULL,
+    PRIMARY KEY (item_id, kind)
+  );
+  CREATE TABLE marker_seasons (
+    show_id INTEGER NOT NULL REFERENCES items(id) ON DELETE CASCADE,
+    season INTEGER NOT NULL,
+    signature TEXT NOT NULL,
+    PRIMARY KEY (show_id, season)
+  );
+  `,
 ];
 
 export type Db = DatabaseSync;

@@ -129,7 +129,10 @@ export function PlaybackSettings() {
           <option value="480p">480p</option>
         </select>
       </Row>
-      <Row label="Autoplay next episode" note="Ten-second countdown at the end of an episode.">
+      <Row label="Skip intros automatically" note="Otherwise a Skip intro button appears while one plays.">
+        <Switch label="Skip intros automatically" checked={preferences.skipIntros} onChange={skipIntros => set({ skipIntros })} />
+      </Row>
+      <Row label="Autoplay next episode" note="Ten-second countdown when the credits start, or at the end of an episode.">
         <Switch label="Autoplay next episode" checked={preferences.autoplayNext} onChange={autoplayNext => set({ autoplayNext })} />
       </Row>
       <Row label="Subtitles" note="On when a track in this language exists. Forced subtitles always show." htmlFor="subtitle-language">

@@ -27,6 +27,7 @@ import { pruneEvents, securityHeaders } from './security.ts';
 import { Transcoder } from './transcode.ts';
 import { TrickplayService } from './trickplay.ts';
 import { KeyframeIndex } from './keyframes.ts';
+import { MarkerService } from './markers.ts';
 
 export interface App {
   server: http.Server;
@@ -63,8 +64,10 @@ export function createApp(config: Config): App {
   const transcoder = new Transcoder(config);
   const trickplay = new TrickplayService(config.dataDir, config.ffmpegPath, config.trickplay);
   const keyframes = new KeyframeIndex(config.dataDir, config.ffprobePath);
+  const markers = new MarkerService(db, config.ffmpegPath, config.detectIntros);
+  libraries.onScanned = () => markers.queueChanged();
   const router = new Router();
-  const context = createContext({ db, config, router, libraries, metadata, transcoder, trickplay, keyframes });
+  const context = createContext({ db, config, router, libraries, metadata, transcoder, trickplay, keyframes, markers });
 
   accountRoutes(context);
   adminRoutes(context);
@@ -149,12 +152,14 @@ export function createApp(config: Config): App {
     async close() {
       for (const timer of timers) clearInterval(timer);
       libraries.stop();
+      markers.stop();
       transcoder.close();
       await new Promise<void>(resolve => {
         server.close(() => resolve());
         server.closeAllConnections();
       });
       await libraries.idle();
+      await markers.idle();
       db.close();
     },
   };

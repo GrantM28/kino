@@ -40,6 +40,8 @@ export class LibraryManager {
   private idleWaiters: (() => void)[] = [];
   /** Libraries whose lookups were put off by a busy or unreachable source, and when they will be tried again. */
   private retries = new Map<number, NodeJS.Timeout>();
+  /** Called after each scan and its lookups; queues intro detection. */
+  onScanned: (libraryId: number) => void = () => {};
   /** How long to wait before looking up titles a busy source turned away; tests shorten it. */
   retryDelayMs = 5 * 60_000;
   private roots: string[];
@@ -177,6 +179,7 @@ export class LibraryManager {
         this.results.set(id, result);
         console.log(`[scan] ${library.name}: ${result.added} added, ${result.updated} updated, ${result.removed} removed, ${result.skipped.length} skipped in ${Date.now() - started} ms`);
         const deferred = await this.metadata.refreshPending(id);
+        if (library.kind === 'shows') this.onScanned(id);
         // A rate limit should not cost an hour: try those titles again in a few minutes.
         if (deferred && !this.retries.has(id)) {
           const timer = setTimeout(() => {

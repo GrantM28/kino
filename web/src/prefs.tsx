@@ -18,6 +18,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   subtitleSize: 'medium',
   quality: 'auto',
   reduceMotion: false,
+  skipIntros: false,
 };
 
 export const ACCENTS = ['#f5a300', '#ff3b30', '#ff6a00', '#e8e8e8', '#00c46a', '#00a3ff', '#3d5afe', '#e0007a'];

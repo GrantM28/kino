@@ -146,6 +146,7 @@ export function mediaRoutes(ctx: Context): void {
       similar: item.kind === 'episode' ? undefined : similar(db, user, item.id),
       collection: item.kind === 'movie' ? collectionFor(db, user, item.id) : undefined,
       next: item.kind === 'episode' ? nextEpisode(db, user, item.id) : undefined,
+      markers: item.kind === 'episode' ? ctx.markers.markers(item.id) : undefined,
       subtitles: item.kind === 'show' ? undefined : [
         ...listSubtitles(db, item.id),
         ...(info?.subtitles ?? []).filter(stream => stream.text).map(stream => ({
