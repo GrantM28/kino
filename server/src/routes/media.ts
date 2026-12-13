@@ -19,6 +19,7 @@ import { keyframeSegments } from '../transcode.ts';
 import { Semaphore } from '../security.ts';
 import { addSubtitles, listSubtitles, MAX_SUBTITLE_BYTES, pruneAddedSubtitles, readAsVtt, removeSubtitles, subtitlePath } from '../subtitles.ts';
 import { trailerFile, trailersOf } from '../trailers.ts';
+import packageInfo from '../../../package.json' with { type: 'json' };
 import { OpenSubtitles, OpenSubtitlesError, type SubtitleTarget } from '../opensubtitles.ts';
 
 const QUALITIES: Quality[] = ['auto', 'original', '1080p', '720p', '480p'];
@@ -26,13 +27,9 @@ const QUALITIES: Quality[] = ['auto', 'original', '1080p', '720p', '480p'];
 const COPY_WAIT_MS = 8000;
 const extracting = new Semaphore(2, 20);
 
-/** Kino's version, for the User-Agent OpenSubtitles asks for. */
+/** Kino's version, for the User-Agent OpenSubtitles asks for; part of the code, not read from disk at run time. */
 function appVersion(): string {
-  try {
-    return (JSON.parse(fs.readFileSync(new URL('../../../package.json', import.meta.url), 'utf8')) as { version?: string }).version ?? '0';
-  } catch {
-    return '0';
-  }
+  return typeof packageInfo.version === 'string' && /^\d+\.\d+\.\d+$/.test(packageInfo.version) ? packageInfo.version : '0';
 }
 
 export function mediaRoutes(ctx: Context): void {
