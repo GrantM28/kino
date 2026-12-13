@@ -39,6 +39,8 @@ export interface Config {
   trickplay: boolean;
   /** Take backdrops and episode stills from the video when no source has any. */
   videoArtwork: boolean;
+  /** Find intros and end credits in TV episodes after each scan, for the player's skip buttons. */
+  detectIntros: boolean;
 }
 
 const KNOWN_SOURCES = ['tmdb', 'tvmaze', 'wikidata'];
@@ -85,5 +87,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     maxTranscodes,
     trickplay: env.TRICKPLAY === undefined ? true : flag(env.TRICKPLAY),
     videoArtwork: env.VIDEO_ARTWORK === undefined ? true : flag(env.VIDEO_ARTWORK),
+    detectIntros: env.DETECT_INTROS === undefined ? true : flag(env.DETECT_INTROS),
   };
 }

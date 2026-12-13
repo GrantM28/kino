@@ -51,6 +51,7 @@ export interface Preferences {
   subtitleSize: 'small' | 'medium' | 'large';
   quality: Quality;
   reduceMotion: boolean;
+  skipIntros: boolean;
 }
 
 export interface Progress {
@@ -183,6 +184,8 @@ export interface ItemDetail {
   similar?: Item[];
   collection?: Collection | null;
   next?: Item | null;
+  /** Where the intro and end credits are, when the server found them. */
+  markers?: { intro?: { start: number; end: number }; credits?: { start: number; end: number } };
   subtitles?: SubtitleTrack[];
   audioTracks?: AudioTrack[];
   media?: { width: number; height: number; codec: string; hdr: boolean; bitDepth: number } | null;

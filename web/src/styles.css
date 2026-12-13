@@ -437,6 +437,8 @@ a.cast-link:hover strong { color: var(--accent); }
 .player-notice .icon-button { color: #fff; }
 .up-next { position: absolute; right: 24px; bottom: 104px; display: flex; gap: 16px; align-items: center; background: #0d0d0d; border: 1px solid rgba(255, 255, 255, 0.18); border-top: 3px solid var(--accent); padding: 14px; max-width: 460px; animation: rise 0.2s var(--ease); }
 .up-next img { width: 150px; aspect-ratio: 16 / 9; object-fit: cover; }
+.skip-button { position: absolute; right: 24px; bottom: 104px; z-index: 5; display: inline-flex; align-items: center; gap: 8px; padding: 12px 20px; background: rgba(13, 13, 13, 0.82); color: #fff; border: 1px solid rgba(255, 255, 255, 0.4); font-weight: 800; letter-spacing: 0.02em; animation: rise 0.2s var(--ease); backdrop-filter: blur(6px); }
+.skip-button:hover { background: #fff; color: #000; border-color: #fff; }
 .up-next .actions { margin-top: 10px; }
 .up-next button:not(.primary) { color: #fff; border-color: rgba(255, 255, 255, 0.35); }
 

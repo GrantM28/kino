@@ -24,6 +24,8 @@ export interface Preferences {
   subtitleSize: 'small' | 'medium' | 'large';
   quality: 'auto' | 'original' | '1080p' | '720p' | '480p';
   reduceMotion: boolean;
+  /** Skip a detected intro without waiting for the button. */
+  skipIntros: boolean;
 }
 
 export const DEFAULT_PREFERENCES: Preferences = {
@@ -38,6 +40,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   subtitleSize: 'medium',
   quality: 'auto',
   reduceMotion: false,
+  skipIntros: false,
 };
 
 const oneOf = <T extends string>(value: unknown, options: readonly T[]): value is T => typeof value === 'string' && (options as readonly string[]).includes(value);
@@ -68,5 +71,6 @@ export function cleanPreferences(input: Record<string, unknown>, base: Preferenc
   if (oneOf(input.subtitleSize, ['small', 'medium', 'large'] as const)) result.subtitleSize = input.subtitleSize;
   if (oneOf(input.quality, ['auto', 'original', '1080p', '720p', '480p'] as const)) result.quality = input.quality;
   if (typeof input.reduceMotion === 'boolean') result.reduceMotion = input.reduceMotion;
+  if (typeof input.skipIntros === 'boolean') result.skipIntros = input.skipIntros;
   return result;
 }
