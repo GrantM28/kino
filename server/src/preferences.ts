@@ -21,6 +21,8 @@ export interface Preferences {
   showHero: boolean;
   autoplayNext: boolean;
   subtitleLanguage: string;
+  /** The audio language to pick when a file has several; '' plays the file's default track. */
+  audioLanguage: string;
   subtitleSize: 'small' | 'medium' | 'large';
   quality: 'auto' | 'original' | '1080p' | '720p' | '480p';
   reduceMotion: boolean;
@@ -37,6 +39,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   showHero: true,
   autoplayNext: true,
   subtitleLanguage: '',
+  audioLanguage: '',
   subtitleSize: 'medium',
   quality: 'auto',
   reduceMotion: false,
@@ -67,6 +70,7 @@ export function cleanPreferences(input: Record<string, unknown>, base: Preferenc
   }
   if (typeof input.showHero === 'boolean') result.showHero = input.showHero;
   if (typeof input.autoplayNext === 'boolean') result.autoplayNext = input.autoplayNext;
+  if (typeof input.audioLanguage === 'string' && /^([a-z]{2,3}(-[A-Z]{2})?)?$/.test(input.audioLanguage)) result.audioLanguage = input.audioLanguage;
   if (typeof input.subtitleLanguage === 'string' && /^([a-z]{2,3}(-[A-Z]{2})?)?$/.test(input.subtitleLanguage)) result.subtitleLanguage = input.subtitleLanguage;
   if (oneOf(input.subtitleSize, ['small', 'medium', 'large'] as const)) result.subtitleSize = input.subtitleSize;
   if (oneOf(input.quality, ['auto', 'original', '1080p', '720p', '480p'] as const)) result.quality = input.quality;

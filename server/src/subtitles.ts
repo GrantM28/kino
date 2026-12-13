@@ -42,7 +42,7 @@ const LANGUAGE_ALIASES: Record<string, string> = {
 
 const displayNames = new Intl.DisplayNames(['en'], { type: 'language' });
 
-function normalizeLanguage(token: string): string | null {
+export function normalizeLanguage(token: string): string | null {
   const lower = token.toLowerCase();
   if (LANGUAGE_ALIASES[lower]) return LANGUAGE_ALIASES[lower];
   if (/^[a-z]{2}(-[a-z]{2})?$/i.test(token)) {

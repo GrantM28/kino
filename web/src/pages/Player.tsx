@@ -25,7 +25,7 @@
  */
 import type Hls from 'hls.js';
 import { type FormEvent, type MouseEvent as ReactMouseEvent, useCallback, useEffect, useRef, useState } from 'react';
-import { api, clock, episodeCode, type ItemDetail, type PlaybackInfo, type Quality, type RoomState, type TrickplayManifest } from '../api';
+import { api, clock, episodeCode, type ItemDetail, type PlaybackInfo, qualityClass, type Quality, type RoomState, type TrickplayManifest } from '../api';
 import { detectCapabilities } from '../capabilities';
 import { Avatar } from '../components/Avatar';
 import { Icon } from '../components/Icon';
@@ -153,6 +153,12 @@ function stopSessionOnExit(sessionId: string | undefined): void {
   void fetch(`/api/transcode/${sessionId}`, { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: '{}', keepalive: true }).catch(() => {});
 }
 
+/** The quality class of a converted stream: at the source's own height it keeps the source's width. */
+function convertedQuality(height: number, source: { width: number; height: number } | null): string {
+  const width = source && height >= source.height ? source.width : Math.round((height * 16) / 9);
+  return qualityClass(width, height);
+}
+
 export function PlayerPage({ id }: { id: number }) {
   const { preferences, update } = usePreferences();
   const video = useRef<HTMLVideoElement>(null);
@@ -216,6 +222,8 @@ export function PlayerPage({ id }: { id: number }) {
   const [notice, setNotice] = useState('');
   const startOver = new URLSearchParams(location.search).get('start') === '0';
   const resumeAt = useRef<number | null>(null);
+  /** Whether to keep playing once a switched stream loads. */
+  const resumePlaying = useRef(false);
 
   // ---- Loading ------------------------------------------------------------------
 
@@ -246,9 +254,14 @@ export function PlayerPage({ id }: { id: number }) {
 
   useEffect(() => {
     if (!detail) return;
-    requestPlayback({ audio: null, quality }).catch(caught => setError((caught as Error).message));
+    // The viewer's audio language, when the file has it and doesn't already play it by default.
+    const wanted = preferences.audioLanguage.split('-')[0];
+    const preferred = wanted ? detail.audioTracks?.find(track => track.language?.split('-')[0] === wanted) : undefined;
+    const audioOrder = preferred && !preferred.isDefault ? preferred.order : null;
+    if (audioOrder !== null) setAudio(audioOrder);
+    requestPlayback({ audio: audioOrder, quality }).catch(caught => setError((caught as Error).message));
     // Only on first load; audio and quality changes call requestPlayback themselves.
-  }, [detail]);
+  }, [detail?.item.id]);
 
   // Attach the stream to the video element whenever the playback URL changes.
   useEffect(() => {
@@ -457,10 +470,14 @@ export function PlayerPage({ id }: { id: number }) {
     if (order === audio) return;
     const previous = audio;
     resumeAt.current = video.current?.currentTime ?? 0;
+    resumePlaying.current = !!video.current && !video.current.paused;
     setAudio(order);
+    const language = detail?.audioTracks?.find(track => track.order === order)?.language;
+    if (language) void update({ audioLanguage: language }).catch(() => {});
     requestPlayback({ audio: order, quality }).catch(caught => {
       // Keep playing what already works; say why the switch didn't happen.
       resumeAt.current = null;
+      resumePlaying.current = false;
       setAudio(previous);
       setNotice((caught as Error).message);
     });
@@ -471,11 +488,13 @@ export function PlayerPage({ id }: { id: number }) {
     if (next === quality) return;
     const previous = quality;
     resumeAt.current = video.current?.currentTime ?? 0;
+    resumePlaying.current = !!video.current && !video.current.paused;
     setQuality(next);
     requestPlayback({ audio, quality: next }).then(
       () => void update({ quality: next }).catch(() => {}),
       caught => {
         resumeAt.current = null;
+        resumePlaying.current = false;
         setQuality(previous);
         setNotice((caught as Error).message);
       },
@@ -612,6 +631,11 @@ export function PlayerPage({ id }: { id: number }) {
             element.currentTime = resumeAt.current;
             resumeAt.current = null;
           }
+          // A new stream after an audio or quality switch: carry on if it was playing (autoplay alone doesn't always).
+          if (resumePlaying.current) {
+            resumePlaying.current = false;
+            void element.play().catch(() => {});
+          }
           followRoom();
         }}
         onDurationChange={() => setDuration(Number.isFinite(video.current!.duration) ? video.current!.duration : 0)}
@@ -675,7 +699,7 @@ export function PlayerPage({ id }: { id: number }) {
           <Icon name="users" size={22} />{roomId && room.viewers.length > 0 && <span className="together-count">{room.viewers.length}</span>}
         </button>
         {playback?.mode === 'hls' && (
-          <span className="pill converting" title={playback.reasons.join('; ')}>{playback.videoCopied ? 'Remuxing · original video' : `Converting${playback.height ? ` · ${playback.height}p` : ''}`}</span>
+          <span className="pill converting" title={playback.reasons.join('; ')}>{playback.videoCopied ? 'Remuxing · original video' : `Converting${playback.height ? ` · ${convertedQuality(playback.height, detail?.media ?? null)}` : ''}`}</span>
         )}
       </div>
 

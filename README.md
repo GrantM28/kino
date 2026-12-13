@@ -70,6 +70,8 @@ Point Kino at your folders and it:
 - **Cast with photos and person pages:** click an actor to see their age, birth date and place, a short bio from Wikipedia or TMDB, the titles you have with them, and what else they're known for.
 - **Collections:** movies from the same series (The Matrix films, the Toy Story films) are grouped automatically, from TMDB or Wikidata. Each collection has its own page with the films in release order, how many you've watched, and a button for the next one.
 - **Fix match** for when a source picks the wrong title. Your choice survives rescans.
+- **Media info** on every movie and episode: file size, format, bitrate, video quality and codec, HDR, and every audio and subtitle track. Admins also see where the file is on the server.
+- **New libraries show up fast:** every library's folders are read first, then artwork and details are filled in. A big movie library's lookups never hold up your TV shows.
 
 **On every device**
 - **Profiles:** everyone who signs in on a device appears on a "Who's watching?" screen, so a family TV or tablet switches people in one tap. Each person picks an avatar and can add a PIN, which keeps their profile locked until it is entered.
@@ -78,7 +80,7 @@ Point Kino at your folders and it:
 **Make it yours**
 - **Four themes:** Midnight, OLED black, Slate and Daylight.
 - **Any accent color,** three poster sizes, and a choice of which home rows appear and in what order.
-- **Per-user playback defaults:** quality, subtitle language and size, and autoplay.
+- **Per-user playback defaults:** quality, audio language, subtitle language and size, and autoplay.
 
 **Built to be exposed to the internet**
 - **Sign-in:** first-run setup code, two-step verification (any authenticator app) with recovery codes, rate-limited sign-in, and a session manager.
@@ -368,7 +370,7 @@ tv/
     Season 01/Severance - S01E02.mkv
 ```
 
-- **Movies** can be loose files or in their own folders.
+- **Movies** can be loose files or in their own folders. Release names work too: quality, codec and edition tags after the year (`1080p`, `x265`, `REMASTERED`, `MULTi`, `Criterion`…) are ignored, so `The Thing 1982 REMASTERED` is read as *The Thing* (1982).
 - **Shows** need one folder per show. Episodes need `S01E02` or `1x02` in the name; season folders are optional.
 - **Subtitles** sit beside the video with the same name, plus an optional language and flags, like `.en.srt`, `.spa.forced.srt` or `.English.sdh.vtt`.
 - **Your own artwork:** `poster.jpg` (or `folder.jpg`, `cover.jpg`) and `fanart.jpg` (or `backdrop.jpg`, `background.jpg`) in a title's folder are used instead of downloaded artwork.

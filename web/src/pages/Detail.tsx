@@ -3,17 +3,19 @@
  * controls; a show adds season tabs and an episode list; an episode links back
  * to its show.
  */
-import { type FormEvent, useEffect, useMemo, useState } from 'react';
-import { api, episodeCode, type Item, type ItemDetail, type MatchCandidate, runtime, type User } from '../api';
+import { type FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
+import { api, clock, episodeCode, type Item, type ItemDetail, type MatchCandidate, runtime, type User } from '../api';
 import { PosterCard, Row } from '../components/Cards';
 import { Icon } from '../components/Icon';
+import { MediaInfoDialog } from '../components/MediaInfo';
 import { Link } from '../router';
 
 function PlayButtons({ item }: { item: Item }) {
-  const resumable = !!item.progress?.position && !item.progress.watched;
+  // The player resumes only past the first few seconds, so the button says so only then.
+  const resumable = (item.progress?.position ?? 0) > 5 && !item.progress!.watched;
   return (
     <>
-      <Link to={`/watch/${item.id}`} className="button primary"><Icon name="play" size={18} /> {resumable ? `Resume from ${runtime(item.progress!.position) || 'start'}` : 'Play'}</Link>
+      <Link to={`/watch/${item.id}`} className="button primary"><Icon name="play" size={18} /> {resumable ? `Resume from ${clock(item.progress!.position)}` : 'Play'}</Link>
       {resumable && <Link to={`/watch/${item.id}?start=0`} className="button glass">Play from start</Link>}
     </>
   );
@@ -136,6 +138,9 @@ export function DetailPage({ id, user }: { id: number; user: User }) {
   const [error, setError] = useState('');
   const [fixing, setFixing] = useState(false);
   const [watchingTrailer, setWatchingTrailer] = useState(false);
+  /** The movie or episode whose media info is open. */
+  const [infoFor, setInfoFor] = useState<{ id: number; title: string } | null>(null);
+  const closeInfo = useCallback(() => setInfoFor(null), []);
 
   const load = () => api.item(id).then(setDetail, caught => setError((caught as Error).message));
   useEffect(() => {
@@ -174,6 +179,7 @@ export function DetailPage({ id, user }: { id: number; user: User }) {
 
   return (
     <div className="detail">
+      {infoFor && <MediaInfoDialog itemId={infoFor.id} title={infoFor.title} onClose={closeInfo} />}
       {fixing && <FixMatch item={item} onClose={() => setFixing(false)} onMatched={() => { setFixing(false); void load(); }} />}
       {watchingTrailer && detail.trailers?.files.length ? (
         <TrailerDialog title={item.title} files={detail.trailers.files} youtube={detail.trailers.youtube} onClose={() => setWatchingTrailer(false)} />
@@ -219,6 +225,11 @@ export function DetailPage({ id, user }: { id: number; user: User }) {
                 <Icon name="film" size={18} /> Trailer <span className="muted small">YouTube ↗</span>
               </a>
             ) : null}
+            {item.kind !== 'show' && (
+              <button className="glass" onClick={() => setInfoFor({ id: item.id, title: item.title })} aria-label="Media info" title="Media info: file, format, quality and tracks">
+                <Icon name="info" size={18} /> Media info
+              </button>
+            )}
             {user.isAdmin && item.kind !== 'episode' && <button className="ghost" onClick={() => setFixing(true)}>Fix match</button>}
           </div>
           {detail.cast.length > 0 && item.kind !== 'episode' && (
@@ -267,6 +278,9 @@ export function DetailPage({ id, user }: { id: number; user: User }) {
                     <div className="muted small">{runtime(episode.duration)}</div>
                     {episode.overview && <p className="small">{episode.overview}</p>}
                   </div>
+                  <button className="icon-button" onClick={() => setInfoFor({ id: episode.id, title: `${episodeCode(episode)} ${episode.title}` })} aria-label={`Media info for ${episode.title}`} title="Media info">
+                    <Icon name="info" size={18} />
+                  </button>
                   <button className="icon-button" onClick={() => toggleWatched(episode, !episode.progress?.watched)} aria-label={episode.progress?.watched ? 'Mark unwatched' : 'Mark watched'} title={episode.progress?.watched ? 'Mark unwatched' : 'Mark watched'}>
                     <Icon name={episode.progress?.watched ? 'close' : 'check'} size={18} />
                   </button>

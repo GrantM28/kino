@@ -15,9 +15,11 @@ import type { User } from '../auth.ts';
 import type { Context } from '../context.ts';
 import { HttpError, readJson, sendFile, sendJson } from '../http.ts';
 import { cleanCapabilities, decidePlayback, defaultAudioOrder, type Quality } from '../playback.ts';
+import type { MediaInfo } from '../probe.ts';
 import { keyframeSegments } from '../transcode.ts';
 import { Semaphore } from '../security.ts';
 import { listSubtitles, readAsVtt, subtitlePath } from '../subtitles.ts';
+import { audioTrackName, subtitleTrackName } from '../tracks.ts';
 import { trailerFile, trailersOf } from '../trailers.ts';
 
 const QUALITIES: Quality[] = ['auto', 'original', '1080p', '720p', '480p'];
@@ -153,19 +155,55 @@ export function mediaRoutes(ctx: Context): void {
         ...listSubtitles(db, item.id),
         ...(info?.subtitles ?? []).filter(stream => stream.text).map(stream => ({
           id: `e${stream.order}`,
-          language: stream.language,
-          label: [stream.title ?? stream.language?.toUpperCase() ?? `Track ${stream.order + 1}`, stream.forced ? '(Forced)' : ''].filter(Boolean).join(' '),
+          ...subtitleTrackName(stream),
           forced: stream.forced,
-          hearingImpaired: false,
           url: `/api/items/${item.id}/embedded-subtitles/${stream.order}.vtt`,
         })),
       ],
       audioTracks: info?.audio.map(stream => ({
         order: stream.order,
-        label: [stream.title, stream.language?.toUpperCase(), stream.codec.toUpperCase(), stream.channels > 2 ? `${stream.channels === 6 ? '5.1' : stream.channels === 8 ? '7.1' : `${stream.channels}ch`}` : ''].filter(Boolean).join(' · '),
+        ...audioTrackName(stream),
         isDefault: stream.order === defaultAudioOrder(info),
       })),
       media: info?.video ? { width: info.video.width, height: info.video.height, codec: info.video.codec, hdr: info.video.hdr, bitDepth: info.video.bitDepth } : null,
+    });
+  });
+
+  // What the file is: container, streams, size. Folder paths are for admins, like library paths.
+  router.add('GET', '/api/items/:id/media-info', (req, res, params) => {
+    const { user } = ctx.requireUser(req);
+    const id = ctx.idParam(params.id);
+    requireAccess(user, id);
+    const row = db.prepare(
+      `SELECT i.kind, i.path, i.size, i.mtime, i.added_at, i.metadata_source, i.metadata_id, i.media_info, l.name AS library
+       FROM items i JOIN libraries l ON l.id = i.library_id WHERE i.id = ?`,
+    ).get(id) as { kind: string; path: string | null; size: number | null; mtime: number | null; added_at: number; metadata_source: string | null; metadata_id: string | null; media_info: string | null; library: string } | undefined;
+    if (!row || !row.path) throw new HttpError(404, 'This title has no file of its own.');
+    let info: MediaInfo | null = null;
+    try {
+      info = row.media_info ? (JSON.parse(row.media_info) as MediaInfo) : null;
+    } catch {
+      info = null;
+    }
+    const sidecars = db.prepare('SELECT id, path, label FROM subtitles WHERE item_id = ? ORDER BY label').all(id) as { id: number; path: string; label: string }[];
+    sendJson(res, 200, {
+      library: row.library,
+      fileName: path.basename(row.path),
+      path: user.isAdmin ? row.path : null,
+      size: row.size,
+      modifiedAt: row.mtime,
+      addedAt: row.added_at,
+      metadata: row.metadata_source ? { source: row.metadata_source, id: row.metadata_id } : null,
+      probed: !!info,
+      container: info?.container ?? null,
+      duration: info?.duration ?? null,
+      bitrate: info?.bitrate ?? null,
+      video: info?.video ? { codec: info.video.codec, profile: info.video.profile, width: info.video.width, height: info.video.height, bitDepth: info.video.bitDepth, hdr: info.video.hdr, pixelFormat: info.video.pixelFormat } : null,
+      audio: (info?.audio ?? []).map(stream => ({ ...audioTrackName(stream), codec: stream.codec, channels: stream.channels, isDefault: stream.isDefault })),
+      subtitles: [
+        ...(info?.subtitles ?? []).map(stream => ({ label: subtitleTrackName(stream).label, codec: stream.codec, kind: 'embedded' as const, playable: stream.text, path: null })),
+        ...sidecars.map(subtitle => ({ label: subtitle.label, codec: path.extname(subtitle.path).slice(1).toLowerCase(), kind: 'file' as const, playable: true, path: user.isAdmin ? subtitle.path : null })),
+      ],
     });
   });
 

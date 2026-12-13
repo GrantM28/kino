@@ -84,6 +84,32 @@ interface ExistingRow {
   mtime: number | null;
 }
 
+/** A movie's title and year from its folder (`Title (Year)/`), else its file name. */
+function movieName(found: { file: string; relative: string[] }): { title: string; year: number | null } {
+  const fromFolder = found.relative.length > 1 ? parseTitle(found.relative.at(-2)!) : null;
+  const fromFile = parseTitle(path.parse(found.file).name);
+  return fromFolder?.title ? { title: fromFolder.title, year: fromFolder.year ?? fromFile.year } : fromFile;
+}
+
+/**
+ * Movies no source has matched keep the name they were first given, so when
+ * Kino learns to read names better, a rescan renames them and looks them up
+ * again. Matched or hand-fixed titles are left alone.
+ */
+function renameUnmatched(db: Db, libraryId: number, files: { file: string; relative: string[] }[]): void {
+  const rows = db.prepare(
+    "SELECT id, path, title, year FROM items WHERE library_id = ? AND kind = 'movie' AND metadata_source IS NULL AND match_locked = 0",
+  ).all(libraryId) as { id: number; path: string; title: string; year: number | null }[];
+  const byPath = new Map(files.map(found => [found.file, found]));
+  const rename = db.prepare('UPDATE items SET title = ?, sort_title = ?, year = ?, metadata_checked_at = NULL WHERE id = ?');
+  for (const row of rows) {
+    const found = byPath.get(row.path);
+    if (!found) continue;
+    const parsed = movieName(found);
+    if (parsed.title !== row.title || parsed.year !== row.year) rename.run(parsed.title, sortTitle(parsed.title), parsed.year, row.id);
+  }
+}
+
 export async function scanLibrary(db: Db, library: Library, ffprobePath: string): Promise<ScanResult> {
   try {
     if (!(await fs.stat(library.path)).isDirectory()) throw new Error();
@@ -108,9 +134,7 @@ export async function scanLibrary(db: Db, library: Library, ffprobePath: string)
     }
 
     if (library.kind === 'movies') {
-      const fromFolder = found.relative.length > 1 ? parseTitle(found.relative.at(-2)!) : null;
-      const fromFile = parseTitle(path.parse(found.file).name);
-      const parsed = fromFolder?.title ? { title: fromFolder.title, year: fromFolder.year ?? fromFile.year } : fromFile;
+      const parsed = movieName(found);
       const info = await probe(ffprobePath, found.file);
       if (previous) {
         db.prepare('UPDATE items SET size = ?, mtime = ?, duration = ?, container = ?, media_info = ? WHERE id = ?').run(found.size, found.mtime, ...probed(info), previous.id);
@@ -168,6 +192,7 @@ export async function scanLibrary(db: Db, library: Library, ffprobePath: string)
         db.prepare("DELETE FROM items WHERE library_id = ? AND kind = 'show' AND NOT EXISTS (SELECT 1 FROM items e WHERE e.parent_id = items.id)").run(library.id).changes,
       );
     }
+    if (library.kind === 'movies') renameUnmatched(db, library.id, files);
     db.prepare('UPDATE libraries SET last_scan_at = ? WHERE id = ?').run(Date.now(), library.id);
   });
   await syncTrailers(db, library);

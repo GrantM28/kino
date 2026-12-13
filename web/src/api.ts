@@ -48,6 +48,7 @@ export interface Preferences {
   showHero: boolean;
   autoplayNext: boolean;
   subtitleLanguage: string;
+  audioLanguage: string;
   subtitleSize: 'small' | 'medium' | 'large';
   quality: Quality;
   reduceMotion: boolean;
@@ -164,7 +165,27 @@ export interface SubtitleTrack {
 export interface AudioTrack {
   order: number;
   label: string;
+  language: string | null;
   isDefault: boolean;
+}
+
+export interface MediaInfo {
+  library: string;
+  fileName: string;
+  /** Where the file is on the server; admins only. */
+  path: string | null;
+  size: number | null;
+  modifiedAt: number | null;
+  addedAt: number;
+  metadata: { source: string; id: string | null } | null;
+  /** Whether ffprobe read the file's streams. */
+  probed: boolean;
+  container: string | null;
+  duration: number | null;
+  bitrate: number | null;
+  video: { codec: string; profile: string | null; width: number; height: number; bitDepth: number; hdr: boolean; pixelFormat: string | null } | null;
+  audio: { label: string; language: string | null; codec: string; channels: number; isDefault: boolean }[];
+  subtitles: { label: string; codec: string; kind: 'embedded' | 'file'; playable: boolean; path: string | null }[];
 }
 
 export interface Collection {
@@ -338,6 +359,7 @@ export const api = {
   scanLibrary: (id: number) => request<{ queued: true }>('POST', `/api/libraries/${id}/scan`),
   refreshMetadata: (id: number) => request<{ queued: true }>('POST', `/api/libraries/${id}/refresh-metadata`),
   libraryItems: (id: number) => request<Item[]>('GET', `/api/libraries/${id}/items`),
+  mediaInfo: (id: number) => request<MediaInfo>('GET', `/api/items/${id}/media-info`),
   item: (id: number) => request<ItemDetail>('GET', `/api/items/${id}`),
   search: (query: string) => request<Item[]>('GET', `/api/search?q=${encodeURIComponent(query)}`),
   saveProgress: (id: number, position: number, duration: number | null) => request<{ ok: true }>('PUT', `/api/items/${id}/progress`, { position, duration }),
@@ -373,6 +395,18 @@ export function runtime(seconds: number | null): string {
 }
 
 /** Formats seconds as a clock: `1:02:03` or `2:03`. */
+/**
+ * A picture size's quality class. Films are often cropped to widescreen
+ * (1920×1040, 1920×800), so the width counts as much as the height.
+ */
+export function qualityClass(width: number, height: number): string {
+  if (width >= 3200 || height >= 1800) return '4K';
+  if (width >= 1800 || height >= 1000) return '1080p';
+  if (width >= 1200 || height >= 700) return '720p';
+  if (height >= 560) return '576p';
+  return `${height}p`;
+}
+
 export function clock(seconds: number): string {
   if (!Number.isFinite(seconds) || seconds < 0) return '0:00';
   const total = Math.floor(seconds);

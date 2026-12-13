@@ -49,3 +49,21 @@ test('dots that belong to a title are kept, so searches find it', () => {
   assert.deepEqual(parseTitle('Mr. & Mrs. Smith (2005)'), { title: 'Mr. & Mrs. Smith', year: 2005 });
   assert.deepEqual(parseTitle('Movie Name 1999.1080p.BluRay'), { title: 'Movie Name', year: 1999 }, 'a dot joining release tags is still a separator');
 });
+
+test('names from real libraries: edition and language tags, and codes after the year', () => {
+  const cases: [string, string, number | null][] = [
+    ['Ferris Buellers Day Off 1986 REMASTERED', 'Ferris Buellers Day Off', 1986],
+    ['American Psycho 2000 UNCUT REMASTERED', 'American Psycho', 2000],
+    ['After We Fell 2021 MULTI VFF', 'After We Fell', 2021],
+    ['Turning Red 2022 MULTi', 'Turning Red', 2022],
+    ['The Thin Red Line 1998 Criterion', 'The Thin Red Line', 1998],
+    ['John Wick 2014 KK650 Regraded', 'John Wick', 2014],
+    ['Looper 2012 ITA-ENG-SPA', 'Looper', 2012],
+    ['Shot Caller 2017 HDRip XviD', 'Shot Caller', 2017],
+    ['Straight Outta Compton 2015 DC', 'Straight Outta Compton', 2015],
+    ['Frankenstein 2025 MULTi VFF AD', 'Frankenstein', 2025],
+    ['Blade Runner 2049', 'Blade Runner 2049', null],
+    ['The French Connection (1971)', 'The French Connection', 1971],
+  ];
+  for (const [name, title, year] of cases) assert.deepEqual(parseTitle(name), { title, year }, name);
+});
