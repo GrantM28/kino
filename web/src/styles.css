@@ -438,7 +438,6 @@ a.cast-link:hover strong { color: var(--accent); }
 .player-spinner { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; }
 .player-notice { position: absolute; top: 72px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; max-width: min(620px, 90vw); background: #0d0d0d; border: 1px solid rgba(255, 255, 255, 0.18); border-left: 3px solid var(--accent); padding: 10px 8px 10px 14px; animation: fade 0.15s; z-index: 2; }
 .player-notice .icon-button { color: #fff; }
-.panel-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 /* The panel sits beside the controls rather than over them. */
 @media (min-width: 720px) {
   .player.with-together .player-top, .player.with-together .player-bottom { right: min(360px, 100vw); }
