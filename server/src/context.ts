@@ -9,7 +9,7 @@
  */
 import { randomInt } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { createSession, hashToken, SESSION_MAX_AGE_SECONDS, sessionUser, type User, userCount } from './auth.ts';
+import { createSession, deviceSession, endSessionByHash, hashToken, SESSION_MAX_AGE_SECONDS, sessionUser, type User, userCount } from './auth.ts';
 import type { Config } from './config.ts';
 import type { Db } from './db.ts';
 import { cookieHeader, HttpError, readCookie, type Router } from './http.ts';
@@ -44,12 +44,19 @@ export interface Context {
   /** The one-time code printed to the server log that first-run setup requires; null once an admin exists. */
   setupCode: string | null;
   cookieName: string;
+  /** The cookie listing every session token remembered on this device, active or not, separated by dots. */
+  deviceCookieName: string;
   ip(req: IncomingMessage): string;
   requireUser(req: IncomingMessage): { user: User; tokenHash: string };
   requireAdmin(req: IncomingMessage): { user: User; tokenHash: string };
   currentUser(req: IncomingMessage): User | null;
+  /** Signs `user` in on this device: a new active session that joins the device's profiles, replacing any older one of theirs. */
   startSession(req: IncomingMessage, res: ServerResponse, user: User): void;
   clearSessionCookie(res: ServerResponse): void;
+  /** The tokens remembered on this device. */
+  deviceTokens(req: IncomingMessage): string[];
+  /** Sets the active session (or none) and the device's remembered tokens in one response. */
+  setDeviceCookies(res: ServerResponse, active: string | null, tokens: string[]): void;
   idParam(value: string | undefined): number;
 }
 
@@ -61,10 +68,14 @@ export function newSetupCode(): string {
   return `${chars.slice(0, 4)}-${chars.slice(4, 8)}-${chars.slice(8, 12)}`;
 }
 
+/** The most profiles one device remembers; signing in another forgets the oldest. */
+export const MAX_DEVICE_PROFILES = 8;
+
 export function createContext(parts: Pick<Context, 'db' | 'config' | 'router' | 'libraries' | 'metadata' | 'transcoder' | 'trickplay' | 'keyframes'>): Context {
   const { db, config } = parts;
   // The __Host- prefix makes browsers refuse the cookie unless it is Secure, host-only, and for path /.
   const cookieName = config.https ? '__Host-kino_session' : 'kino_session';
+  const deviceCookieName = config.https ? '__Host-kino_device' : 'kino_device';
 
   const context: Context = {
     ...parts,
@@ -73,6 +84,7 @@ export function createContext(parts: Pick<Context, 'db' | 'config' | 'router' | 
     pendingTwoFactor: new Map(),
     setupCode: userCount(db) === 0 ? newSetupCode() : null,
     cookieName,
+    deviceCookieName,
     ip: req => clientIp(req, config.trustProxy),
     currentUser: req => sessionUser(db, readCookie(req, cookieName)),
     requireUser(req) {
@@ -88,10 +100,30 @@ export function createContext(parts: Pick<Context, 'db' | 'config' | 'router' | 
     },
     startSession(req, res, user) {
       const token = createSession(db, user.id, { ip: context.ip(req), userAgent: req.headers['user-agent'] ?? null });
-      res.setHeader('Set-Cookie', cookieHeader(cookieName, token, SESSION_MAX_AGE_SECONDS, config.https));
+      const kept: string[] = [];
+      for (const existing of context.deviceTokens(req)) {
+        const session = deviceSession(db, existing);
+        // One profile per person per device: their older session here ends rather than piling up.
+        if (session?.user.id === user.id) endSessionByHash(db, session.tokenHash);
+        else if (session) kept.push(existing);
+      }
+      context.setDeviceCookies(res, token, [...kept.slice(-(MAX_DEVICE_PROFILES - 1)), token]);
     },
     clearSessionCookie(res) {
       res.setHeader('Set-Cookie', cookieHeader(cookieName, '', 0, config.https));
+    },
+    deviceTokens(req) {
+      const tokens = (readCookie(req, deviceCookieName) ?? '').split('.').filter(token => /^[\w-]{20,100}$/.test(token));
+      // A browser that signed in before profiles existed has only the session cookie.
+      const active = readCookie(req, cookieName);
+      if (active && !tokens.includes(active)) tokens.push(active);
+      return [...new Set(tokens)].slice(-MAX_DEVICE_PROFILES);
+    },
+    setDeviceCookies(res, active, tokens) {
+      res.setHeader('Set-Cookie', [
+        cookieHeader(cookieName, active ?? '', active ? SESSION_MAX_AGE_SECONDS : 0, config.https),
+        cookieHeader(deviceCookieName, tokens.join('.'), tokens.length ? SESSION_MAX_AGE_SECONDS : 0, config.https),
+      ]);
     },
     idParam(value) {
       const id = Number(value);

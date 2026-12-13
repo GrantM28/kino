@@ -10,6 +10,30 @@ export interface User {
   twoFactor: boolean;
   maxRating: string | null;
   libraries: number[] | null;
+  avatar: Avatar;
+  /** Switching to this profile on a shared device needs a PIN. */
+  pin: boolean;
+}
+
+export interface Avatar {
+  color: string;
+  emoji: string | null;
+}
+
+/** The choices the server accepts for an avatar (see `server/src/auth.ts`). */
+export const AVATAR_COLORS = ['#e5484d', '#f76b15', '#f5a300', '#30a46c', '#12a594', '#0090ff', '#6e56cf', '#d6409f'];
+export const AVATAR_EMOJI = [
+  '🦊', '🐼', '🐯', '🐸', '🐙', '🦄', '🐧', '🐶', '🐱', '🦁', '🐻', '🐨',
+  '🚀', '🎸', '⚽', '🎨', '🌵', '🍕', '👾', '🤖', '👻', '🌈', '⭐', '🔥',
+];
+
+/** Someone signed in on this device, shown in the profile picker. */
+export interface Profile {
+  id: number;
+  username: string;
+  avatar: Avatar;
+  pin: boolean;
+  active: boolean;
 }
 
 export type Theme = 'midnight' | 'oled' | 'slate' | 'light';
@@ -234,7 +258,7 @@ async function request<T>(method: string, url: string, body?: unknown): Promise<
   });
   const data: unknown = await response.json().catch(() => null);
   if (!response.ok) {
-    if (response.status === 401 && !url.startsWith('/api/login') && !url.startsWith('/api/account/')) onUnauthorized();
+    if (response.status === 401 && !url.startsWith('/api/login') && !url.startsWith('/api/account/') && !url.startsWith('/api/profiles')) onUnauthorized();
     const message = data && typeof data === 'object' && 'error' in data && typeof data.error === 'string' ? data.error : `Request failed (${response.status})`;
     throw new ApiError(response.status, message);
   }
@@ -247,6 +271,12 @@ export const api = {
   login: (username: string, password: string) => request<LoginResult>('POST', '/api/login', { username, password }),
   loginTwoFactor: (ticket: string, code: string) => request<{ user: User; preferences: Preferences }>('POST', '/api/login/two-factor', { ticket, code }),
   logout: () => request<{ ok: true }>('POST', '/api/logout'),
+  profiles: () => request<Profile[]>('GET', '/api/profiles'),
+  switchProfile: (userId: number, pin?: string) => request<{ ok: true }>('POST', '/api/profiles/switch', { userId, pin }),
+  leaveProfile: () => request<{ ok: true }>('POST', '/api/profiles/leave'),
+  removeProfile: (userId: number) => request<{ ok: true }>('DELETE', `/api/profiles/${userId}`),
+  setAvatar: (avatar: Avatar) => request<User>('PUT', '/api/account/avatar', avatar),
+  setPin: (password: string, pin: string | null) => request<User>('PUT', '/api/account/pin', { password, pin }),
 
   savePreferences: (changes: Partial<Preferences>) => request<Preferences>('PUT', '/api/account/preferences', changes),
   changePassword: (currentPassword: string, newPassword: string) => request<{ ok: true }>('PUT', '/api/account/password', { currentPassword, newPassword }),

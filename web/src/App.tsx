@@ -1,10 +1,11 @@
 /**
  * The app shell: checks whether the server needs first-run setup or a
- * sign-in, applies the user's preferences, then routes between pages under a
+ * sign-in, offers the profile picker when people are remembered on this
+ * device, applies the user's preferences, then routes between pages under a
  * shared navigation bar. The player takes the whole screen without the bar.
  */
 import { useCallback, useEffect, useState } from 'react';
-import { api, type Preferences, setUnauthorizedHandler, type Status, type User } from './api';
+import { api, type Preferences, type Profile, setUnauthorizedHandler, type Status, type User } from './api';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { NavBar } from './components/NavBar';
 import { AuthPage } from './pages/Auth';
@@ -14,14 +15,17 @@ import { HomePage } from './pages/Home';
 import { LibraryPage } from './pages/Library';
 import { PersonPage } from './pages/Person';
 import { PlayerPage } from './pages/Player';
+import { ProfilesPage } from './pages/Profiles';
 import { SearchPage } from './pages/Search';
 import { SettingsPage } from './pages/Settings';
 import { applyPreferences, PreferencesProvider } from './prefs';
-import { usePath } from './router';
+import { navigate, usePath } from './router';
 
 export function App() {
   const [status, setStatus] = useState<Status | null>(null);
   const [error, setError] = useState('');
+  const [profiles, setProfiles] = useState<Profile[] | null>(null);
+  const [adding, setAdding] = useState(false);
   const location = usePath();
   const path = location.split('?')[0]!;
 
@@ -41,13 +45,34 @@ export function App() {
     setUnauthorizedHandler(() => setStatus(current => (current ? { ...current, user: null } : current)));
   }, [refresh]);
 
+  const signedOut = !!status && !status.needsSetup && !status.user;
+  const loadProfiles = useCallback(() => {
+    api.profiles().then(setProfiles, () => setProfiles([]));
+  }, []);
+  useEffect(() => {
+    if (signedOut) loadProfiles();
+    else setProfiles(null);
+  }, [signedOut, loadProfiles]);
+
+  const switched = () => {
+    setAdding(false);
+    navigate('/', true);
+    refresh();
+  };
+
   if (error) return <div className="center-screen"><p className="error">{error}</p><button onClick={() => window.location.reload()}>Retry</button></div>;
-  if (!status) return <div className="center-screen"><div className="spinner" /></div>;
+  if (!status || (signedOut && !profiles)) return <div className="center-screen"><div className="spinner" /></div>;
+  if (signedOut && profiles!.length && !adding) return <ProfilesPage profiles={profiles!} onSwitched={switched} onAdd={() => setAdding(true)} onChanged={loadProfiles} />;
   if (status.needsSetup || !status.user) {
     return (
       <AuthPage
         mode={status.needsSetup ? 'setup' : 'login'}
-        onSignedIn={(user: User, preferences: Preferences) => setStatus({ ...status, needsSetup: false, user, preferences })}
+        onCancel={profiles?.length ? () => setAdding(false) : undefined}
+        onSignedIn={(user: User, preferences: Preferences) => {
+          setAdding(false);
+          applyPreferences(preferences);
+          setStatus({ ...status, needsSetup: false, user, preferences });
+        }}
       />
     );
   }
@@ -66,11 +91,11 @@ export function App() {
   else page = <HomePage user={user} />;
 
   return (
-    <PreferencesProvider initial={status.preferences}>
+    <PreferencesProvider key={user.id} initial={status.preferences}>
       {path.startsWith('/watch/') ? <ErrorBoundary key={location}>{page}</ErrorBoundary> : (
         <>
           <a href="#main" className="skip-link">Skip to content</a>
-          <NavBar user={user} onSignedOut={() => setStatus({ ...status, user: null })} />
+          <NavBar user={user} onSignedOut={() => setStatus({ ...status, user: null })} onAddProfile={() => { setAdding(true); setStatus({ ...status, user: null }); }} />
           <main id="main" className="page"><ErrorBoundary key={location}>{page}</ErrorBoundary></main>
         </>
       )}

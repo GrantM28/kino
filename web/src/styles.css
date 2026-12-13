@@ -210,6 +210,12 @@ label input, label select { width: 100%; color: var(--text); font-weight: 400; f
 .avatar.small { width: 30px; height: 30px; display: inline-grid; place-items: center; font-size: 0.75rem; flex-shrink: 0; }
 .menu { position: absolute; right: 0; top: calc(100% + 8px); min-width: 230px; background: var(--surface); border: 1px solid var(--line-strong); padding: 4px; display: grid; animation: fade 0.12s; }
 .menu-header { padding: 10px 12px 12px; display: grid; gap: 2px; border-bottom: 1px solid var(--line); margin-bottom: 4px; }
+.menu-header.with-avatar { display: flex; align-items: center; gap: 12px; }
+.menu-header.with-avatar > span:last-child { display: grid; gap: 2px; }
+.menu-rule { height: 1px; background: var(--line); margin: 4px 0; }
+.nav-account .avatar { display: grid; place-items: center; border: none; background: none; }
+.nav-account .avatar:hover .avatar-face, .nav-account .avatar[aria-expanded='true'] .avatar-face { box-shadow: 0 0 0 2px var(--accent); }
+.avatar-face { display: inline-grid; place-items: center; flex-shrink: 0; border-radius: var(--radius-sm); color: #fff; font-weight: 900; line-height: 1; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.25); user-select: none; }
 .menu a, .menu button { display: flex; align-items: center; gap: 10px; padding: 9px 12px; border: none; color: var(--text-soft); font-weight: 600; justify-content: flex-start; font-size: 0.9rem; }
 .menu-hint { padding: 6px 12px 10px; font-size: 0.8rem; color: var(--muted); max-width: 230px; }
 .menu a:hover, .menu button:hover { background: var(--surface-2); color: var(--text); }
@@ -228,6 +234,29 @@ label input, label select { width: 100%; color: var(--text); font-weight: 400; f
 .auth-card { width: 100%; align-self: center; display: grid; gap: 18px; padding: 48px 40px; animation: rise 0.25s var(--ease); }
 .auth-card h1 { font-size: 1.8rem; }
 .auth-card .muted { line-height: 1.55; }
+
+/* ---- Profiles -------------------------------------------------------------- */
+
+.profiles { min-height: 100vh; display: grid; place-content: center; justify-items: center; gap: 28px; padding: 48px 24px; background: var(--bg); text-align: center; animation: fade 0.2s; }
+.profiles h1 { font-size: clamp(1.8rem, 4vw, 2.8rem); }
+.profile-grid { list-style: none; display: flex; flex-wrap: wrap; justify-content: center; gap: 28px; max-width: 920px; }
+.profile-tile { display: grid; justify-items: center; gap: 12px; padding: 0; border: none; background: none; color: var(--muted); font-weight: 700; }
+.profile-tile:hover { background: none; color: var(--text); }
+.profile-face { position: relative; display: grid; place-items: center; width: 112px; height: 112px; border-radius: var(--radius-sm); transition: transform 0.15s var(--ease), box-shadow 0.15s; }
+.profile-tile:hover .profile-face, .profile-tile:focus-visible .profile-face { transform: translateY(-3px); box-shadow: 0 0 0 3px var(--text); }
+.profile-face.add { border: 2px dashed var(--line-strong); color: var(--muted); }
+.profile-tile.managing .avatar-face { opacity: 0.45; }
+.profile-badge { position: absolute; inset: 0; display: grid; place-items: center; color: #fff; }
+.profile-lock { position: absolute; right: -6px; bottom: -6px; display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: var(--surface-3); border: 1px solid var(--line-strong); color: var(--text); }
+.profile-name { font-size: 1rem; max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.profiles-manage { background: none; border: 1px solid var(--line-strong); color: var(--muted); letter-spacing: 0.12em; text-transform: uppercase; font-size: 0.78rem; font-weight: 800; padding: 10px 22px; }
+.profiles-manage:hover { color: var(--text); border-color: var(--text); background: none; }
+.profiles-pin { display: grid; justify-items: center; gap: 16px; width: min(320px, 100%); animation: rise 0.25s var(--ease); }
+.profiles-pin input { text-align: center; letter-spacing: 0.5em; font-size: 1.4rem; }
+.emoji-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(40px, 1fr)); gap: 6px; max-width: 420px; }
+.emoji { width: 40px; height: 40px; padding: 0; font-size: 1.3rem; font-weight: 900; display: grid; place-items: center; }
+.emoji.active { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.pin-input { width: 9em; letter-spacing: 0.3em; }
 
 /* ---- Home -------------------------------------------------------------------- */
 

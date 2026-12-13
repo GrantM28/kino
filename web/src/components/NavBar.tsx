@@ -1,18 +1,19 @@
 /**
  * Top navigation: home, each library, search, and an account menu with
- * settings and sign-out. Turns solid once the page scrolls, and collapses the
+ * settings, profile switching and sign-out. Turns solid once the page scrolls, and collapses the
  * library links into a menu on narrow screens.
  */
 import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { api, type Library, type User } from '../api';
 import { canPrompt, isInstalled, isIos, onInstallChange, promptInstall } from '../install';
 import { Link, navigate, usePath } from '../router';
+import { Avatar } from './Avatar';
 import { Icon } from './Icon';
 
 /** Fired after a library is added or removed so the navigation lists it. */
 export const LIBRARIES_CHANGED = 'kino:libraries-changed';
 
-export function NavBar({ user, onSignedOut }: { user: User; onSignedOut: () => void }) {
+export function NavBar({ user, onSignedOut, onAddProfile }: { user: User; onSignedOut: () => void; onAddProfile: () => void }) {
   const [libraries, setLibraries] = useState<Library[]>([]);
   const [hasCollections, setHasCollections] = useState(false);
   const [query, setQuery] = useState(() => new URLSearchParams(location.search).get('q') ?? '');
@@ -71,6 +72,13 @@ export function NavBar({ user, onSignedOut }: { user: User; onSignedOut: () => v
     navigate('/', true);
   };
 
+  const switchProfile = async (add: boolean) => {
+    await api.leaveProfile().catch(() => {});
+    navigate('/', true);
+    if (add) onAddProfile();
+    else onSignedOut();
+  };
+
   const links = (
     <>
       <Link to="/" className={path === '/' ? 'active' : ''}><Icon name="home" size={17} /> Home</Link>
@@ -95,14 +103,21 @@ export function NavBar({ user, onSignedOut }: { user: User; onSignedOut: () => v
       </form>
       <div className="nav-account" ref={menu}>
         <button className="avatar" aria-label="Account menu" aria-expanded={menuOpen} onClick={() => setMenuOpen(!menuOpen)}>
-          {user.username.slice(0, 1).toUpperCase()}
+          <Avatar avatar={user.avatar} name={user.username} size={30} />
         </button>
         {menuOpen && (
           <div className="menu" role="menu">
-            <div className="menu-header">
-              <strong>{user.username}</strong>
-              <span className="muted small">{user.isAdmin ? 'Admin' : 'Member'}{user.twoFactor ? ' · 2FA on' : ''}</span>
+            <div className="menu-header with-avatar">
+              <Avatar avatar={user.avatar} name={user.username} size={36} />
+              <span>
+                <strong>{user.username}</strong>
+                <span className="muted small">{user.isAdmin ? 'Admin' : 'Member'}{user.twoFactor ? ' · 2FA on' : ''}</span>
+              </span>
             </div>
+            <button role="menuitem" onClick={() => void switchProfile(false)}><Icon name="users" size={17} /> Switch profile</button>
+            <button role="menuitem" onClick={() => void switchProfile(true)}><Icon name="plus" size={17} /> Add profile</button>
+            <span className="menu-rule" aria-hidden="true" />
+            <Link to="/settings/profile"><Icon name="user" size={17} /> Profile</Link>
             <Link to="/settings/appearance"><Icon name="palette" size={17} /> Appearance</Link>
             <Link to="/settings/playback"><Icon name="sliders" size={17} /> Playback</Link>
             <Link to="/settings/security"><Icon name="shield" size={17} /> Account &amp; security</Link>

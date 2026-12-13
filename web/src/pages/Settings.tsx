@@ -3,6 +3,7 @@ import type { User } from '../api';
 import { Link } from '../router';
 import { ActivitySettings, LibrarySettings, SecurityLog, UserSettings } from './settings/Admin';
 import { AppearanceSettings, PlaybackSettings } from './settings/Personal';
+import { ProfileSettings } from './settings/Profile';
 import { SecuritySettings } from './settings/Security';
 
 interface Tab {
@@ -12,6 +13,7 @@ interface Tab {
 }
 
 const TABS: Tab[] = [
+  { id: 'profile', label: 'Profile' },
   { id: 'appearance', label: 'Appearance' },
   { id: 'playback', label: 'Playback' },
   { id: 'security', label: 'Account' },
@@ -23,9 +25,11 @@ const TABS: Tab[] = [
 
 export function SettingsPage({ user, tab, metadataEnabled, onUserChanged }: { user: User; tab: string; metadataEnabled: boolean; onUserChanged: (user: User) => void }) {
   const tabs = TABS.filter(entry => !entry.admin || user.isAdmin);
-  const current = tabs.find(entry => entry.id === tab) ?? tabs[0]!;
+  // Settings opens on Appearance, as it did before there was a Profile tab.
+  const current = tabs.find(entry => entry.id === tab) ?? tabs[1]!;
   let content;
   switch (current.id) {
+    case 'profile': content = <ProfileSettings user={user} onUserChanged={onUserChanged} />; break;
     case 'playback': content = <PlaybackSettings />; break;
     case 'security': content = <SecuritySettings user={user} onUserChanged={onUserChanged} />; break;
     case 'libraries': content = <LibrarySettings metadataEnabled={metadataEnabled} />; break;
