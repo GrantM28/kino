@@ -30,7 +30,7 @@ import { detectCapabilities } from '../capabilities';
 import { Avatar } from '../components/Avatar';
 import { Icon } from '../components/Icon';
 import { usePreferences } from '../prefs';
-import { roomPosition, type RoomView, useRoom } from '../room';
+import { roomFromLocation, roomPosition, type RoomView, useRoom } from '../room';
 import { navigate } from '../router';
 
 const SAVE_EVERY_MS = 10_000;
@@ -162,7 +162,7 @@ export function PlayerPage({ id }: { id: number }) {
   const lastSaved = useRef(0);
   const hideTimer = useRef(0);
   const triedConversion = useRef(false);
-  const roomId = useRef(new URLSearchParams(location.search).get('room')).current;
+  const roomId = useRef(roomFromLocation()).current;
   const room = useRoom(roomId);
   const roomRef = useRef(room);
   roomRef.current = room;

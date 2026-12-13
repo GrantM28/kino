@@ -20,6 +20,15 @@ export interface RoomView {
   ended: string;
 }
 
+/** A room id as the server makes them: 16 random bytes in base64url. */
+const ROOM_ID = /^[\w-]{22}$/;
+
+/** The room named in the address, if it is shaped like one; anything else is ignored, never put in a request. */
+export function roomFromLocation(): string | null {
+  const value = new URLSearchParams(location.search).get('room');
+  return value && ROOM_ID.test(value) ? value : null;
+}
+
 const EMPTY: RoomView = { state: null, viewers: [], messages: [], you: null, offset: 0, connected: false, ended: '' };
 
 /** Where the room's video is right now, in seconds. */
@@ -32,7 +41,7 @@ export function roomPosition(room: RoomView): number {
 export function useRoom(id: string | null): RoomView {
   const [view, setView] = useState<RoomView>(EMPTY);
   useEffect(() => {
-    if (!id) return;
+    if (!id || !ROOM_ID.test(id)) return;
     setView(EMPTY);
     const source = new EventSource(`/api/rooms/${encodeURIComponent(id)}/events`);
     const on = <T,>(event: string, handle: (data: T) => void) =>
