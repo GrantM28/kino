@@ -18,6 +18,7 @@ import { nfoCandidates } from './nfo.ts';
 import { parseEpisode, parseSeasonFolder, parseTitle, sortTitle, VIDEO_EXTENSIONS } from './parse.ts';
 import { type MediaInfo, probe } from './probe.ts';
 import { syncSidecars } from './subtitles.ts';
+import { isTrailerFile, syncTrailers } from './trailers.ts';
 
 export interface Library {
   id: number;
@@ -60,7 +61,7 @@ async function walk(root: string): Promise<{ files: FoundFile[]; folders: Map<st
       const full = path.join(dir, entry.name);
       if (entry.isDirectory()) {
         if (!IGNORED_FOLDERS.test(entry.name)) await visit(full, [...parts, entry.name]);
-      } else if (entry.isFile() && VIDEO_EXTENSIONS.has(path.extname(entry.name).toLowerCase()) && !/\bsample\b/i.test(entry.name)) {
+      } else if (entry.isFile() && VIDEO_EXTENSIONS.has(path.extname(entry.name).toLowerCase()) && !/\bsample\b/i.test(entry.name) && !isTrailerFile(entry.name)) {
         const stat = await fs.stat(full);
         folders.set(dir, names);
         found.push({ file: full, relative: [...parts, entry.name], size: stat.size, mtime: Math.floor(stat.mtimeMs) });
@@ -169,6 +170,7 @@ export async function scanLibrary(db: Db, library: Library, ffprobePath: string)
     }
     db.prepare('UPDATE libraries SET last_scan_at = ? WHERE id = ?').run(Date.now(), library.id);
   });
+  await syncTrailers(db, library);
   await markChangedNfos(db, library);
   return result;
 }

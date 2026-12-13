@@ -34,6 +34,8 @@ export interface Details {
   backdropUrl: string | null;
   /** The film series this movie belongs to at the source, such as The Matrix films. */
   collection: CollectionRef | null;
+  /** A trailer's YouTube video id, already checked for shape. */
+  trailer: string | null;
 }
 
 export interface CollectionRef {

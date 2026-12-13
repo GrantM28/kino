@@ -9,6 +9,7 @@
  * descriptive User-Agent, which {@link getJson} sends.
  */
 import { type Candidate, collectionName, type Details, type ExternalIds, getJson, isoDate, type Kind, type KnownFor, normalizeTitle, type PersonDetails, type Provider, str, yearOf } from './types.ts';
+import { youtubeId } from '../trailers.ts';
 
 const WIKIDATA = 'https://www.wikidata.org';
 const WIKIPEDIA = 'https://en.wikipedia.org/api/rest_v1/page/summary/';
@@ -131,7 +132,7 @@ interface Claim {
   rank?: string;
 }
 
-interface Entity {
+export interface Entity {
   labels?: { en?: { value?: string }; mul?: { value?: string } };
   claims?: Record<string, Claim[]>;
   sitelinks?: { enwiki?: { title?: string } };
@@ -146,6 +147,18 @@ const itemId = (value: unknown): string | null => {
 };
 
 const claims = (entity: Entity, property: string): Claim[] => (entity.claims?.[property] ?? []).filter(claim => claim.rank !== 'deprecated');
+
+/** A YouTube video id (P1651) the item marks as its trailer (object has role P3831: trailer Q622550); never the full film. */
+export function wikidataTrailer(entity: Entity): string | null {
+  for (const claim of claims(entity, 'P1651')) {
+    const roles = (claim.qualifiers?.P3831 ?? []).map(qualifier => itemId(qualifier.datavalue?.value));
+    if (roles.includes('Q622550')) {
+      const id = youtubeId(claim.mainsnak?.datavalue?.value);
+      if (id) return id;
+    }
+  }
+  return null;
+}
 
 /** English labels for a set of items, fetched 50 at a time. */
 async function labels(ids: string[]): Promise<Map<string, string>> {
@@ -286,6 +299,7 @@ export function wikidataProvider(): Provider {
         posterUrl,
         backdropUrl: null,
         collection: seriesId && seriesName ? { id: seriesId, name: seriesName } : null,
+        trailer: wikidataTrailer(entity),
       };
     },
 
