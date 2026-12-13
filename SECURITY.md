@@ -159,6 +159,14 @@ Admins see this in **Settings → Security log**.
 - **Protect the `/config` folder.** It holds the database, so treat backups of it as sensitive.
 - **Turn on two-factor sign-in** for admin accounts.
 
+### Watch together
+
+- **Who can join:** a room's link carries a 128-bit random id. The link alone is not enough: a viewer must be signed in to their own account and be allowed to see the room's title. Otherwise the room answers as if it did not exist.
+- **Staying in:** an open room stream checks the viewer's session and access again every 20 seconds. Signing out, locking a profile, or losing access to the title drops them.
+- **Changing title:** anyone in a room may play, pause, seek or change the title. A new title must be one the person changing it may see, and so must everyone present, so a room never shows anyone something their limits hide.
+- **Chat:** messages are plain text, at most 500 characters, with control characters removed. They are kept in memory only (the last 50 per room) and vanish with the room.
+- **Limits:** each person gets 30 changes or messages per 10 seconds in a room. There are at most 20 people per room and 100 rooms. A room ends after 10 empty minutes, after 24 hours, or when the server restarts.
+
 ## Known limitations
 
 - **In-memory rate limits:** they reset when the server restarts.

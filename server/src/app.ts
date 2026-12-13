@@ -23,6 +23,8 @@ import { accountRoutes } from './routes/accounts.ts';
 import { adminRoutes } from './routes/admin.ts';
 import { mediaRoutes } from './routes/media.ts';
 import { profileRoutes } from './routes/profiles.ts';
+import { roomRoutes } from './routes/rooms.ts';
+import { RoomService } from './rooms.ts';
 import { pruneEvents, securityHeaders } from './security.ts';
 import { Transcoder } from './transcode.ts';
 import { TrickplayService } from './trickplay.ts';
@@ -34,6 +36,7 @@ export interface App {
   db: Db;
   context: Context;
   libraries: LibraryManager;
+  rooms: RoomService;
   close(): Promise<void>;
 }
 
@@ -73,6 +76,8 @@ export function createApp(config: Config): App {
   adminRoutes(context);
   mediaRoutes(context);
   profileRoutes(context);
+  const rooms = new RoomService(db);
+  roomRoutes(context, rooms);
   router.add('GET', '/healthz', (_req, res) => sendJson(res, 200, { ok: true }));
 
   async function serveWeb(req: IncomingMessage, res: ServerResponse, pathname: string): Promise<void> {
@@ -149,10 +154,12 @@ export function createApp(config: Config): App {
     db,
     context,
     libraries,
+    rooms,
     async close() {
       for (const timer of timers) clearInterval(timer);
       libraries.stop();
       markers.stop();
+      rooms.close();
       transcoder.close();
       await new Promise<void>(resolve => {
         server.close(() => resolve());

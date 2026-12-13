@@ -59,6 +59,7 @@ Point Kino at your folders and it:
   - picture-in-picture and keyboard shortcuts
   - an up-next countdown between episodes, starting when the credits roll
 - **Skip intro:** after each scan, Kino listens to the episodes of each season and finds the theme they share near the start (the intro) and near the end (the credits). The player then shows **Skip intro** while it plays, or skips it by itself if you turn that on in **Settings → Playback**. Episodes that share nothing, and movies, simply get no button.
+- **Watch together:** start a room from the player and send its link to people on your server. Play, pause, skipping and the next episode stay in step for everyone, with a chat beside the video. Each person watches on their own account, so parental limits and library access still apply.
 - **Subtitles:** `.srt` and `.vtt` files beside your videos, plus text subtitles inside MKV/MP4 files. They turn on automatically in your preferred language.
 - **Continue watching, up next, My List, genres, and recommendations:** "More like this" on every title and "Because you watched …" on Home, from shared genres, skipping what you've finished and respecting parental limits.
 
@@ -412,6 +413,5 @@ The web app is React in `web/src`. Pages are in `pages/` and the custom player i
 
 1. **Hardware tone mapping** (OpenCL/VPP) to take HDR conversion off the CPU on GPU servers.
 2. **Music and audiobooks** libraries.
-3. **Watch together:** synchronized playback with friends.
-4. **Live TV and DVR** with an HDHomeRun tuner.
-5. **TV apps** (Android TV, Apple TV, Roku); phones and desktops already install the web app.
+3. **Live TV and DVR** with an HDHomeRun tuner.
+4. **TV apps** (Android TV, Apple TV, Roku); phones and desktops already install the web app.
