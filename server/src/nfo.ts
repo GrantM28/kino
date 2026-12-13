@@ -18,6 +18,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { ExternalIds } from './providers/types.ts';
+import { youtubeIdFromUrl } from './trailers.ts';
 
 const MAX_NFO_BYTES = 1024 * 1024;
 
@@ -29,6 +30,8 @@ export interface NfoData {
   year: number | null;
   plot: string | null;
   tagline: string | null;
+  /** A YouTube video id from `<trailer>`, when it points at YouTube. */
+  trailer: string | null;
   contentRating: string | null;
   genres: string[];
   rating: number | null;
@@ -115,7 +118,7 @@ export function parseNfo(content: string): NfoData | null {
   if (!root) {
     // A URL NFO: just a link to the title's page.
     const ids = cleanIds({ imdb: IMDB.exec(content)?.[1], tmdb: /themoviedb\.org\/(?:movie|tv)\/(\d+)/.exec(content)?.[1] });
-    return Object.keys(ids).length ? { kind: null, title: null, year: null, plot: null, tagline: null, contentRating: null, genres: [], rating: null, cast: [], ids } : null;
+    return Object.keys(ids).length ? { kind: null, title: null, year: null, plot: null, tagline: null, trailer: null, contentRating: null, genres: [], rating: null, cast: [], ids } : null;
   }
   // The tag is one of three fixed names, never text from the file, before it goes into a pattern.
   const name = root[1]!.toLowerCase();
@@ -158,6 +161,7 @@ export function parseNfo(content: string): NfoData | null {
     year: Number.isInteger(yearValue) && yearValue > 1800 && yearValue < 2200 ? yearValue : null,
     plot: first(own, 'plot', 5000) ?? first(own, 'outline', 5000),
     tagline: first(own, 'tagline', 500),
+    trailer: youtubeIdFromUrl(first(own, 'trailer', 500)),
     contentRating: nfoContentRating(first(own, 'mpaa', 100) ?? first(own, 'certification', 100)),
     genres: [...new Set(elements(own, 'genre').flatMap(([, inner]) => text(inner).split(/\s*[/|,]\s*/)).filter(genre => genre && genre.length <= 60))].slice(0, 12),
     rating: rating > 0 && rating <= 10 ? Math.round(rating * 10) / 10 : null,

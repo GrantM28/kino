@@ -126,6 +126,8 @@ Artwork is downloaded under these rules:
 
 Everything else is skipped. Browsers load artwork from Kino itself, never from a third party. Text from these services is stored and shown as plain text.
 
+Trailers from these services are stored only as a YouTube video id, checked to be 11 letters, digits, `-` or `_`. Kino never embeds or loads YouTube: the title page links to `youtube.com` in a new tab (`noopener noreferrer`), and only a click follows it. Trailer files from your library stream like the title they belong to, with the same access checks.
+
 ### Container
 
 - **Privileges:**

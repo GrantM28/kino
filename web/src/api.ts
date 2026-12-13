@@ -186,6 +186,8 @@ export interface ItemDetail {
   next?: Item | null;
   /** Where the intro and end credits are, when the server found them. */
   markers?: { intro?: { start: number; end: number }; credits?: { start: number; end: number } };
+  /** Trailer files beside the media, and a YouTube trailer the metadata sources named. */
+  trailers?: { files: { id: number; name: string }[]; youtube: string | null };
   subtitles?: SubtitleTrack[];
   audioTracks?: AudioTrack[];
   media?: { width: number; height: number; codec: string; hdr: boolean; bitDepth: number } | null;

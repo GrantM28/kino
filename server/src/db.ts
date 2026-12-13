@@ -209,6 +209,21 @@ const MIGRATIONS: string[] = [
     PRIMARY KEY (show_id, season)
   );
   `,
+  `
+  -- Trailers: files beside the media, and a YouTube video from the metadata sources.
+  CREATE TABLE trailers (
+    id INTEGER PRIMARY KEY,
+    item_id INTEGER NOT NULL REFERENCES items(id) ON DELETE CASCADE,
+    path TEXT NOT NULL UNIQUE,
+    name TEXT NOT NULL,
+    size INTEGER,
+    mtime INTEGER
+  );
+  CREATE INDEX trailers_item ON trailers(item_id);
+  ALTER TABLE items ADD COLUMN trailer TEXT;
+  -- Look movies and shows up again where the source has trailers (TVmaze has none).
+  UPDATE items SET metadata_checked_at = NULL WHERE kind IN ('movie', 'show') AND metadata_source IN ('tmdb', 'wikidata');
+  `,
 ];
 
 export type Db = DatabaseSync;

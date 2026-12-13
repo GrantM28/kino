@@ -65,6 +65,7 @@ Point Kino at your folders and it:
 **Your library**
 - **Movies and TV libraries,** scanned on startup, on a schedule, and on demand.
 - **Metadata with zero setup:** TVmaze (shows) and Wikidata + Wikipedia (movies) need no API key. They supply artwork, descriptions, genres, ratings, age ratings, cast, and episode titles and stills. Add a TMDB key and TMDB is tried first, with the free sources as fallback. Local `poster.jpg`/`fanart.jpg` files always win, and NFO files from Kodi, Jellyfin, Emby, tinyMediaManager or Radarr/Sonarr are read: their ids match titles exactly and their details take priority. Titles no source has a backdrop for get one taken from the video itself.
+- **Trailers:** trailer files beside your media play right on the title page. Otherwise a **Trailer** button opens the official trailer on YouTube, from TMDB, Wikidata or an NFO file. Kino itself never loads anything from YouTube.
 - **Cast with photos and person pages:** click an actor to see their age, birth date and place, a short bio from Wikipedia or TMDB, the titles you have with them, and what else they're known for.
 - **Collections:** movies from the same series (The Matrix films, the Toy Story films) are grouped automatically, from TMDB or Wikidata. Each collection has its own page with the films in release order, how many you've watched, and a button for the next one.
 - **Fix match** for when a source picks the wrong title. Your choice survives rescans.
@@ -357,7 +358,9 @@ Everything works with the defaults. Set these as environment variables:
 movies/
   The Matrix (1999)/The Matrix (1999).mkv
   The Matrix (1999)/The Matrix (1999).en.srt
+  The Matrix (1999)/Trailers/Teaser.mp4
   Arrival (2016).mp4
+  Arrival (2016)-trailer.mp4
 tv/
   Severance (2022)/
     Season 01/Severance - S01E01 - Good News About Hell.mkv
@@ -370,10 +373,11 @@ tv/
 - **Your own artwork:** `poster.jpg` (or `folder.jpg`, `cover.jpg`) and `fanart.jpg` (or `backdrop.jpg`, `background.jpg`) in a title's folder are used instead of downloaded artwork.
 - **NFO files:** `movie.nfo` or `<video name>.nfo` for a movie, `tvshow.nfo` in a show's folder, and `<episode name>.nfo` for an episode, as Kodi, Jellyfin, Emby, tinyMediaManager and Radarr/Sonarr write them.
   - **Exact matches:** an IMDb, TMDB, TVDB, TVmaze or Wikidata id in the NFO matches the title exactly, with no search by name. This works without a TMDB key, through TVmaze and Wikidata.
-  - **Your details win:** the NFO's own title, plot, tagline, year, rating, age rating and genres take priority over any online source.
+  - **Your details win:** the NFO's own title, plot, tagline, year, rating, age rating, genres and YouTube `<trailer>` take priority over any online source.
   - **Titles no source knows**, such as home videos, are described by the NFO alone, cast included.
   - **Edits are picked up:** an edited NFO is read again on the next scan.
-- **Ignored folders:** `Extras`, `Featurettes`, `Trailers` and similar.
+- **Trailers:** any video in a `Trailers` folder, or `trailer.mp4` (`trailer2.mkv`…) in a title's own folder, or `<movie name>-trailer.mp4` beside a loose movie. Trailer files are never listed as titles of their own.
+- **Ignored folders:** `Extras`, `Featurettes`, `Samples` and similar.
 
 **Settings → Libraries** lists any file a scan had to skip. If a title is matched wrong, open it and use **Fix match**.
 
@@ -407,8 +411,7 @@ The web app is React in `web/src`. Pages are in `pages/` and the custom player i
 ## Roadmap
 
 1. **Hardware tone mapping** (OpenCL/VPP) to take HDR conversion off the CPU on GPU servers.
-2. **Trailers.**
-3. **Music and audiobooks** libraries.
-4. **Watch together:** synchronized playback with friends.
-5. **Live TV and DVR** with an HDHomeRun tuner.
-6. **TV apps** (Android TV, Apple TV, Roku); phones and desktops already install the web app.
+2. **Music and audiobooks** libraries.
+3. **Watch together:** synchronized playback with friends.
+4. **Live TV and DVR** with an HDHomeRun tuner.
+5. **TV apps** (Android TV, Apple TV, Roku); phones and desktops already install the web app.

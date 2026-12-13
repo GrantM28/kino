@@ -207,13 +207,14 @@ export class MetadataService {
    */
   private applyNfo(itemId: number, nfo: NfoData): void {
     this.db.prepare(
-      `UPDATE items SET title = COALESCE(?, title), sort_title = COALESCE(?, sort_title), overview = COALESCE(?, overview), tagline = COALESCE(?, tagline),
+      `UPDATE items SET title = COALESCE(?, title), sort_title = COALESCE(?, sort_title), overview = COALESCE(?, overview), tagline = COALESCE(?, tagline), trailer = COALESCE(?, trailer),
        year = COALESCE(?, year), content_rating = COALESCE(?, content_rating), rating = COALESCE(?, rating), genres = COALESCE(?, genres) WHERE id = ?`,
     ).run(
       nfo.title,
       nfo.title ? sortTitle(nfo.title) : null,
       nfo.plot,
       nfo.tagline,
+      nfo.trailer,
       nfo.year,
       nfo.contentRating,
       nfo.rating,
@@ -306,14 +307,14 @@ export class MetadataService {
     const { title, year } = fileTitle(item);
     this.db.prepare(
       `UPDATE items SET metadata_source = NULL, metadata_id = NULL, tmdb_id = NULL, title = ?, sort_title = ?, year = ?, overview = NULL, genres = NULL,
-       rating = NULL, content_rating = NULL, tagline = NULL, cast_members = NULL, collection_id = NULL${keepPoster ? '' : ', poster = NULL'}${keepBackdrop ? '' : ', backdrop = NULL'} WHERE id = ?`,
+       rating = NULL, content_rating = NULL, tagline = NULL, trailer = NULL, cast_members = NULL, collection_id = NULL${keepPoster ? '' : ', poster = NULL'}${keepBackdrop ? '' : ', backdrop = NULL'} WHERE id = ?`,
     ).run(title, sortTitle(title), year, item.id);
   }
 
   private store(itemId: number, details: Details): void {
     this.db.prepare(
       `UPDATE items SET metadata_source = ?, metadata_id = ?, tmdb_id = ?, title = COALESCE(?, title), sort_title = COALESCE(?, sort_title),
-       overview = COALESCE(?, overview), year = COALESCE(?, year), genres = ?, rating = ?, content_rating = ?, tagline = ?, cast_members = ? WHERE id = ?`,
+       overview = COALESCE(?, overview), year = COALESCE(?, year), genres = ?, rating = ?, content_rating = ?, tagline = ?, trailer = ?, cast_members = ? WHERE id = ?`,
     ).run(
       details.source,
       details.id,
@@ -326,6 +327,7 @@ export class MetadataService {
       details.rating,
       details.contentRating,
       details.tagline,
+      details.trailer,
       JSON.stringify(details.cast),
       itemId,
     );

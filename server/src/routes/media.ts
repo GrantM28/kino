@@ -18,6 +18,7 @@ import { cleanCapabilities, decidePlayback, defaultAudioOrder, type Quality } fr
 import { keyframeSegments } from '../transcode.ts';
 import { Semaphore } from '../security.ts';
 import { listSubtitles, readAsVtt, subtitlePath } from '../subtitles.ts';
+import { trailerFile, trailersOf } from '../trailers.ts';
 
 const QUALITIES: Quality[] = ['auto', 'original', '1080p', '720p', '480p'];
 // How long a first play waits for a file's key frames before re-encoding instead of copying.
@@ -147,6 +148,7 @@ export function mediaRoutes(ctx: Context): void {
       collection: item.kind === 'movie' ? collectionFor(db, user, item.id) : undefined,
       next: item.kind === 'episode' ? nextEpisode(db, user, item.id) : undefined,
       markers: item.kind === 'episode' ? ctx.markers.markers(item.id) : undefined,
+      trailers: item.kind === 'episode' ? undefined : trailersOf(db, item.id),
       subtitles: item.kind === 'show' ? undefined : [
         ...listSubtitles(db, item.id),
         ...(info?.subtitles ?? []).filter(stream => stream.text).map(stream => ({
@@ -270,6 +272,14 @@ export function mediaRoutes(ctx: Context): void {
     if (!file) throw new HttpError(404, 'Not found.');
     requireAccess(user, file.id);
     await sendFile(req, res, file.path, 'private, no-store');
+  });
+
+  router.add('GET', '/api/trailers/:id', async (req, res, params) => {
+    const { user } = ctx.requireUser(req);
+    const trailer = trailerFile(db, ctx.idParam(params.id));
+    // The trailer is shown to whoever may see its title, and to nobody else.
+    if (!trailer || !canAccess(db, user, trailer.itemId)) throw new HttpError(404, 'Not found.');
+    await sendFile(req, res, trailer.path, 'private, no-store');
   });
 
   // ---- Subtitles and artwork --------------------------------------------------

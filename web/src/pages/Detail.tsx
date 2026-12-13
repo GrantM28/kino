@@ -94,11 +94,48 @@ function FixMatch({ item, onClose, onMatched }: { item: Item; onClose: () => voi
   );
 }
 
+/** Plays a title's trailer files in place; a file this browser can't play offers YouTube instead, if there is one. */
+function TrailerDialog({ title, files, youtube, onClose }: { title: string; files: { id: number; name: string }[]; youtube: string | null; onClose: () => void }) {
+  const [current, setCurrent] = useState(files[0]!);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => event.key === 'Escape' && onClose();
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+  return (
+    <div className="modal-backdrop" onMouseDown={event => event.target === event.currentTarget && onClose()}>
+      <div className="modal trailer-modal" role="dialog" aria-modal="true" aria-labelledby="trailer-title">
+        <div className="panel-head">
+          <h2 id="trailer-title">{title} · {current.name}</h2>
+          <button className="icon-button" onClick={onClose} aria-label="Close"><Icon name="close" /></button>
+        </div>
+        {failed ? (
+          <p className="notice">
+            This browser can't play this trailer file.
+            {youtube && <> <a className="text-link" href={`https://www.youtube.com/watch?v=${youtube}`} target="_blank" rel="noopener noreferrer">Watch the trailer on YouTube</a></>}
+          </p>
+        ) : (
+          <video key={current.id} className="trailer-video" src={`/api/trailers/${current.id}`} controls autoPlay playsInline onError={() => setFailed(true)} />
+        )}
+        {files.length > 1 && (
+          <div className="segmented" role="radiogroup" aria-label="Trailers">
+            {files.map(file => (
+              <button key={file.id} role="radio" aria-checked={file.id === current.id} className={file.id === current.id ? 'active' : ''} onClick={() => { setCurrent(file); setFailed(false); }}>{file.name}</button>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
 export function DetailPage({ id, user }: { id: number; user: User }) {
   const [detail, setDetail] = useState<ItemDetail | null>(null);
   const [season, setSeason] = useState<number | null>(null);
   const [error, setError] = useState('');
   const [fixing, setFixing] = useState(false);
+  const [watchingTrailer, setWatchingTrailer] = useState(false);
 
   const load = () => api.item(id).then(setDetail, caught => setError((caught as Error).message));
   useEffect(() => {
@@ -138,6 +175,9 @@ export function DetailPage({ id, user }: { id: number; user: User }) {
   return (
     <div className="detail">
       {fixing && <FixMatch item={item} onClose={() => setFixing(false)} onMatched={() => { setFixing(false); void load(); }} />}
+      {watchingTrailer && detail.trailers?.files.length ? (
+        <TrailerDialog title={item.title} files={detail.trailers.files} youtube={detail.trailers.youtube} onClose={() => setWatchingTrailer(false)} />
+      ) : null}
       {item.backdrop && <div className="detail-backdrop" style={{ backgroundImage: `url(${item.backdrop})` }} />}
       <div className="detail-main">
         <div className="detail-poster">{item.poster ? <img src={item.poster} alt="" /> : <div className="placeholder"><span>{item.title}</span></div>}</div>
@@ -171,6 +211,14 @@ export function DetailPage({ id, user }: { id: number; user: User }) {
               </button>
             )}
             <button className="glass" onClick={() => toggleWatched(item, !showWatched)}><Icon name={showWatched ? 'close' : 'check'} size={18} /> {showWatched ? 'Mark unwatched' : 'Mark watched'}</button>
+            {detail.trailers?.files.length ? (
+              <button className="glass" onClick={() => setWatchingTrailer(true)}><Icon name="film" size={18} /> Trailer</button>
+            ) : detail.trailers?.youtube ? (
+              // Kino never loads YouTube itself: the trailer opens there, in a new tab, only when asked for.
+              <a className="button glass" href={`https://www.youtube.com/watch?v=${detail.trailers.youtube}`} target="_blank" rel="noopener noreferrer" title="Opens YouTube in a new tab">
+                <Icon name="film" size={18} /> Trailer <span className="muted small">YouTube ↗</span>
+              </a>
+            ) : null}
             {user.isAdmin && item.kind !== 'episode' && <button className="ghost" onClick={() => setFixing(true)}>Fix match</button>}
           </div>
           {detail.cast.length > 0 && item.kind !== 'episode' && (

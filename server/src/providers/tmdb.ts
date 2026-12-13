@@ -4,6 +4,7 @@
  * episode stills. Used before the keyless sources when configured.
  */
 import { type Candidate, collectionName, type CollectionRef, type Details, type EpisodeDetails, type ExternalIds, getJson, isoDate, type Kind, type KnownFor, type PersonDetails, type Provider, str, yearOf } from './types.ts';
+import { youtubeId } from '../trailers.ts';
 
 const API = 'https://api.themoviedb.org/3';
 const IMAGES = 'https://image.tmdb.org/t/p';
@@ -28,6 +29,22 @@ interface TmdbDetails extends Result {
   aggregate_credits?: { cast?: { id?: number; name: string; profile_path?: string | null; roles?: { character?: string }[] }[] };
   release_dates?: { results?: { iso_3166_1: string; release_dates?: { certification?: string }[] }[] };
   content_ratings?: { results?: { iso_3166_1: string; rating?: string }[] };
+  videos?: { results?: TmdbVideo[] };
+}
+
+interface TmdbVideo {
+  site?: string;
+  type?: string;
+  key?: string;
+  official?: boolean;
+  iso_639_1?: string;
+}
+
+/** The best YouTube trailer: official English trailers first, then any trailer, then a teaser. */
+export function tmdbTrailer(videos: TmdbVideo[] | undefined): string | null {
+  const score = (video: TmdbVideo) => (video.type === 'Trailer' ? 4 : 0) + (video.official ? 2 : 0) + (video.iso_639_1 === 'en' ? 1 : 0);
+  const usable = (videos ?? []).filter(video => video.site === 'YouTube' && (video.type === 'Trailer' || video.type === 'Teaser') && youtubeId(video.key));
+  return usable.sort((a, b) => score(b) - score(a)).map(video => youtubeId(video.key))[0] ?? null;
 }
 
 function tmdbCollection(value: TmdbDetails['belongs_to_collection']): CollectionRef | null {
@@ -93,7 +110,7 @@ export function tmdbProvider(key: string): Provider {
       if (!/^\d{1,12}$/.test(id)) return null;
       const details = (await request(
         kind === 'movie' ? `/movie/${id}` : `/tv/${id}`,
-        { append_to_response: kind === 'movie' ? 'credits,release_dates' : 'aggregate_credits,content_ratings' },
+        { append_to_response: kind === 'movie' ? 'credits,release_dates,videos' : 'aggregate_credits,content_ratings,videos' },
       )) as TmdbDetails | null;
       if (!details) return null;
       const credits = details.credits?.cast ?? details.aggregate_credits?.cast?.map(member => ({ ...member, character: member.roles?.[0]?.character })) ?? [];
@@ -117,6 +134,7 @@ export function tmdbProvider(key: string): Provider {
         posterUrl: safeImagePath(details.poster_path) ? `${IMAGES}/w500${details.poster_path}` : null,
         backdropUrl: safeImagePath(details.backdrop_path) ? `${IMAGES}/w1280${details.backdrop_path}` : null,
         collection: kind === 'movie' ? tmdbCollection(details.belongs_to_collection) : null,
+        trailer: tmdbTrailer(details.videos?.results),
       };
     },
 
