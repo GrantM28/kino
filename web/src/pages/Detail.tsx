@@ -4,7 +4,7 @@
  * to its show.
  */
 import { type FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
-import { api, clock, episodeCode, type Item, type ItemDetail, type MatchCandidate, runtime, type User } from '../api';
+import { api, clock, episodeCode, qualityClass, type Item, type ItemDetail, type MatchCandidate, runtime, type User } from '../api';
 import { PosterCard, Row } from '../components/Cards';
 import { Icon } from '../components/Icon';
 import { MediaInfoDialog } from '../components/MediaInfo';
@@ -26,7 +26,9 @@ function TechBadges({ detail }: { detail: ItemDetail }) {
   const media = detail.media;
   const badges: string[] = [];
   if (media) {
-    badges.push(media.height >= 2000 ? '4K' : media.height >= 1000 ? 'HD' : media.height >= 700 ? '720p' : 'SD');
+    // By width as well as height: a widescreen 1080p film is often 1920×800, which isn't 720p.
+    const quality = qualityClass(media.width, media.height);
+    badges.push(quality === '4K' || quality === '1080p' || quality === '720p' ? quality : 'SD');
     if (media.hdr) badges.push('HDR');
     badges.push(media.codec === 'hevc' ? 'HEVC' : media.codec.toUpperCase());
   }
