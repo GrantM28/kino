@@ -203,6 +203,14 @@ export function PlayerPage({ id, isAdmin }: { id: number; isAdmin: boolean }) {
   const [buffered, setBuffered] = useState(0);
   const [volume, setVolume] = useState(() => Number(localStorage.getItem('kino-volume') ?? 1));
   const [muted, setMuted] = useState(false);
+  /** The browser wouldn't start the video with sound, so it started muted; one click turns the sound on. */
+  const [soundBlocked, setSoundBlocked] = useState(false);
+  /** Whether the next stream to load should start by itself: the first one, outside a room. */
+  const autoStart = useRef(!roomId);
+  // The next episode reuses this player: it starts by itself too.
+  useEffect(() => {
+    autoStart.current = !roomId;
+  }, [id, roomId]);
   const [fullscreen, setFullscreen] = useState(false);
   const [controls, setControls] = useState(true);
   const [menu, setMenu] = useState<Menu>(null);
@@ -760,6 +768,19 @@ export function PlayerPage({ id, isAdmin }: { id: number; isAdmin: boolean }) {
             element.currentTime = resumeAt.current;
             resumeAt.current = null;
           }
+          // Starting is asked for here rather than left to the autoplay attribute, which fails silently when
+          // the browser blocks sound (as Firefox does once the click that opened the player is a few seconds old).
+          // Then it starts muted, which browsers allow, and offers the sound back.
+          if (autoStart.current) {
+            autoStart.current = false;
+            if (element.paused) {
+              element.play().catch((caught: Error) => {
+                if (caught.name !== 'NotAllowedError' || !video.current) return;
+                video.current.muted = true;
+                video.current.play().then(() => setSoundBlocked(true), () => {});
+              });
+            }
+          }
           // A new stream after an audio or quality switch: carry on if it was playing (autoplay alone doesn't always).
           if (resumePlaying.current) {
             resumePlaying.current = false;
@@ -782,6 +803,7 @@ export function PlayerPage({ id, isAdmin }: { id: number; isAdmin: boolean }) {
         onVolumeChange={() => {
           setVolume(video.current!.volume);
           setMuted(video.current!.muted);
+          if (!video.current!.muted) setSoundBlocked(false);
         }}
         onEnded={() => {
           save();
@@ -811,6 +833,11 @@ export function PlayerPage({ id, isAdmin }: { id: number; isAdmin: boolean }) {
         </div>
       )}
       {toast && <div className="player-toast" role="status">{toast}</div>}
+      {soundBlocked && (
+        <button className="player-notice together-join" onClick={() => { if (video.current) video.current.muted = false; setSoundBlocked(false); }}>
+          <Icon name="mute" size={18} /> Your browser started this without sound. Click to turn the sound on.
+        </button>
+      )}
       {needsTap && (
         <button className="player-notice together-join" onClick={toggle}><Icon name="play" size={18} /> The room is playing. Tap to join in.</button>
       )}
