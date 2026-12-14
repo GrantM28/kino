@@ -84,3 +84,36 @@ test('episodes on disk get skip markers after a scan', { skip: !hasFfmpeg && 'ne
     await server.close();
   }
 });
+
+test('intro detection reads no files while someone is watching, and carries on after', async () => {
+  const { openDatabase } = await import('../src/db.ts');
+  const { MarkerService } = await import('../src/markers.ts');
+  const dir = fs.mkdtempSync(path.join(process.env.TMPDIR ?? process.env.TEMP ?? '/tmp', 'kino-markers-busy-'));
+  const db = openDatabase(dir);
+  try {
+    db.prepare("INSERT INTO libraries (id, name, kind, path) VALUES (1, 'TV', 'shows', ?)").run(dir);
+    db.prepare("INSERT INTO items (id, library_id, kind, title, sort_title, folder, added_at) VALUES (1, 1, 'show', 'Show', 'show', 'Show', 0)").run();
+    const info = JSON.stringify({ duration: 1800, audio: [{ order: 0, isDefault: true }], video: null, subtitles: [] });
+    for (const episode of [1, 2]) {
+      db.prepare("INSERT INTO items (library_id, kind, parent_id, title, sort_title, season, episode, path, mtime, duration, media_info, added_at) VALUES (1, 'episode', 1, ?, ?, 1, ?, ?, 1, 1800, ?, 0)")
+        .run(`Episode ${episode}`, `episode ${episode}`, episode, path.join(dir, `missing-${episode}.mkv`), info);
+    }
+    // An ffmpeg that can't run: if analysis read anything, it would fail and the season would finish at once.
+    const markers = new MarkerService(db, path.join(dir, 'no-ffmpeg'), true);
+    let watching = true;
+    markers.busy = () => watching;
+    markers.queueChanged();
+    await new Promise(resolve => setTimeout(resolve, 300));
+    assert.equal(markers.activity().paused, true);
+    assert.equal(markers.activity().current?.season, 1);
+    watching = false;
+    const done = markers.idle();
+    // It checks again within a few seconds; stopping wakes it at once instead of waiting.
+    markers.stop();
+    await done;
+    assert.equal(markers.activity().paused, false);
+  } finally {
+    db.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

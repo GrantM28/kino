@@ -11,8 +11,9 @@
  * end its credits. Episodes that share nothing get no marker; the player then
  * simply offers no skip.
  *
- * One season is analyzed at a time and fingerprinting gives way to requests,
- * so this never competes with playback for long. ffmpeg gets an argument
+ * One season is analyzed at a time and fingerprinting gives way to requests.
+ * While anyone is watching (see {@link MarkerService.busy}) it reads no files
+ * at all, so it never competes with playback for the disk. ffmpeg gets an argument
  * array, a path from the database, and a `file`-only protocol whitelist.
  */
 import { execFile } from 'node:child_process';
@@ -97,7 +98,14 @@ export function detectSeason(prints: (Prints & { duration: number } | null)[]): 
   });
 }
 
+/** How often a paused analysis checks whether playback has stopped. */
+const BUSY_CHECK_MS = 5000;
+
 export class MarkerService {
+  /** Whether someone is watching now; analysis waits while this is true. Set by the app. */
+  busy: () => boolean = () => false;
+  private paused = false;
+  private wake: (() => void) | null = null;
   private db: Db;
   private ffmpegPath: string;
   private enabled: boolean;
@@ -121,14 +129,14 @@ export class MarkerService {
     if (enabled) this.queueChanged();
   }
 
-  activity(): { enabled: boolean; current: { show: string; season: number } | null; queued: number } {
+  activity(): { enabled: boolean; current: { show: string; season: number } | null; queued: number; paused: boolean } {
     let current = null;
     if (this.current) {
       const [showId, season] = this.current.split(':').map(Number) as [number, number];
       const row = this.db.prepare('SELECT title FROM items WHERE id = ?').get(showId) as { title: string } | undefined;
       current = { show: row?.title ?? 'A show', season };
     }
-    return { enabled: this.enabled, current, queued: this.queue.length };
+    return { enabled: this.enabled, current, queued: this.queue.length, paused: this.paused };
   }
 
   /** The intro and credits found for an episode. */
@@ -164,6 +172,7 @@ export class MarkerService {
   stop(): void {
     this.stopped = true;
     this.queue = [];
+    this.wake?.();
   }
 
   private async drain(): Promise<void> {
@@ -228,6 +237,22 @@ export class MarkerService {
     console.log(`[markers] ${rows[0]?.show_title ?? showId} season ${season}: intros in ${intros} and credits in ${credits} of ${episodes.length} episodes, in ${Math.round((Date.now() - started) / 1000)} s`);
   }
 
+  /** Waits, reading nothing, until no one is watching (or the service stops). */
+  private async whileBusy(): Promise<void> {
+    while (!this.stopped && this.busy()) {
+      this.paused = true;
+      await new Promise<void>(resolve => {
+        const timer = setTimeout(resolve, BUSY_CHECK_MS);
+        this.wake = () => {
+          clearTimeout(timer);
+          resolve();
+        };
+      });
+      this.wake = null;
+    }
+    this.paused = false;
+  }
+
   /** An episode's fingerprints, from the cache when its file has not changed. */
   private async prints(episode: Episode): Promise<Prints | null> {
     const audioOrder = episode.info ? defaultAudioOrder(episode.info) : null;
@@ -235,6 +260,8 @@ export class MarkerService {
     const cached = this.db.prepare('SELECT mtime, head, tail, tail_start FROM fingerprints WHERE item_id = ?').get(episode.id) as
       { mtime: number | null; head: Uint8Array; tail: Uint8Array; tail_start: number } | undefined;
     if (cached && cached.mtime === episode.mtime) return { head: fingerprintFromBuffer(cached.head), tail: fingerprintFromBuffer(cached.tail), tailStart: cached.tail_start };
+    await this.whileBusy();
+    if (this.stopped) return null;
     const tail = tailStart(episode.duration);
     const head = await fingerprintAsync(await this.decode(episode.path, 0, Math.min(HEAD_SECONDS, episode.duration / 2), audioOrder));
     const end = await fingerprintAsync(await this.decode(episode.path, tail, episode.duration - tail, audioOrder));

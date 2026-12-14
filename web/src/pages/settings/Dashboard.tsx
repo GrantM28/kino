@@ -106,7 +106,7 @@ function Activity({ data }: { data: Dashboard }) {
         {waitingLookups.map(name => <li key={`lookup-${name}`}><span className="pill">Waiting</span> Artwork and details for {name}</li>)}
         {retrying.map(name => <li key={`retry-${name}`}><span className="pill">Retry soon</span> {name}: a source was busy, so some titles will be tried again in a few minutes</li>)}
         {(intros.current || intros.queued > 0) && (
-          <li><span className="pill">{intros.current ? 'Running' : 'Waiting'}</span> Finding intros{intros.current ? `: ${intros.current.show}, season ${intros.current.season}` : ''}{intros.queued ? ` · ${count(intros.queued)} seasons queued` : ''}</li>
+          <li><span className="pill">{intros.paused ? 'Paused' : intros.current ? 'Running' : 'Waiting'}</span> Finding intros{intros.current ? `: ${intros.current.show}, season ${intros.current.season}` : ''}{intros.queued ? ` · ${count(intros.queued)} seasons queued` : ''}{intros.paused ? ' · paused while someone watches' : ''}</li>
         )}
         {(thumbnails.current !== null || thumbnails.queued > 0) && (
           <li><span className="pill">{thumbnails.current !== null ? 'Running' : 'Waiting'}</span> Making seek-bar thumbnails{thumbnails.queued ? ` · ${count(thumbnails.queued)} queued` : ''}</li>

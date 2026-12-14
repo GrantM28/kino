@@ -419,7 +419,7 @@ export interface Dashboard {
     waitingScans: string[];
     waitingLookups: string[];
     retrying: string[];
-    intros: { enabled: boolean; current: { show: string; season: number } | null; queued: number };
+    intros: { enabled: boolean; current: { show: string; season: number } | null; queued: number; paused?: boolean };
     thumbnails: { enabled: boolean; current: number | null; queued: number };
     conversions: number;
   };

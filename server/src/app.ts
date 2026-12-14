@@ -81,6 +81,14 @@ export function createApp(config: Config): App {
   const keyframes = new KeyframeIndex(config.dataDir, config.ffprobePath);
   const markers = new MarkerService(db, config.ffmpegPath, config.detectIntros);
   libraries.onScanned = () => markers.queueChanged();
+  /**
+   * Whether anyone is watching: a stream is being converted, or a player saved
+   * its place lately (it does every 10 seconds). Background work that reads
+   * the library waits while this is true, so playback has the disk to itself.
+   */
+  const watching = (): boolean =>
+    transcoder.activity().length > 0 || !!db.prepare('SELECT 1 FROM progress WHERE updated_at > ? LIMIT 1').get(Date.now() - 45_000);
+  markers.busy = watching;
   libraries.audio = { ffmpegPath: config.ffmpegPath, artDir: path.join(config.dataDir, 'audio-art') };
   const router = new Router();
   const openSubtitles = new OpenSubtitles(db, config.openSubtitlesKey, VERSION);
@@ -166,9 +174,22 @@ export function createApp(config: Config): App {
   ];
   for (const timer of timers) timer.unref();
   let scanTimer: NodeJS.Timeout | null = null;
+  // A scheduled scan that comes due while someone is watching waits for them to stop. Scans started by hand don't wait.
+  let deferredScan: NodeJS.Timeout | null = null;
+  const scheduledScan = () => {
+    if (deferredScan) return;
+    if (!watching()) return libraries.scan();
+    deferredScan = setInterval(() => {
+      if (watching()) return;
+      clearInterval(deferredScan!);
+      deferredScan = null;
+      libraries.scan();
+    }, 60_000);
+    deferredScan.unref();
+  };
   const scheduleScans = () => {
     if (scanTimer) clearInterval(scanTimer);
-    scanTimer = config.scanIntervalMinutes > 0 ? setInterval(() => libraries.scan(), config.scanIntervalMinutes * 60_000) : null;
+    scanTimer = config.scanIntervalMinutes > 0 ? setInterval(scheduledScan, config.scanIntervalMinutes * 60_000) : null;
     scanTimer?.unref();
   };
   scheduleScans();
@@ -198,6 +219,7 @@ export function createApp(config: Config): App {
     async close() {
       for (const timer of timers) clearInterval(timer);
       if (scanTimer) clearInterval(scanTimer);
+      if (deferredScan) clearInterval(deferredScan);
       libraries.stop();
       markers.stop();
       rooms.close();

@@ -29,6 +29,7 @@ import { api, clock, episodeCode, type ItemDetail, type PlaybackInfo, qualityCla
 import { detectCapabilities } from '../capabilities';
 import { Avatar } from '../components/Avatar';
 import { Icon } from '../components/Icon';
+import { PlaybackStats } from '../components/PlaybackStats';
 import { describeOffset, SubtitleMenu } from '../components/SubtitleMenu';
 import { SubtitleSearch } from '../components/SubtitleSearch';
 import { usePreferences } from '../prefs';
@@ -41,7 +42,10 @@ const UP_NEXT_SECONDS = 10;
 const HIDE_CONTROLS_MS = 3000;
 const QUALITY_LABELS: Record<Quality, string> = { auto: 'Auto', original: 'Original', '1080p': '1080p', '720p': '720p', '480p': '480p' };
 
-type Menu = 'subtitles' | 'subtitle-search' | 'audio' | 'quality' | null;
+/** The ⋯ menu ('more') opens the quality and speed lists inside it. */
+type Menu = 'subtitles' | 'subtitle-search' | 'audio' | 'more' | 'quality' | 'speed' | null;
+const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2];
+const speedLabel = (speed: number) => (speed === 1 ? 'Normal' : `${speed}×`);
 
 /** How far the video may drift from the room's clock before it jumps back in step. */
 const DRIFT_SECONDS = 1;
@@ -215,6 +219,13 @@ export function PlayerPage({ id, isAdmin }: { id: number; isAdmin: boolean }) {
   }, [isAdmin]);
   const [audio, setAudio] = useState<number | null>(null);
   const [quality, setQuality] = useState<Quality>(preferences.quality);
+  const [speed, setSpeed] = useState(1);
+  /** Whether the playback stats panel is open; remembered on this device. */
+  const [stats, setStatsState] = useState(() => localStorage.getItem('kino-playback-stats') === '1');
+  const setStats = (open: boolean) => {
+    setStatsState(open);
+    localStorage.setItem('kino-playback-stats', open ? '1' : '0');
+  };
   const [hover, setHover] = useState<{ x: number; time: number } | null>(null);
   const [trickplay, setTrickplay] = useState<TrickplayManifest | null>(null);
 
@@ -586,6 +597,18 @@ export function PlayerPage({ id, isAdmin }: { id: number; isAdmin: boolean }) {
     );
   };
 
+  const changeSpeed = (next: number) => {
+    setMenu(null);
+    setSpeed(next);
+  };
+  // The default rate carries over when a new stream loads (a quality or audio change).
+  useEffect(() => {
+    const element = video.current;
+    if (!element) return;
+    element.defaultPlaybackRate = speed;
+    element.playbackRate = speed;
+  }, [speed, playback]);
+
   const changeSubtitle = (value: string) => {
     // The menu stays open: timing and look are set there next.
     setSubtitle(value);
@@ -902,16 +925,41 @@ export function PlayerPage({ id, isAdmin }: { id: number; isAdmin: boolean }) {
           )}
 
           <div className="control-menu">
-            <button className="icon-button" onClick={() => setMenu(menu === 'quality' ? null : 'quality')} aria-label="Quality" aria-expanded={menu === 'quality'}><Icon name="settings" size={22} /></button>
+            <button className={menu === 'more' || menu === 'quality' || menu === 'speed' ? 'icon-button on' : 'icon-button'} onClick={() => setMenu(menu === 'more' || menu === 'quality' || menu === 'speed' ? null : 'more')} aria-label="More options" aria-haspopup="menu" aria-expanded={menu === 'more' || menu === 'quality' || menu === 'speed'} title="More options"><Icon name="more-vertical" size={22} /></button>
+            {menu === 'more' && (
+              <div className="popover player-more" role="menu">
+                <button role="menuitem" onClick={() => setMenu('quality')}>
+                  <Icon name="settings" size={16} /> Quality <span className="popover-value">{QUALITY_LABELS[quality]} <Icon name="forward" size={14} /></span>
+                </button>
+                {!roomId && (
+                  <button role="menuitem" onClick={() => setMenu('speed')}>
+                    <Icon name="activity" size={16} /> Playback speed <span className="popover-value">{speedLabel(speed)} <Icon name="forward" size={14} /></span>
+                  </button>
+                )}
+                <button role="menuitemcheckbox" aria-checked={stats} onClick={() => { setStats(!stats); setMenu(null); }}>
+                  <Icon name="info" size={16} /> Playback stats <span className="popover-value">{stats ? 'On' : 'Off'}</span>
+                </button>
+              </div>
+            )}
             {menu === 'quality' && (
               <div className="popover" role="menu">
-                <div className="popover-title">Quality</div>
+                <button className="popover-back" onClick={() => setMenu('more')}><Icon name="back" size={16} /> Quality</button>
                 {(Object.keys(QUALITY_LABELS) as Quality[]).map(option => (
                   <button key={option} role="menuitemradio" aria-checked={quality === option} onClick={() => changeQuality(option)}>
                     {quality === option && <Icon name="check" size={16} />} {QUALITY_LABELS[option]}
                   </button>
                 ))}
                 <div className="popover-note">{playback?.mode === 'hls' ? `${playback.videoCopied ? 'Video copied, not re-encoded' : 'Converting'}: ${playback.reasons.join(', ')}.` : 'Playing the original file.'}</div>
+              </div>
+            )}
+            {menu === 'speed' && (
+              <div className="popover" role="menu">
+                <button className="popover-back" onClick={() => setMenu('more')}><Icon name="back" size={16} /> Playback speed</button>
+                {SPEEDS.map(option => (
+                  <button key={option} role="menuitemradio" aria-checked={speed === option} onClick={() => changeSpeed(option)}>
+                    {speed === option && <Icon name="check" size={16} />} {speedLabel(option)}
+                  </button>
+                ))}
               </div>
             )}
           </div>
@@ -922,6 +970,8 @@ export function PlayerPage({ id, isAdmin }: { id: number; isAdmin: boolean }) {
           <button className="icon-button" onClick={toggleFullscreen} aria-label={fullscreen ? 'Exit full screen' : 'Full screen'}><Icon name={fullscreen ? 'exitFullscreen' : 'fullscreen'} size={22} /></button>
         </div>
       </div>
+
+      {stats && <PlaybackStats itemId={id} video={video} hls={hls} playback={playback} onClose={() => setStats(false)} />}
 
       {inIntro && !menu && (
         <button className="skip-button" onClick={skipIntro}>Skip intro <Icon name="skip" size={16} /></button>
