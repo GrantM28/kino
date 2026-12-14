@@ -57,3 +57,34 @@ jobs:
         with:
           name: kino-tv
           path: apps/tv/kino-tv.apk
+  apple-tv:
+    # Builds for the Apple TV simulator, unsigned: it checks the app compiles for tvOS.
+    # Installing on a real Apple TV needs an Apple developer account to sign it.
+    runs-on: macos-latest
+    defaults:
+      run:
+        working-directory: apps/tv
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: apps/tv/package-lock.json
+      - run: npm ci
+      - name: Install CocoaPods
+        working-directory: apps/tv/ios
+        run: |
+          bundle install
+          bundle exec pod install
+      - name: Build
+        working-directory: apps/tv/ios
+        run: |
+          set +e
+          xcodebuild -workspace KinoTV.xcworkspace -scheme KinoTV -configuration Release \
+            -sdk appletvsimulator -destination 'generic/platform=tvOS Simulator' \
+            CODE_SIGNING_ALLOWED=NO build > build.log 2>&1
+          status=$?
+          grep -E "error:|\*\* BUILD" build.log | head -60
+          [ $status -eq 0 ] || tail -80 build.log
+          exit $status
