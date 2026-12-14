@@ -334,13 +334,14 @@ public class MainActivity extends Activity {
                 connection = (HttpURLConnection) new URL(address + "/api/status").openConnection();
                 connection.setConnectTimeout(6000);
                 connection.setReadTimeout(6000);
-                byte[] body;
+                String body;
                 try (InputStream in = connection.getInputStream()) {
-                    body = in.readNBytes(64 * 1024);
+                    body = readStart(in, 64 * 1024);
                 }
                 // Kino's status answer always says whether it still needs setting up.
-                if (!new String(body, StandardCharsets.UTF_8).contains("\"needsSetup\"")) problem = R.string.setup_not_kino;
-            } catch (Exception error) {
+                if (!body.contains("\"needsSetup\"")) problem = R.string.setup_not_kino;
+            } catch (Throwable error) {
+                // Anything at all, so a failed check is a message on screen and never a crash.
                 problem = R.string.setup_no_server;
             } finally {
                 if (connection != null) connection.disconnect();
@@ -357,6 +358,20 @@ public class MainActivity extends Activity {
                 showKino(null);
             });
         }).start();
+    }
+
+    /**
+     * Up to `limit` bytes from the start of a stream, as text. (InputStream.readNBytes would do this,
+     * but it only exists from Android 13, and calling it on an older TV crashed the app.)
+     */
+    static String readStart(InputStream in, int limit) throws java.io.IOException {
+        java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+        byte[] chunk = new byte[8192];
+        int read;
+        while (out.size() < limit && (read = in.read(chunk, 0, Math.min(chunk.length, limit - out.size()))) != -1) {
+            out.write(chunk, 0, read);
+        }
+        return new String(out.toByteArray(), StandardCharsets.UTF_8);
     }
 
     // ---- Offline -------------------------------------------------------------------------------
