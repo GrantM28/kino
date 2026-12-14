@@ -77,6 +77,7 @@ Point Kino at your folders and it:
 - **Collections:** movies from the same series (The Matrix films, the Toy Story films) are grouped automatically, from TMDB or Wikidata. Each collection has its own page with the films in release order, how many you've watched, and a button for the next one.
 - **Fix match** for when a source picks the wrong title. Your choice survives rescans.
 - **Media info** on every movie and episode: file size, format, bitrate, video quality and codec, HDR, and every audio and subtitle track. Admins also see where the file is on the server.
+- **Admin dashboard** (Settings → Dashboard): what the server is doing right now, with progress, speed and time left for scans and artwork lookups; who is watching and whether it plays directly or is converted; library totals, titles still waiting for artwork or not found; users and recent sign-in events. It refreshes every two seconds.
 - **New libraries show up fast:** every library's folders are read first, then artwork and details are filled in. A big movie library's lookups never hold up your TV shows.
 
 **On every device**

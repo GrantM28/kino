@@ -3,6 +3,7 @@ import type { User } from '../api';
 import { Link } from '../router';
 import { ActivitySettings, LibrarySettings, SecurityLog, UserSettings } from './settings/Admin';
 import { AppearanceSettings, PlaybackSettings } from './settings/Personal';
+import { DashboardSettings } from './settings/Dashboard';
 import { ProfileSettings } from './settings/Profile';
 import { SecuritySettings } from './settings/Security';
 
@@ -17,6 +18,7 @@ const TABS: Tab[] = [
   { id: 'appearance', label: 'Appearance' },
   { id: 'playback', label: 'Playback' },
   { id: 'security', label: 'Account' },
+  { id: 'dashboard', label: 'Dashboard', admin: true },
   { id: 'libraries', label: 'Libraries', admin: true },
   { id: 'users', label: 'Users', admin: true },
   { id: 'activity', label: 'Activity', admin: true },
@@ -32,6 +34,7 @@ export function SettingsPage({ user, tab, metadataEnabled, onUserChanged }: { us
     case 'profile': content = <ProfileSettings user={user} onUserChanged={onUserChanged} />; break;
     case 'playback': content = <PlaybackSettings />; break;
     case 'security': content = <SecuritySettings user={user} onUserChanged={onUserChanged} />; break;
+    case 'dashboard': content = <DashboardSettings />; break;
     case 'libraries': content = <LibrarySettings metadataEnabled={metadataEnabled} />; break;
     case 'users': content = <UserSettings me={user} />; break;
     case 'activity': content = <ActivitySettings />; break;

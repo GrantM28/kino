@@ -268,6 +268,47 @@ export interface SessionInfo {
   current: boolean;
 }
 
+export interface LibraryTask {
+  libraryId: number;
+  library: string;
+  phase: 'scan' | 'lookup';
+  done: number;
+  total: number;
+  current: string | null;
+  startedAt: number;
+}
+
+export interface Dashboard {
+  server: { version: string | null; startedAt: number; node: string; platform: string; memory: number };
+  activity: {
+    task: LibraryTask | null;
+    waitingScans: string[];
+    waitingLookups: string[];
+    retrying: string[];
+    intros: { enabled: boolean; current: { show: string; season: number } | null; queued: number };
+    thumbnails: { enabled: boolean; current: number | null; queued: number };
+    conversions: number;
+  };
+  playing: { username: string; itemId: number; title: string; position: number; duration: number | null; method: 'direct' | 'remux' | 'convert'; quality: string | null; reasons: string[] }[];
+  libraries: {
+    id: number;
+    name: string;
+    kind: 'movies' | 'shows';
+    titles: number;
+    episodes: number;
+    bytes: number;
+    hours: number;
+    waitingForLookup: number;
+    unmatched: number;
+    missingPosters: number;
+    lastScanAt: number | null;
+    busy: boolean;
+    lastResult: { error?: string } | null;
+  }[];
+  users: { id: number; username: string; isAdmin: boolean; twoFactor: boolean; lastSeenAt: number | null; watched: number }[];
+  events: SecurityEvent[];
+}
+
 export interface SecurityEvent {
   id: number;
   at: number;
@@ -416,6 +457,7 @@ export const api = {
   folders: (folder: string | null) => request<{ path: string | null; parent: string | null; folders: { name: string; path: string }[]; truncated: boolean }>('GET', `/api/admin/folders${folder ? `?path=${encodeURIComponent(folder)}` : ''}`),
   events: () => request<SecurityEvent[]>('GET', '/api/admin/events'),
   activity: () => request<Activity>('GET', '/api/admin/activity'),
+  dashboard: () => request<Dashboard>('GET', '/api/admin/dashboard'),
 };
 
 /** Formats seconds as `1h 42m` or `42m`. */

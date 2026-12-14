@@ -121,6 +121,7 @@ export function NavBar({ user, onSignedOut, onAddProfile }: { user: User; onSign
             <Link to="/settings/appearance"><Icon name="palette" size={17} /> Appearance</Link>
             <Link to="/settings/playback"><Icon name="sliders" size={17} /> Playback</Link>
             <Link to="/settings/security"><Icon name="shield" size={17} /> Account &amp; security</Link>
+            {user.isAdmin && <Link to="/settings/dashboard"><Icon name="activity" size={17} /> Dashboard</Link>}
             {user.isAdmin && <Link to="/settings/libraries"><Icon name="settings" size={17} /> Server settings</Link>}
             {!isInstalled() && (installable || isIos()) && (
               <button role="menuitem" onClick={() => (installable ? void promptInstall() : setIosHint(!iosHint))}><Icon name="plus" size={17} /> Install app</button>

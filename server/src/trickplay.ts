@@ -64,6 +64,11 @@ export class TrickplayService {
     this.enabled = enabled;
   }
 
+  /** What thumbnail making is doing, for the admin dashboard. */
+  activity(): { enabled: boolean; current: number | null; queued: number } {
+    return { enabled: this.enabled, current: this.running, queued: this.queue.length };
+  }
+
   private dirFor(file: PlayableFile): string {
     return path.join(this.root, `${file.id}-${file.mtime ?? 0}`);
   }

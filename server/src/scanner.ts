@@ -110,7 +110,10 @@ function renameUnmatched(db: Db, libraryId: number, files: { file: string; relat
   }
 }
 
-export async function scanLibrary(db: Db, library: Library, ffprobePath: string): Promise<ScanResult> {
+/** Where a scan is: files handled of all found, and the one being read. */
+export type ScanProgress = (done: number, total: number, current: string | null) => void;
+
+export async function scanLibrary(db: Db, library: Library, ffprobePath: string, onProgress: ScanProgress = () => {}): Promise<ScanResult> {
   try {
     if (!(await fs.stat(library.path)).isDirectory()) throw new Error();
   } catch {
@@ -125,7 +128,10 @@ export async function scanLibrary(db: Db, library: Library, ffprobePath: string)
   const seen = new Set<string>();
   const now = Date.now();
 
+  onProgress(0, files.length, null);
+  let handled = 0;
   for (const found of files) {
+    onProgress(handled++, files.length, path.basename(found.file));
     seen.add(found.file);
     const previous = existing.get(found.file);
     if (previous && previous.size === found.size && previous.mtime === found.mtime) {
