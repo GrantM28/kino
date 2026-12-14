@@ -75,6 +75,7 @@ test('live streams are deinterlaced, never upscaled, and recordings copy the str
   const filters = args[args.indexOf('-vf') + 1]!;
   assert.match(filters, /^yadif=deint=interlaced,scale=-2:'min\(1080,ih\)',format=yuv420p$/);
   assert.ok(args.includes('-reconnect'), 'network streams reconnect');
+  assert.ok(!args[args.indexOf('-protocol_whitelist') + 1]!.includes('file'), "a network stream can't open local files");
   assert.ok(args.includes('delete_segments+independent_segments+temp_file+omit_endlist'));
   const playback = liveArgs({ encoder: 'libx264', renderDevice: '', input: '/rec/a.ts', dir: '/tmp/x', live: false });
   assert.ok(!playback.includes('-reconnect') && playback.includes('event'), 'a recording plays back as a growing VOD playlist');

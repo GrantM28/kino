@@ -710,18 +710,27 @@ export class LiveTv {
   }
 }
 
+/**
+ * The protocols ffmpeg may open. A network stream gets no `file`, so a
+ * playlist from elsewhere can't point it at files on the server.
+ */
+function protocols(network: boolean): string {
+  return network ? 'http,https,tcp,tls,crypto,udp,rtp,rtsp,rtmp' : 'file,crypto';
+}
+
 /** ffmpeg for a live channel (or a recording played back): H.264 and AAC in HLS, deinterlaced and at most 1080p. */
 export function liveArgs(options: { encoder: Parameters<typeof encoderArgs>[0]; renderDevice: string; input: string; dir: string; live: boolean }): string[] {
   const { input, video } = encoderArgs(options.encoder, { height: 1080, videoBitrate: 8_000_000 }, options.renderDevice, 1080);
   const filters = video.indexOf('-vf');
   // Broadcast TV is mostly interlaced; yadif only touches frames marked so. Never upscale a 720p channel.
   video[filters + 1] = `yadif=deint=interlaced,${video[filters + 1]!.replace('scale=-2:1080', "scale=-2:'min(1080,ih)'")}`;
-  const network = /^https?:\/\//i.test(options.input);
+  const network = /^(https?|rtmp|rtsp|udp|rtp):\/\//i.test(options.input);
+  const http = /^https?:\/\//i.test(options.input);
   return [
     '-hide_banner', '-nostdin', '-loglevel', 'error',
-    '-protocol_whitelist', 'file,http,https,tcp,tls,crypto,udp,rtp',
+    '-protocol_whitelist', protocols(network),
     ...input,
-    ...(network ? ['-reconnect', '1', '-reconnect_streamed', '1', '-reconnect_delay_max', '5'] : []),
+    ...(http ? ['-reconnect', '1', '-reconnect_streamed', '1', '-reconnect_delay_max', '5'] : []),
     '-fflags', '+genpts+discardcorrupt',
     '-i', options.input,
     '-map', '0:v:0?', '-map', '0:a:0?',
@@ -740,11 +749,12 @@ export function liveArgs(options: { encoder: Parameters<typeof encoderArgs>[0]; 
 
 /** ffmpeg for a recording: the stream copied as it is, for `seconds`. */
 export function recordArgs(input: string, file: string, seconds: number): string[] {
-  const network = /^https?:\/\//i.test(input);
+  const network = /^(https?|rtmp|rtsp|udp|rtp):\/\//i.test(input);
+  const http = /^https?:\/\//i.test(input);
   return [
     '-hide_banner', '-nostdin', '-loglevel', 'error',
-    '-protocol_whitelist', 'file,http,https,tcp,tls,crypto,udp,rtp',
-    ...(network ? ['-reconnect', '1', '-reconnect_streamed', '1', '-reconnect_delay_max', '10'] : []),
+    '-protocol_whitelist', protocols(network),
+    ...(http ? ['-reconnect', '1', '-reconnect_streamed', '1', '-reconnect_delay_max', '10'] : []),
     '-fflags', '+genpts+discardcorrupt',
     '-i', input, '-t', String(seconds),
     '-map', '0:v?', '-map', '0:a?', '-c', 'copy', '-f', 'mpegts', '-y', file,
