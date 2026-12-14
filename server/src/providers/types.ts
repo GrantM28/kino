@@ -119,6 +119,21 @@ export interface Provider {
   person?(id: string): Promise<PersonDetails | null>;
   /** A ranked list of titles, `pages` of 20. */
   chart?(kind: Kind, chart: ChartName, pages: number): Promise<ChartEntry[]>;
+  /** Every poster, backdrop and logo the source has for a title, for an admin to choose from. */
+  images?(kind: Kind, id: string): Promise<ImageOption[]>;
+}
+
+/** One piece of artwork a source offers. */
+export interface ImageOption {
+  type: 'poster' | 'backdrop' | 'logo';
+  /** Full size, to download when chosen. */
+  url: string;
+  /** A small copy, for the picker. */
+  preview: string;
+  width: number | null;
+  height: number | null;
+  /** The language of any text in it (ISO 639-1), or null for none. */
+  language: string | null;
 }
 
 /** A date as `YYYY-MM-DD`, or null; accepts Wikidata's `+1974-08-09T00:00:00Z` form. */

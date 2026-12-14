@@ -32,6 +32,9 @@ export interface ItemView {
   rating: number | null;
   contentRating: string | null;
   inList: boolean;
+  favorite: boolean;
+  /** The title's name as artwork, if it has one. */
+  logo: string | null;
   unwatched?: number;
   episodeCount?: number;
 }
@@ -80,6 +83,8 @@ interface Row {
   rating: number | null;
   content_rating: string | null;
   in_list: number;
+  favorite: number;
+  logo: string | null;
   unwatched?: number;
   episode_count?: number;
 }
@@ -89,7 +94,8 @@ const SELECT = `
          s.title AS show_title, s.poster AS show_poster, s.backdrop AS show_backdrop,
          p.position AS p_position, p.duration AS p_duration, p.watched AS p_watched,
          COALESCE(i.genres, s.genres) AS genres, COALESCE(i.rating, s.rating) AS rating, COALESCE(i.content_rating, s.content_rating) AS content_rating,
-         EXISTS (SELECT 1 FROM my_list m WHERE m.user_id = :user AND m.item_id = i.id) AS in_list
+         EXISTS (SELECT 1 FROM my_list m WHERE m.user_id = :user AND m.item_id = i.id) AS in_list,
+         EXISTS (SELECT 1 FROM favorites f WHERE f.user_id = :user AND f.item_id = i.id) AS favorite, i.logo
   FROM items i
   LEFT JOIN items s ON s.id = i.parent_id
   LEFT JOIN progress p ON p.item_id = i.id AND p.user_id = :user`;
@@ -146,12 +152,29 @@ function view(row: Row): ItemView {
     rating: row.rating,
     contentRating: row.content_rating,
     inList: row.in_list === 1,
+    favorite: row.favorite === 1,
+    logo: image(row.logo),
     ...(row.kind === 'show' ? { unwatched: row.unwatched ?? 0, episodeCount: row.episode_count ?? 0 } : {}),
   };
 }
 
 export function libraryItems(db: Db, viewer: User, libraryId: number): ItemView[] {
   return (db.prepare(`${SELECT.replace('FROM items i', SHOW_COUNTS + ' FROM items i')} WHERE i.library_id = :library AND i.kind IN ('movie', 'show')${scopeSql(viewer)} ORDER BY i.sort_title, i.year`).all({ user: viewer.id, library: libraryId }) as unknown as Row[]).map(view);
+}
+
+/** Every movie and show this viewer may see, for building their recommendations. */
+export function allTitles(db: Db, viewer: User): ItemView[] {
+  return (db.prepare(`${SELECT.replace('FROM items i', SHOW_COUNTS + ' FROM items i')} WHERE i.kind IN ('movie', 'show')${scopeSql(viewer)}`).all({ user: viewer.id }) as unknown as Row[]).map(view);
+}
+
+/**
+ * A fresh random handful for the home banner on every visit: titles with a
+ * backdrop, those with a description first, so the banner has something to say.
+ */
+export function featured(db: Db, viewer: User, limit = 8): ItemView[] {
+  return (db
+    .prepare(`${SELECT.replace('FROM items i', SHOW_COUNTS + ' FROM items i')} WHERE i.kind IN ('movie', 'show') AND i.backdrop IS NOT NULL${scopeSql(viewer)} ORDER BY i.overview IS NULL, RANDOM() LIMIT :limit`)
+    .all({ user: viewer.id, limit }) as unknown as Row[]).map(view);
 }
 
 export function getItem(db: Db, viewer: User, id: number): ItemView | null {
@@ -241,6 +264,17 @@ export function getPerson(db: Db, viewer: User, personId: number): PersonView | 
 export function setInList(db: Db, userId: number, itemId: number, inList: boolean): void {
   if (inList) db.prepare('INSERT OR IGNORE INTO my_list (user_id, item_id, added_at) VALUES (?, ?, ?)').run(userId, itemId, Date.now());
   else db.prepare('DELETE FROM my_list WHERE user_id = ? AND item_id = ?').run(userId, itemId);
+}
+
+export function setFavorite(db: Db, userId: number, itemId: number, favorite: boolean): void {
+  if (favorite) db.prepare('INSERT OR IGNORE INTO favorites (user_id, item_id, added_at) VALUES (?, ?, ?)').run(userId, itemId, Date.now());
+  else db.prepare('DELETE FROM favorites WHERE user_id = ? AND item_id = ?').run(userId, itemId);
+}
+
+export function favorites(db: Db, viewer: User, limit = 60): ItemView[] {
+  return (db
+    .prepare(`${SELECT.replace('FROM items i', SHOW_COUNTS + ' FROM items i')} JOIN favorites fav ON fav.item_id = i.id AND fav.user_id = :user WHERE 1${scopeSql(viewer)} ORDER BY fav.added_at DESC LIMIT :limit`)
+    .all({ user: viewer.id, limit }) as unknown as Row[]).map(view);
 }
 
 export function myList(db: Db, viewer: User, limit = 60): ItemView[] {

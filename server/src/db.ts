@@ -231,6 +231,19 @@ const MIGRATIONS: string[] = [
   -- Server-wide settings an admin makes in the app, such as the OpenSubtitles account.
   CREATE TABLE server_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
   `,
+  `
+  -- Metadata and artwork an admin set by hand, as JSON; written back after every refresh.
+  ALTER TABLE items ADD COLUMN edits TEXT;
+  -- A title's logo (its name as artwork), shown in place of the title text.
+  ALTER TABLE items ADD COLUMN logo TEXT;
+  -- Titles someone marked as a favorite; separate from My List, which is for later.
+  CREATE TABLE favorites (
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    item_id INTEGER NOT NULL REFERENCES items(id) ON DELETE CASCADE,
+    added_at INTEGER NOT NULL,
+    PRIMARY KEY (user_id, item_id)
+  );
+  `,
 ];
 
 export type Db = DatabaseSync;

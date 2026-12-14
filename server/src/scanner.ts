@@ -110,6 +110,18 @@ function renameUnmatched(db: Db, libraryId: number, files: { file: string; relat
   }
 }
 
+/** The same for shows, whose names come from their folder (`From Scratch 2022 S01 COMPLETE`). */
+function renameUnmatchedShows(db: Db, libraryId: number): void {
+  const rows = db.prepare(
+    "SELECT id, folder, title, year FROM items WHERE library_id = ? AND kind = 'show' AND metadata_source IS NULL AND match_locked = 0 AND folder IS NOT NULL",
+  ).all(libraryId) as { id: number; folder: string; title: string; year: number | null }[];
+  const rename = db.prepare('UPDATE items SET title = ?, sort_title = ?, year = ?, metadata_checked_at = NULL WHERE id = ?');
+  for (const row of rows) {
+    const parsed = parseTitle(path.basename(row.folder));
+    if (parsed.title !== row.title || parsed.year !== row.year) rename.run(parsed.title, sortTitle(parsed.title), parsed.year, row.id);
+  }
+}
+
 /** Where a scan is: files handled of all found, and the one being read. */
 export type ScanProgress = (done: number, total: number, current: string | null) => void;
 
@@ -199,6 +211,7 @@ export async function scanLibrary(db: Db, library: Library, ffprobePath: string,
       );
     }
     if (library.kind === 'movies') renameUnmatched(db, library.id, files);
+    else renameUnmatchedShows(db, library.id);
     db.prepare('UPDATE libraries SET last_scan_at = ? WHERE id = ?').run(Date.now(), library.id);
   });
   await syncTrailers(db, library);

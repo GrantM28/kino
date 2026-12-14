@@ -3,8 +3,9 @@
  * or a v4 read access token). Movies and shows, with backdrops, ratings and
  * episode stills. Used before the keyless sources when configured.
  */
-import { type Candidate, type ChartEntry, type ChartName, collectionName, type CollectionRef, type Details, type EpisodeDetails, type ExternalIds, getJson, isoDate, type Kind, type KnownFor, type PersonDetails, type Provider, str, yearOf } from './types.ts';
+import { type Candidate, type ChartEntry, type ChartName, collectionName, type CollectionRef, type Details, type EpisodeDetails, type ExternalIds, getJson, type ImageOption, isoDate, type Kind, type KnownFor, type PersonDetails, type Provider, str, yearOf } from './types.ts';
 import { youtubeId } from '../trailers.ts';
+import { SettingError } from '../settings.ts';
 
 const API = 'https://api.themoviedb.org/3';
 const IMAGES = 'https://image.tmdb.org/t/p';
@@ -18,6 +19,13 @@ interface Result {
   overview?: string;
   release_date?: string;
   first_air_date?: string;
+}
+
+interface TmdbImage {
+  file_path?: string;
+  width?: number;
+  height?: number;
+  iso_639_1?: string | null;
 }
 
 interface TmdbDetails extends Result {
@@ -67,6 +75,21 @@ function certification(details: TmdbDetails): string | null {
   const tvRating = (tv.find(entry => entry.iso_3166_1 === 'US') ?? tv[0])?.rating;
   const value = (movieRating || tvRating || '').trim();
   return value && value.length <= 12 ? value : null;
+}
+
+/** Asks TMDB whether a key works, with its cheapest call; throws a message for the admin if not. */
+export async function checkTmdbKey(key: string): Promise<void> {
+  const bearer = key.startsWith('eyJ');
+  const url = new URL(`${API}/configuration`);
+  if (!bearer) url.searchParams.set('api_key', key);
+  let response: Response;
+  try {
+    response = await fetch(url, { headers: { Accept: 'application/json', ...(bearer ? { Authorization: `Bearer ${key}` } : {}) }, signal: AbortSignal.timeout(10_000) });
+  } catch {
+    throw new SettingError(502, "Couldn't reach TMDB to check the key. Check the server's internet connection and try again.");
+  }
+  if (response.status === 401) throw new SettingError(400, 'TMDB rejected this key. Copy the "API Key" or "API Read Access Token" from themoviedb.org → Settings → API.');
+  if (!response.ok) throw new SettingError(502, `TMDB answered HTTP ${response.status}. Try again in a minute.`);
 }
 
 export function tmdbProvider(key: string): Provider {
@@ -123,6 +146,23 @@ export function tmdbProvider(key: string): Provider {
         year: yearOf(result.release_date ?? result.first_air_date),
         overview: str(result.overview, 300) ?? '',
       }));
+    },
+
+    async images(kind: Kind, id: string): Promise<ImageOption[]> {
+      if (!/^\d{1,12}$/.test(id)) return [];
+      // English and textless artwork first; TMDB lists the rest by votes.
+      const data = (await request(`/${kind === 'movie' ? 'movie' : 'tv'}/${id}/images`, { include_image_language: 'en,null' })) as
+        { posters?: TmdbImage[]; backdrops?: TmdbImage[]; logos?: TmdbImage[] } | null;
+      const list = (entries: TmdbImage[] | undefined, type: ImageOption['type'], full: string, preview: string): ImageOption[] =>
+        (entries ?? []).filter(entry => safeImagePath(entry.file_path)).slice(0, 40).map(entry => ({
+          type,
+          url: `${IMAGES}/${full}${entry.file_path}`,
+          preview: `${IMAGES}/${preview}${entry.file_path}`,
+          width: Number.isSafeInteger(entry.width) ? entry.width! : null,
+          height: Number.isSafeInteger(entry.height) ? entry.height! : null,
+          language: typeof entry.iso_639_1 === 'string' && /^[a-z]{2}$/.test(entry.iso_639_1) ? entry.iso_639_1 : null,
+        }));
+      return [...list(data?.posters, 'poster', 'w780', 'w185'), ...list(data?.backdrops, 'backdrop', 'w1280', 'w300'), ...list(data?.logos, 'logo', 'w500', 'w185')];
     },
 
     async details(kind: Kind, id: string): Promise<Details | null> {

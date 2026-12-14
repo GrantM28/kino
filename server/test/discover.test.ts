@@ -96,3 +96,30 @@ test('charts are fetched once and kept', async () => {
 test('a library you can\'t see is not found', async () => {
   assert.equal((await admin.call('GET', '/api/libraries/9999/discover')).status, 404);
 });
+
+test('recommended for you: unseen titles in the genres you watch', async () => {
+  server.app.context.db.prepare(`UPDATE items SET genres = '["Animation","Drama"]' WHERE title = 'Coco'`).run();
+  const { data } = await admin.call('GET', `/api/libraries/${library}/discover`);
+  const row = data.rows.find((entry: { id: string }) => entry.id === 'forYou');
+  assert.deepEqual(row.items.map((item: { title: string }) => item.title).sort(), ['Arrival', 'Coco', 'Her', 'Up']);
+  assert.equal(row.note, 'Because you like Drama');
+});
+
+test('a TV library has Discover too, with shows that just got an episode first', async () => {
+  const tv = path.join(server.root, 'tv');
+  for (const show of ['Fargo', 'Severance', 'Shogun', 'Andor']) {
+    fs.mkdirSync(path.join(tv, show, 'Season 01'), { recursive: true });
+    fs.writeFileSync(path.join(tv, show, 'Season 01', `${show} - S01E01.mkv`), 'x');
+  }
+  const shows = (await admin.call('POST', '/api/libraries', { name: 'TV', kind: 'shows', path: tv })).data.id;
+  await server.app.libraries.idle();
+  const db = server.app.context.db;
+  // Fargo was added first, but its newest episode arrived last.
+  db.prepare("UPDATE items SET added_at = 1000 WHERE library_id = ? AND kind = 'episode'").run(shows);
+  db.prepare("UPDATE items SET added_at = 9000 WHERE library_id = ? AND kind = 'episode' AND path LIKE '%Fargo%'").run(shows);
+  const { status, data } = await admin.call('GET', `/api/libraries/${shows}/discover`);
+  assert.equal(status, 200);
+  const row = data.rows.find((entry: { id: string }) => entry.id === 'recent');
+  assert.equal(row.title, 'New episodes');
+  assert.equal(row.items[0].title, 'Fargo');
+});

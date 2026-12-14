@@ -3,7 +3,7 @@
  * client can only store known keys with values of the right shape.
  */
 
-export const HOME_ROWS = ['continue', 'because', 'mylist', 'recentMovies', 'recentShows', 'genres'] as const;
+export const HOME_ROWS = ['continue', 'because', 'recommended', 'seasonal', 'favorites', 'mylist', 'recentMovies', 'recentShows', 'genres'] as const;
 type HomeRow = (typeof HOME_ROWS)[number];
 /** The rows that existed before layouts recorded which rows they had seen. */
 const ORIGINAL_ROWS: HomeRow[] = ['continue', 'mylist', 'recentMovies', 'recentShows', 'genres'];
@@ -39,7 +39,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   theme: 'midnight',
   accent: '#f5a300',
   cardSize: 'medium',
-  homeRows: ['continue', 'because', 'mylist', 'recentMovies', 'recentShows', 'genres'],
+  homeRows: ['continue', 'because', 'recommended', 'seasonal', 'favorites', 'mylist', 'recentMovies', 'recentShows', 'genres'],
   rowsSeen: [...HOME_ROWS],
   showHero: true,
   autoplayNext: true,

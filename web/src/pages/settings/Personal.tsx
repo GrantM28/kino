@@ -1,6 +1,6 @@
 /** Appearance and playback preferences, saved per user on the server as soon as they change. */
 import type { HomeRow, Preferences, Quality, Theme } from '../../api';
-import { Row, Section } from '../../components/Sheet';
+import { Row, Section, Switch } from '../../components/Sheet';
 import { ACCENTS, DEFAULT_PREFERENCES, usePreferences } from '../../prefs';
 
 const THEMES: { id: Theme; name: string; colors: [string, string, string] }[] = [
@@ -13,15 +13,14 @@ const THEMES: { id: Theme; name: string; colors: [string, string, string] }[] = 
 const ROW_NAMES: Record<HomeRow, string> = {
   continue: 'Continue watching',
   because: 'Because you watched…',
+  recommended: 'Recommended for you',
+  seasonal: 'Seasonal picks',
+  favorites: 'Favorites',
   mylist: 'My List',
   recentMovies: 'Recently added movies',
   recentShows: 'Recently updated shows',
   genres: 'Browse by genre',
 };
-
-function Switch({ checked, onChange, label }: { checked: boolean; onChange: (value: boolean) => void; label: string }) {
-  return <input type="checkbox" role="switch" className="switch" checked={checked} onChange={event => onChange(event.target.checked)} aria-label={label} />;
-}
 
 function Choice<T extends string>({ value, options, onChange, label }: { value: T; options: { value: T; label: string }[]; onChange: (value: T) => void; label: string }) {
   return (

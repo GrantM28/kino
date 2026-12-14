@@ -6,7 +6,7 @@
  * TVmaze allows about 20 calls per 10 seconds per address, so calls are
  * spaced at least {@link SPACING_MS} apart.
  */
-import { type Candidate, type Details, type EpisodeDetails, type ExternalIds, getJson, isoDate, type Kind, type PersonDetails, type Provider, str, stripHtml, yearOf } from './types.ts';
+import { type Candidate, type Details, type EpisodeDetails, type ExternalIds, getJson, type ImageOption, isoDate, type Kind, type PersonDetails, type Provider, str, stripHtml, yearOf } from './types.ts';
 
 const API = 'https://api.tvmaze.com';
 const SPACING_MS = 550;
@@ -67,6 +67,18 @@ export function tvmazeProvider(): Provider {
         if (show && Number.isSafeInteger(show.id)) return String(show.id);
       }
       return null;
+    },
+
+    async images(kind: Kind, id: string): Promise<ImageOption[]> {
+      if (kind !== 'show' || !/^\d{1,9}$/.test(id)) return [];
+      const images = (await call(`/shows/${id}/images`)) as { type?: string; resolutions?: { original?: { url?: string; width?: number; height?: number }; medium?: { url?: string } } }[] | null;
+      return (Array.isArray(images) ? images : []).flatMap(image => {
+        const type = image.type === 'poster' ? 'poster' : image.type === 'background' ? 'backdrop' : null;
+        const url = str(image.resolutions?.original?.url, 500);
+        if (!type || !url) return [];
+        const { width, height } = image.resolutions?.original ?? {};
+        return [{ type, url, preview: str(image.resolutions?.medium?.url, 500) ?? url, width: Number.isSafeInteger(width) ? width! : null, height: Number.isSafeInteger(height) ? height! : null, language: null }];
+      });
     },
 
     async details(kind: Kind, id: string): Promise<Details | null> {

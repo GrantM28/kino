@@ -67,3 +67,19 @@ test('names from real libraries: edition and language tags, and codes after the 
   ];
   for (const [name, title, year] of cases) assert.deepEqual(parseTitle(name), { title, year }, name);
 });
+
+test('season packs and "complete" labels end a show name', () => {
+  assert.deepEqual(parseTitle('From Scratch 2022 S01 COMPLETE'), { title: 'From Scratch', year: 2022 });
+  assert.deepEqual(parseTitle('From.Scratch.2022.S01.COMPLETE.1080p.WEB'), { title: 'From Scratch', year: 2022 });
+  assert.deepEqual(parseTitle('Breaking Bad S01-S05 1080p'), { title: 'Breaking Bad', year: null });
+  assert.deepEqual(parseTitle('The Office (US) Season 1-9'), { title: 'The Office (US)', year: null });
+  assert.deepEqual(parseTitle('Better Call Saul - Seasons 1 to 6'), { title: 'Better Call Saul', year: null });
+  assert.deepEqual(parseTitle('Fargo Complete Series'), { title: 'Fargo', year: null });
+  assert.deepEqual(parseTitle('Shogun 2024 S01E01 1080p'), { title: 'Shogun', year: 2024 });
+});
+
+test('titles that only contain such words keep them', () => {
+  assert.deepEqual(parseTitle('A Complete Unknown 2024'), { title: 'A Complete Unknown', year: 2024 });
+  assert.deepEqual(parseTitle('Season of the Witch (2011)'), { title: 'Season of the Witch', year: 2011 });
+  assert.deepEqual(parseTitle('Seven Seas of Rhye (2010)'), { title: 'Seven Seas of Rhye', year: 2010 });
+});

@@ -7,6 +7,7 @@
  * `LIBRARY_ROOTS`.
  */
 import path from 'node:path';
+import { lockedSettings, type SettingName } from './settings.ts';
 
 /**
  * OpenSubtitles allows one consumer key per application and bans apps that
@@ -51,6 +52,8 @@ export interface Config {
   videoArtwork: boolean;
   /** Find intros and end credits in TV episodes after each scan, for the player's skip buttons. */
   detectIntros: boolean;
+  /** Settings an environment variable fixes; the web app shows them but can't change them. */
+  lockedSettings: SettingName[];
 }
 
 const KNOWN_SOURCES = ['tmdb', 'tvmaze', 'wikidata'];
@@ -99,5 +102,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     trickplay: env.TRICKPLAY === undefined ? true : flag(env.TRICKPLAY),
     videoArtwork: env.VIDEO_ARTWORK === undefined ? true : flag(env.VIDEO_ARTWORK),
     detectIntros: env.DETECT_INTROS === undefined ? true : flag(env.DETECT_INTROS),
+    lockedSettings: lockedSettings(env),
   };
 }
