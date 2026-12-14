@@ -526,6 +526,78 @@ export interface RoomSnapshot {
   now: number;
 }
 
+export interface LiveTuner {
+  id: number;
+  kind: 'hdhomerun' | 'm3u';
+  name: string;
+  url: string;
+  guideUrl: string | null;
+  tunerCount: number | null;
+  channelCount: number;
+  refreshedAt: number | null;
+  guideRefreshedAt: number | null;
+  error: string | null;
+  inUse: number;
+}
+
+export interface LiveProgram {
+  channelId: number;
+  start: number;
+  end: number;
+  title: string;
+  subtitle: string | null;
+  description: string | null;
+  category: string | null;
+  season: number | null;
+  episode: number | null;
+  isNew: boolean;
+  recordingId: number | null;
+}
+
+export interface LiveChannel {
+  id: number;
+  number: string;
+  name: string;
+  logo: string | null;
+  group: string | null;
+  hidden: boolean;
+  now: LiveProgram | null;
+  next: LiveProgram | null;
+}
+
+export interface LiveGuide {
+  from: number;
+  to: number;
+  channels: LiveChannel[];
+  programs: LiveProgram[];
+}
+
+export interface LiveRecording {
+  id: number;
+  channelId: number | null;
+  channelName: string;
+  ruleId: number | null;
+  title: string;
+  subtitle: string | null;
+  description: string | null;
+  season: number | null;
+  episode: number | null;
+  start: number;
+  end: number;
+  status: 'scheduled' | 'recording' | 'done' | 'failed' | 'cancelled';
+  size: number | null;
+  error: string | null;
+}
+
+export interface LiveRule {
+  id: number;
+  title: string;
+  channelId: number | null;
+  channelName: string | null;
+  newOnly: boolean;
+  upcoming: number;
+}
+
 async function request<T>(method: string, url: string, body?: unknown): Promise<T> {
   const response = await fetch(url, {
     method,
@@ -543,6 +615,24 @@ async function request<T>(method: string, url: string, body?: unknown): Promise<
 }
 
 export const api = {
+  liveStatus: () => request<{ available: boolean; channels: number }>('GET', '/api/live'),
+  liveTuners: () => request<LiveTuner[]>('GET', '/api/live/tuners'),
+  addLiveTuner: (tuner: { kind: 'hdhomerun' | 'm3u'; url: string; guideUrl: string; name: string }) => request<LiveTuner>('POST', '/api/live/tuners', tuner),
+  updateLiveTuner: (id: number, changes: { name?: string; guideUrl?: string }) => request<LiveTuner[]>('PATCH', `/api/live/tuners/${id}`, changes),
+  refreshLiveTuner: (id: number) => request<LiveTuner[]>('POST', `/api/live/tuners/${id}/refresh`),
+  removeLiveTuner: (id: number) => request<LiveTuner[]>('DELETE', `/api/live/tuners/${id}`),
+  setChannelHidden: (id: number, hidden: boolean) => request<{ ok: true }>('PUT', `/api/live/channels/${id}/hidden`, { hidden }),
+  liveChannels: (all = false) => request<LiveChannel[]>('GET', `/api/live/channels${all ? '?all=1' : ''}`),
+  liveGuide: (from: number, hours: number) => request<LiveGuide>('GET', `/api/live/guide?from=${from}&hours=${hours}`),
+  searchLiveGuide: (query: string) => request<LiveProgram[]>('GET', `/api/live/search?q=${encodeURIComponent(query)}`),
+  watchChannel: (id: number) => request<{ sessionId: string; playlist: string }>('POST', `/api/live/channels/${id}/watch`),
+  playRecording: (id: number) => request<{ sessionId: string; playlist: string }>('POST', `/api/live/recordings/${id}/play`),
+  stopLiveSession: (id: string) => request<{ ok: true }>('DELETE', `/api/live/sessions/${id}`),
+  recordings: () => request<{ recordings: LiveRecording[]; rules: LiveRule[] }>('GET', '/api/live/recordings'),
+  record: (channelId: number, start: number, series?: { newOnly: boolean; anyChannel: boolean }) =>
+    request<{ id: number; ruleId: number | null }>('POST', '/api/live/recordings', { channelId, start, ...(series ? { series: true, ...series } : {}) }),
+  removeRecording: (id: number) => request<{ ok: true }>('DELETE', `/api/live/recordings/${id}`),
+  removeRule: (id: number) => request<{ ok: true }>('DELETE', `/api/live/rules/${id}`),
   status: () => request<Status>('GET', '/api/status'),
   setup: (username: string, password: string, setupCode: string) => request<{ user: User; preferences: Preferences }>('POST', '/api/setup', { username, password, setupCode }),
   login: (username: string, password: string) => request<LoginResult>('POST', '/api/login', { username, password }),

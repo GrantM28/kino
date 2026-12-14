@@ -77,6 +77,11 @@ Point Kino at your folders and it:
   - **Queue and sleep timer:** *Play next* and *Add to queue* on any track, a queue you can trim, and a sleep timer (5 to 90 minutes, or the end of the chapter or track).
   - **One player for the whole app:** listening carries on while you browse, comes back paused after a reload, and works from phone lock screens and headphone buttons. Covers come from `cover.jpg`/`folder.jpg` in the folder or the art inside the files. Formats browsers can't play (WMA, APE, ALAC…) are converted to MP3 once.
   - **On Home:** *Continue listening* and *Recently added music* rows, and search finds artists, albums and books.
+- **Live TV and DVR.** Add an HDHomeRun tuner (by its IP address) or an IPTV `.m3u` playlist in **Settings → Live TV**, and **Live TV** appears in the menu.
+  - **Guide:** a grid of channels against time, six hours at a time, with search. It comes from any XMLTV address you give, the playlist's own `x-tvg-url`, or for an HDHomeRun without one, SiliconDust's guide (which needs their DVR subscription). It refreshes every four hours. Admins can hide channels nobody watches.
+  - **Watching:** channels are converted to H.264 in the browser's HLS player, deinterlaced, with the same GPU encoder as everything else. Everyone on the same channel shares one tuner, a channel nobody is watching stops after 45 seconds, and the tuner count is respected. Up and down change channel.
+  - **Recording:** record one showing, a whole series, or only new episodes; an episode already recorded isn't recorded again. Recordings start a minute early, run two minutes late, copy the broadcast as it is (no quality loss), and win over live viewing when every tuner is busy. Play them in Kino, even while they're still recording, or download the `.ts` file.
+  - Live TV is for profiles without a rating limit or library restriction, since broadcast TV carries no ratings Kino could check.
 - **Recently added follows your files.** Titles are dated by when their file arrived in the media folder (its creation time where the file system keeps one, else its modification time), not by when Kino first scanned it, so a library scanned all at once still has a true order. A show is dated by its newest episode, and a replaced file counts as newly added. Cards in those rows and title pages show the date ("Added 3 days ago", "Updated yesterday"). Existing titles are corrected on the next scan.
 - **A different banner on every visit:** Home's banner shows a random set of titles with artwork.
 
@@ -374,6 +379,7 @@ Set these as environment variables:
 | `PORT` | `8092` | Port Kino listens on. |
 | `DATA_DIR` | `/config` | Database, artwork and settings. Back this folder up. |
 | `TRANSCODE_DIR` | `/transcodes` | Temporary conversion files. They are deleted when playback stops. |
+| `RECORDINGS_DIR` | `$DATA_DIR/recordings` | Where live TV recordings are saved, as `Title/Title - S01E02 - Episode (date time).ts`. Point it at a large disk. |
 | `FFMPEG_PATH`, `FFPROBE_PATH` | bundled | Only needed without Docker, to use a specific ffmpeg. |
 
 **Backups:** stop Kino and copy the `config` folder. It holds the database (accounts, watch history, settings) and downloaded artwork.
@@ -440,11 +446,11 @@ The server is TypeScript that Node runs directly: no compile step and no runtime
 | `server/src/markers.ts`, `fingerprint.ts` | intro and credits detection by audio fingerprint |
 | `server/src/scanner.ts`, `metadata.ts`, `providers/` | scanning, artwork and metadata from TMDB, TVmaze and Wikidata |
 | `server/src/catalog.ts`, `db.ts` | queries and database migrations |
+| `server/src/live.ts`, `live-sources.ts` | live TV: tuners, the guide, live streams and recordings |
 
 The web app is React in `web/src`. Pages are in `pages/` and the custom player is `pages/Player.tsx`.
 
 ## Roadmap
 
 1. **Hardware tone mapping** (OpenCL/VPP) to take HDR conversion off the CPU on GPU servers.
-2. **Live TV and DVR** with an HDHomeRun tuner.
-3. **TV apps** (Android TV, Apple TV, Roku); phones and desktops already install the web app.
+2. **TV apps** (Android TV, Apple TV, Roku); phones and desktops already install the web app.

@@ -25,7 +25,9 @@ import { adminRoutes } from './routes/admin.ts';
 import { editingRoutes } from './routes/editing.ts';
 import { mediaRoutes } from './routes/media.ts';
 import { profileRoutes } from './routes/profiles.ts';
+import { liveRoutes } from './routes/live.ts';
 import { roomRoutes } from './routes/rooms.ts';
+import { LiveTv } from './live.ts';
 import { RoomService } from './rooms.ts';
 import { pruneEvents, securityHeaders } from './security.ts';
 import { Transcoder } from './transcode.ts';
@@ -43,6 +45,7 @@ export interface App {
   context: Context;
   libraries: LibraryManager;
   rooms: RoomService;
+  live: LiveTv;
   close(): Promise<void>;
 }
 
@@ -91,6 +94,9 @@ export function createApp(config: Config): App {
   audioRoutes(context);
   const rooms = new RoomService(db);
   roomRoutes(context, rooms);
+  const live = new LiveTv(db, config, transcoder);
+  liveRoutes(context, live);
+  live.start();
   router.add('GET', '/healthz', (_req, res) => sendJson(res, 200, { ok: true }));
 
   async function serveWeb(req: IncomingMessage, res: ServerResponse, pathname: string): Promise<void> {
@@ -188,12 +194,14 @@ export function createApp(config: Config): App {
     context,
     libraries,
     rooms,
+    live,
     async close() {
       for (const timer of timers) clearInterval(timer);
       if (scanTimer) clearInterval(scanTimer);
       libraries.stop();
       markers.stop();
       rooms.close();
+      live.stop();
       transcoder.close();
       await new Promise<void>(resolve => {
         server.close(() => resolve());

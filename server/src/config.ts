@@ -42,6 +42,8 @@ export interface Config {
   ffprobePath: string;
   /** Where conversion output is written while it is being watched. */
   transcodeDir: string;
+  /** Where live TV recordings are written. */
+  recordingsDir: string;
   hardwareAcceleration: HardwareAcceleration;
   /** VA-API / QSV render device. */
   renderDevice: string;
@@ -96,6 +98,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     ffmpegPath: env.FFMPEG_PATH ?? 'ffmpeg',
     ffprobePath: env.FFPROBE_PATH ?? 'ffprobe',
     transcodeDir: path.resolve(env.TRANSCODE_DIR ?? path.join(dataDir, 'transcodes')),
+    recordingsDir: path.resolve(env.RECORDINGS_DIR ?? path.join(dataDir, 'recordings')),
     hardwareAcceleration: acceleration as HardwareAcceleration,
     renderDevice: env.RENDER_DEVICE ?? '/dev/dri/renderD128',
     maxTranscodes,

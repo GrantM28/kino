@@ -25,6 +25,11 @@ const PATHS = {
   book: 'M4 19.5A2.5 2.5 0 0 1 6.5 17H20V3H6.5A2.5 2.5 0 0 0 4 5.5zM4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5',
   headphones: 'M3 18v-6a9 9 0 0 1 18 0v6M21 19a2 2 0 0 1-2 2h-1v-6h3zM3 19a2 2 0 0 0 2 2h1v-6H3z',
   plus: 'M12 5v14M5 12h14',
+  broadcast: 'M4.9 19.1a10 10 0 0 1 0-14.2M19.1 4.9a10 10 0 0 1 0 14.2M7.8 16.2a6 6 0 0 1 0-8.4M16.2 7.8a6 6 0 0 1 0 8.4M12 13.5a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3z',
+  record: 'M12 19a7 7 0 1 0 0-14 7 7 0 0 0 0 14z',
+  up: 'M18 15l-6-6-6 6',
+  down: 'M6 9l6 6 6-6',
+  download: 'M12 4v12M7 11l5 5 5-5M4 20h16',
   close: 'M18 6L6 18M6 6l12 12',
   user: 'M20 21a8 8 0 1 0-16 0M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8z',
   users: 'M16 21a6 6 0 0 0-12 0M10 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM22 21a6 6 0 0 0-4.5-5.8M15.5 4.2a3.5 3.5 0 0 1 0 6.6',
@@ -59,7 +64,7 @@ const PATHS = {
 
 export type IconName = keyof typeof PATHS;
 
-const FILLED = new Set<IconName>(['play', 'pause', 'next', 'star']);
+const FILLED = new Set<IconName>(['play', 'pause', 'next', 'star', 'record']);
 
 export function Icon({ name, size = 20, className }: { name: IconName; size?: number; className?: string }) {
   const filled = FILLED.has(name);

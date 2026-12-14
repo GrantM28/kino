@@ -18,6 +18,7 @@ const LIBRARY_ICONS = { movies: 'film', shows: 'tv', music: 'audio', audiobooks:
 export function NavBar({ user, onSignedOut, onAddProfile }: { user: User; onSignedOut: () => void; onAddProfile: () => void }) {
   const [libraries, setLibraries] = useState<Library[]>([]);
   const [hasCollections, setHasCollections] = useState(false);
+  const [hasLive, setHasLive] = useState(false);
   const [query, setQuery] = useState(() => new URLSearchParams(location.search).get('q') ?? '');
   const [scrolled, setScrolled] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -32,6 +33,7 @@ export function NavBar({ user, onSignedOut, onAddProfile }: { user: User; onSign
     const load = () => {
       api.libraries().then(setLibraries, () => {});
       api.collections().then(list => setHasCollections(list.length > 0), () => {});
+      api.liveStatus().then(live => setHasLive(live.available), () => {});
     };
     void load();
     window.addEventListener(LIBRARIES_CHANGED, load);
@@ -89,6 +91,7 @@ export function NavBar({ user, onSignedOut, onAddProfile }: { user: User; onSign
           <Icon name={LIBRARY_ICONS[library.kind]} size={17} /> {library.name}
         </Link>
       ))}
+      {hasLive && <Link to="/live" className={path.startsWith('/live') ? 'active' : ''}><Icon name="broadcast" size={17} /> Live TV</Link>}
       {hasCollections && <Link to="/collections" className={path.startsWith('/collection') ? 'active' : ''}><Icon name="library" size={17} /> Collections</Link>}
     </>
   );
