@@ -12,8 +12,9 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { Db } from './db.ts';
 import type { MetadataService } from './metadata.ts';
-import type { Library, ScanResult } from './scanner.ts';
-import { scanLibrary } from './scanner.ts';
+import { scanAudioLibrary } from './audio.ts';
+import type { Library, LibraryKind, ScanResult } from './scanner.ts';
+import { isAudioLibrary, scanLibrary } from './scanner.ts';
 
 export interface FolderListing {
   /** The folder listed, or null for the list of starting points. */
@@ -64,6 +65,8 @@ export class LibraryManager {
   /** How long to wait before looking up titles a busy source turned away; tests shorten it. */
   retryDelayMs = 5 * 60_000;
   private roots: string[];
+  /** For music and audiobook covers and conversions; set by the app. */
+  audio: { ffmpegPath: string | null; artDir: string } = { ffmpegPath: null, artDir: '' };
 
   constructor(db: Db, metadata: MetadataService, ffprobePath: string, roots: string[] = []) {
     this.db = db;
@@ -74,7 +77,13 @@ export class LibraryManager {
 
   list(): LibraryView[] {
     const rows = this.db
-      .prepare("SELECT l.*, (SELECT COUNT(*) FROM items i WHERE i.library_id = l.id AND i.kind IN ('movie', 'show')) AS item_count FROM libraries l ORDER BY l.name")
+      .prepare(
+        `SELECT l.*, CASE l.kind
+           WHEN 'music' THEN (SELECT COUNT(*) FROM albums a WHERE a.library_id = l.id)
+           WHEN 'audiobooks' THEN (SELECT COUNT(*) FROM books b WHERE b.library_id = l.id)
+           ELSE (SELECT COUNT(*) FROM items i WHERE i.library_id = l.id AND i.kind IN ('movie', 'show')) END AS item_count
+         FROM libraries l ORDER BY l.name`,
+      )
       .all() as unknown as (Library & { item_count: number })[];
     return rows.map(({ item_count, ...library }) => ({
       ...library,
@@ -93,7 +102,7 @@ export class LibraryManager {
    * (symbolic links resolved) must lie inside one of the roots, so even an
    * admin account cannot point Kino at the rest of the filesystem.
    */
-  async add(name: string, kind: 'movies' | 'shows', folder: string): Promise<Library> {
+  async add(name: string, kind: LibraryKind, folder: string): Promise<Library> {
     let resolved: string;
     try {
       resolved = await fs.realpath(path.resolve(folder));
@@ -209,10 +218,14 @@ export class LibraryManager {
         const started = Date.now();
         this.task = { libraryId: id, library: library.name, phase: 'scan', done: 0, total: 0, current: null, startedAt: started };
         try {
-          const result = await scanLibrary(this.db, library, this.ffprobePath, (done, total, current) => Object.assign(this.task!, { done, total, current }));
+          const progress = (done: number, total: number, current: string | null) => Object.assign(this.task!, { done, total, current });
+          const result = isAudioLibrary(library.kind)
+            ? await scanAudioLibrary(this.db, library, { ffprobePath: this.ffprobePath, ffmpegPath: this.audio.ffmpegPath, artDir: this.audio.artDir, onProgress: progress })
+            : await scanLibrary(this.db, library, this.ffprobePath, progress);
           this.results.set(id, result);
           console.log(`[scan] ${library.name}: ${result.added} added, ${result.updated} updated, ${result.removed} removed, ${result.skipped.length} skipped in ${Date.now() - started} ms`);
-          if (!this.lookups.includes(id)) this.lookups.push(id);
+          // Music and audiobooks are described by their own tags; there is nothing to look up.
+          if (!isAudioLibrary(library.kind) && !this.lookups.includes(id)) this.lookups.push(id);
         } catch (error) {
           this.results.set(id, { added: 0, updated: 0, removed: 0, skipped: [], error: (error as Error).message });
           console.warn(`[scan] ${library.name}: ${(error as Error).message}`);

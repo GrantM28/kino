@@ -13,6 +13,8 @@ import { Icon } from './Icon';
 /** Fired after a library is added or removed so the navigation lists it. */
 export const LIBRARIES_CHANGED = 'kino:libraries-changed';
 
+
+const LIBRARY_ICONS = { movies: 'film', shows: 'tv', music: 'audio', audiobooks: 'headphones' } as const;
 export function NavBar({ user, onSignedOut, onAddProfile }: { user: User; onSignedOut: () => void; onAddProfile: () => void }) {
   const [libraries, setLibraries] = useState<Library[]>([]);
   const [hasCollections, setHasCollections] = useState(false);
@@ -84,7 +86,7 @@ export function NavBar({ user, onSignedOut, onAddProfile }: { user: User; onSign
       <Link to="/" className={path === '/' ? 'active' : ''}><Icon name="home" size={17} /> Home</Link>
       {libraries.map(library => (
         <Link key={library.id} to={`/library/${library.id}`} className={path.split('?')[0] === `/library/${library.id}` ? 'active' : ''}>
-          <Icon name={library.kind === 'shows' ? 'tv' : 'film'} size={17} /> {library.name}
+          <Icon name={LIBRARY_ICONS[library.kind]} size={17} /> {library.name}
         </Link>
       ))}
       {hasCollections && <Link to="/collections" className={path.startsWith('/collection') ? 'active' : ''}><Icon name="library" size={17} /> Collections</Link>}

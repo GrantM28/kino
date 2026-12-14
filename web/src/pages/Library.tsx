@@ -1,5 +1,6 @@
 /**
- * A library, movies or TV: two tabs under its name.
+ * A library, movies or TV: two tabs under its name. (Music and audiobook
+ * libraries have their own pages, in Music.tsx and Audiobooks.tsx.)
  * - Discover: rows like the home screen (recommended for you, trending, new
  *   releases, must watch, seasonal picks, genres...), with online rankings
  *   matched to what's in the library.
@@ -10,6 +11,8 @@ import { type PointerEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { addedLabel, api, type Discover, type Item, type Library } from '../api';
 import { PosterCard, Row, WideCard } from '../components/Cards';
 import { Link, navigate, usePath } from '../router';
+import { BookLibrary } from './Audiobooks';
+import { MusicLibrary } from './Music';
 
 type Tab = 'discover' | 'all';
 type Sort = 'title' | 'added' | 'year' | 'rating';
@@ -177,11 +180,13 @@ export function LibraryPage({ id }: { id: number }) {
   }, [id]);
 
   // Every title is only needed for the grid tabs; Discover loads its own rows.
-  const needsAll = tab !== 'discover';
+  const needsAll = tab !== 'discover' && !!library && (library.kind === 'movies' || library.kind === 'shows');
   useEffect(() => {
     if (needsAll && !items) api.libraryItems(id).then(setItems, caught => setError((caught as Error).message));
   }, [id, needsAll, items]);
 
+  if (library?.kind === 'music') return <MusicLibrary library={library} />;
+  if (library?.kind === 'audiobooks') return <BookLibrary library={library} />;
   const noun = library?.kind === 'shows' ? 'shows' : 'movies';
   return (
     <>
@@ -202,7 +207,7 @@ export function LibraryPage({ id }: { id: number }) {
         </nav>
       </div>
       {library?.scanning && <p className="muted">Scanning this library… new titles will appear when you reload.</p>}
-      {tab === 'discover' && <DiscoverTab id={id} />}
+      {!library ? <div className="spinner" /> : tab === 'discover' && <DiscoverTab id={id} />}
       {needsAll && (error ? <p className="error">{error}</p> : !items ? <div className="spinner" /> : <Grid items={items} empty="No titles found in this folder yet." />)}
     </>
   );

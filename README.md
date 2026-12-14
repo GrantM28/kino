@@ -71,6 +71,11 @@ Point Kino at your folders and it:
 - **Continue watching, up next, My List, genres, and recommendations:** "More like this" on every title and "Because you watched …" on Home, from shared genres, skipping what you've finished and respecting parental limits.
 - **Recommended for you and seasonal picks** on Home and in Discover. Recommendations come from the genres you watch, with recent, finished and binged titles counting most, and leave out what you've started or saved. The seasonal row changes with the month: Halloween frights in October, holiday favorites in December, summer blockbusters, and so on.
 - **Favorites and the ⋯ menu on title pages.** Favorite a title with the heart (favorites get their own Home row and steer recommendations). The ⋯ menu holds My List and Media info, and for admins Subtitles, **Edit metadata**, **Images**, Refresh metadata and Fix match. Edited details and chosen, uploaded or removed artwork (poster, backdrop, logo, episode thumbnail) are kept through every later refresh until you revert them; Fix match clears them. Uploaded images are re-encoded like downloaded ones, never stored as sent.
+- **Music and audiobooks.** Add a Music or Audiobooks library next to your movies and shows.
+  - **Music** is read from its tags (artist, album artist, album, track, disc, year, genre), or from `Artist/Album (Year)/01 - Title` names when untagged. Browse albums and artists, then play an album, an artist or a shuffle.
+  - **Audiobooks** are a folder per book (with `CD 1`/`Disc 2` folders folded in) or one `.m4b` file per book. Chapters come from the files' chapter marks, else one per file. A book plays as one recording, and your place is saved as you listen, for each profile, so it picks up on any device. There's a speed control (0.75× to 2×), ±30-second skips, and a chapter list.
+  - **One player for the whole app:** listening carries on while you browse, comes back paused after a reload, and works from phone lock screens and headphone buttons. Covers come from `cover.jpg`/`folder.jpg` in the folder or the art inside the files. Formats browsers can't play (WMA, APE, ALAC…) are converted to MP3 once.
+  - **On Home:** *Continue listening* and *Recently added music* rows, and search finds artists, albums and books.
 - **Recently added follows your files.** Titles are dated by when their file arrived in the media folder (its creation time where the file system keeps one, else its modification time), not by when Kino first scanned it, so a library scanned all at once still has a true order. A show is dated by its newest episode, and a replaced file counts as newly added. Cards in those rows and title pages show the date ("Added 3 days ago", "Updated yesterday"). Existing titles are corrected on the next scan.
 - **A different banner on every visit:** Home's banner shows a random set of titles with artwork.
 
@@ -385,6 +390,13 @@ tv/
   Severance (2022)/
     Season 01/Severance - S01E01 - Good News About Hell.mkv
     Season 01/Severance - S01E02.mkv
+music/
+  Radiohead/OK Computer (1997)/01 - Airbag.flac
+  Radiohead/OK Computer (1997)/cover.jpg
+audiobooks/
+  Frank Herbert/Dune/01 - Book One.mp3
+  Frank Herbert/Dune/02 - Book Two.mp3
+  Andy Weir/Project Hail Mary.m4b
 ```
 
 - **Movies** can be loose files or in their own folders. Release names work too: quality, codec and edition tags after the year (`1080p`, `x265`, `REMASTERED`, `MULTi`, `Criterion`…) are ignored, so `The Thing 1982 REMASTERED` is read as *The Thing* (1982).
@@ -397,6 +409,8 @@ tv/
   - **Titles no source knows**, such as home videos, are described by the NFO alone, cast included.
   - **Edits are picked up:** an edited NFO is read again on the next scan.
 - **Trailers:** any video in a `Trailers` folder, or `trailer.mp4` (`trailer2.mkv`…) in a title's own folder, or `<movie name>-trailer.mp4` beside a loose movie. Trailer files are never listed as titles of their own.
+- **Music:** tags win over names. Albums group by album artist, so a compilation stays together; `CD 1`/`Disc 2` folders become discs of their album.
+- **Audiobooks:** a folder of audio files is one book, in file-name order (`2` before `10`), unless every file has a track tag. Several `.m4b` files side by side are a book each. The author comes from the tags or the top folder.
 - **Ignored folders:** `Extras`, `Featurettes`, `Samples` and similar.
 
 **Settings → Libraries** lists any file a scan had to skip. If a title is matched wrong, open it and use **Fix match**.
@@ -431,6 +445,5 @@ The web app is React in `web/src`. Pages are in `pages/` and the custom player i
 ## Roadmap
 
 1. **Hardware tone mapping** (OpenCL/VPP) to take HDR conversion off the CPU on GPU servers.
-2. **Music and audiobooks** libraries.
-3. **Live TV and DVR** with an HDHomeRun tuner.
-4. **TV apps** (Android TV, Apple TV, Roku); phones and desktops already install the web app.
+2. **Live TV and DVR** with an HDHomeRun tuner.
+3. **TV apps** (Android TV, Apple TV, Roku); phones and desktops already install the web app.

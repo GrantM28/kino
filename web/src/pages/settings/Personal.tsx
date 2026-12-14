@@ -19,6 +19,8 @@ const ROW_NAMES: Record<HomeRow, string> = {
   mylist: 'My List',
   recentMovies: 'Recently added movies',
   recentShows: 'Recently updated shows',
+  listening: 'Continue listening',
+  recentMusic: 'Recently added music',
   genres: 'Browse by genre',
 };
 

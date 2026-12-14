@@ -37,7 +37,7 @@ export interface Profile {
 }
 
 export type Theme = 'midnight' | 'oled' | 'slate' | 'light';
-export type HomeRow = 'continue' | 'because' | 'recommended' | 'seasonal' | 'favorites' | 'mylist' | 'recentMovies' | 'recentShows' | 'genres';
+export type HomeRow = 'continue' | 'listening' | 'because' | 'recommended' | 'seasonal' | 'favorites' | 'mylist' | 'recentMovies' | 'recentShows' | 'recentMusic' | 'genres';
 export type Quality = 'auto' | 'original' | '1080p' | '720p' | '480p';
 
 export interface Preferences {
@@ -133,10 +133,61 @@ export interface ScanResult {
   error?: string;
 }
 
+export type LibraryKind = 'movies' | 'shows' | 'music' | 'audiobooks';
+
+export interface Album {
+  id: number;
+  title: string;
+  year: number | null;
+  artist: { id: number; name: string };
+  cover: string | null;
+  trackCount: number;
+  duration: number;
+  genres: string[];
+  addedAt: number;
+}
+
+export interface Artist {
+  id: number;
+  name: string;
+  image: string | null;
+  albumCount: number;
+}
+
+export interface Track {
+  id: number;
+  title: string;
+  artist: string;
+  disc: number | null;
+  track: number | null;
+  duration: number | null;
+  album: { id: number; title: string; cover: string | null };
+}
+
+export interface Book {
+  id: number;
+  title: string;
+  author: string | null;
+  narrator: string | null;
+  year: number | null;
+  cover: string | null;
+  duration: number | null;
+  addedAt: number;
+  progress: { position: number; finished: boolean; updatedAt: number } | null;
+}
+
+export interface BookDetail extends Book {
+  libraryId: number;
+  overview: string | null;
+  genres: string[];
+  files: { id: number; offset: number; duration: number | null }[];
+  chapters: { title: string; start: number }[];
+}
+
 export interface Library {
   id: number;
   name: string;
-  kind: 'movies' | 'shows';
+  kind: LibraryKind;
   path?: string;
   last_scan_at?: number | null;
   itemCount: number;
@@ -376,7 +427,7 @@ export interface Dashboard {
   libraries: {
     id: number;
     name: string;
-    kind: 'movies' | 'shows';
+    kind: LibraryKind;
     titles: number;
     episodes: number;
     bytes: number;
@@ -528,11 +579,19 @@ export const api = {
 
   home: () => request<Home>('GET', '/api/home'),
   libraries: () => request<Library[]>('GET', '/api/libraries'),
-  addLibrary: (name: string, kind: 'movies' | 'shows', path: string) => request<Library>('POST', '/api/libraries', { name, kind, path }),
+  addLibrary: (name: string, kind: LibraryKind, path: string) => request<Library>('POST', '/api/libraries', { name, kind, path }),
   removeLibrary: (id: number) => request<{ ok: true }>('DELETE', `/api/libraries/${id}`),
   scanLibrary: (id: number) => request<{ queued: true }>('POST', `/api/libraries/${id}/scan`),
   refreshMetadata: (id: number) => request<{ queued: true }>('POST', `/api/libraries/${id}/refresh-metadata`),
   libraryItems: (id: number) => request<Item[]>('GET', `/api/libraries/${id}/items`),
+  music: (libraryId: number) => request<{ recent: Album[]; albums: Album[]; artists: Artist[] }>('GET', `/api/libraries/${libraryId}/music`),
+  album: (id: number) => request<{ album: Album; tracks: Track[]; more: Album[] }>('GET', `/api/albums/${id}`),
+  artist: (id: number) => request<{ artist: Artist; albums: Album[]; tracks: Track[] }>('GET', `/api/artists/${id}`),
+  books: (libraryId: number) => request<{ listening: Book[]; recent: Book[]; books: Book[] }>('GET', `/api/libraries/${libraryId}/books`),
+  book: (id: number) => request<BookDetail>('GET', `/api/books/${id}`),
+  saveBookProgress: (id: number, position: number, finished?: boolean) => request<Book['progress']>('PUT', `/api/books/${id}/progress`, { position, finished }),
+  listening: () => request<{ books: Book[]; albums: Album[] }>('GET', '/api/listening'),
+  searchAudio: (query: string) => request<{ albums: Album[]; artists: Artist[]; books: Book[] }>('GET', `/api/search/audio?q=${encodeURIComponent(query)}`),
   discover: (id: number) => request<Discover>('GET', `/api/libraries/${id}/discover`),
   mediaInfo: (id: number) => request<MediaInfo>('GET', `/api/items/${id}/media-info`),
   item: (id: number) => request<ItemDetail>('GET', `/api/items/${id}`),
