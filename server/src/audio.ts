@@ -495,7 +495,7 @@ async function saveCover(options: AudioScanOptions, base: string, picture: strin
 }
 
 /** The first picture in `input` (an image, or an audio file's cover art), scaled and re-encoded as JPEG. */
-export function extractImage(ffmpegPath: string, input: string, out: string): Promise<boolean> {
+function extractImage(ffmpegPath: string, input: string, out: string): Promise<boolean> {
   return new Promise(resolve => {
     const child = spawn(
       ffmpegPath,

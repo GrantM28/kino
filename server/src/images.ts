@@ -25,25 +25,31 @@ export function outputExtension(input: ImageExtension): '.jpg' | '.png' {
   return input === '.png' ? '.png' : '.jpg';
 }
 
+/** `jpeg` always writes a JPEG (album and book covers); `maxWidth` scales down to that instead. */
+export interface ReencodeOptions {
+  jpeg?: boolean;
+  maxWidth?: number;
+}
+
 /** ffmpeg arguments that read one image of type `input` from stdin and write a re-encoded copy to `out`. */
-export function reencodeArgs(input: ImageExtension, out: string): string[] {
-  const png = outputExtension(input) === '.png';
+export function reencodeArgs(input: ImageExtension, out: string, options: ReencodeOptions = {}): string[] {
+  const png = !options.jpeg && outputExtension(input) === '.png';
   return [
     '-hide_banner', '-nostdin', '-loglevel', 'error', '-protocol_whitelist', 'pipe,file',
     '-f', DEMUXERS[input], '-i', 'pipe:0',
     '-map', '0:v:0', '-frames:v', '1', '-map_metadata', '-1',
-    '-vf', `scale='min(${MAX_IMAGE_WIDTH},iw)':-2`,
+    '-vf', `scale='min(${options.maxWidth ?? MAX_IMAGE_WIDTH},iw)':-2`,
     ...(png ? ['-c:v', 'png'] : ['-c:v', 'mjpeg', '-pix_fmt', 'yuvj420p', '-q:v', '2']),
     '-f', 'image2', '-update', '1', '-y', out,
   ];
 }
 
 /** Re-encodes `bytes` (already known to be `input`) into `out`. False if ffmpeg is missing or could not decode it. */
-export function reencodeImage(ffmpegPath: string, input: ImageExtension, bytes: Uint8Array, out: string): Promise<boolean> {
+export function reencodeImage(ffmpegPath: string, input: ImageExtension, bytes: Uint8Array, out: string, options: ReencodeOptions = {}): Promise<boolean> {
   return new Promise(resolve => {
     let child;
     try {
-      child = spawn(ffmpegPath, reencodeArgs(input, out), { stdio: ['pipe', 'ignore', 'ignore'], windowsHide: true, timeout: TIMEOUT_MS });
+      child = spawn(ffmpegPath, reencodeArgs(input, out, options), { stdio: ['pipe', 'ignore', 'ignore'], windowsHide: true, timeout: TIMEOUT_MS });
     } catch {
       resolve(false);
       return;

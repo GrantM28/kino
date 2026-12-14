@@ -89,7 +89,7 @@ test("an album's Fix match searches MusicBrainz with its title and artist", asyn
   assert.equal(found.data.title, 'In Rainbows');
   assert.equal(found.data.by, 'Radiohead');
   assert.deepEqual(found.data.results.map((result: { title: string; byline: string; year: number; source: string }) => [result.title, result.byline, result.year, result.source]), [['In Rainbows', 'Radiohead', 2007, 'musicbrainz']]);
-  assert.ok(asked.some(url => url.includes('musicbrainz.org') && decodeURIComponent(url).includes('artist:"Radiohead"')));
+  assert.ok(asked.some(url => new URL(url).hostname === 'musicbrainz.org' && decodeURIComponent(url).includes('artist:"Radiohead"')));
 });
 
 test("choosing an album match sets its year, genres and cover, and a rescan keeps them", async () => {

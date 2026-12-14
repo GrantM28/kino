@@ -14,8 +14,8 @@
 import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { extractImage } from './audio.ts';
 import type { Db } from './db.ts';
+import { reencodeImage } from './images.ts';
 import { IMAGE_HOSTS, imageExtension } from './metadata.ts';
 import { sortTitle } from './parse.ts';
 import { getJson, NetworkError, politeFetch, str, stripHtml, yearOf } from './providers/types.ts';
@@ -275,18 +275,16 @@ export async function storeCover(ffmpegPath: string, artDir: string, kind: Audio
   if (!extension || bytes.length > MAX_COVER_BYTES) throw new AudioEditError('Use a JPEG, PNG or WebP image up to 15 MB.');
   await fs.mkdir(artDir, { recursive: true });
   const base = `${kind}-${id}`;
-  const input = path.join(artDir, `${base}.in${extension}`);
   const output = path.join(artDir, `${base}.out.jpg`);
   try {
-    await fs.writeFile(input, bytes);
-    if (!(await extractImage(ffmpegPath, input, output))) throw new AudioEditError("Kino couldn't read that image. Try another.");
+    // The image goes to ffmpeg on stdin; only its re-encoding is written, the size Kino keeps covers at.
+    if (!(await reencodeImage(ffmpegPath, extension, bytes, output, { jpeg: true, maxWidth: 1000 }))) throw new AudioEditError("Kino couldn't read that image. Try another.");
     const hash = createHash('sha256').update(await fs.readFile(output)).digest('hex').slice(0, 12);
     const name = `${base}.${hash}.jpg`;
     await fs.rename(output, path.join(artDir, name));
     for (const entry of await fs.readdir(artDir)) if (entry !== name && entry.startsWith(`${base}.`)) await fs.rm(path.join(artDir, entry), { force: true });
     return name;
   } finally {
-    await fs.rm(input, { force: true });
     await fs.rm(output, { force: true });
   }
 }
