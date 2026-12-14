@@ -118,11 +118,10 @@ export function NavBar({ user, onSignedOut, onAddProfile }: { user: User; onSign
             <button role="menuitem" onClick={() => void switchProfile(true)}><Icon name="plus" size={17} /> Add profile</button>
             <span className="menu-rule" aria-hidden="true" />
             <Link to="/settings/profile"><Icon name="user" size={17} /> Profile</Link>
-            <Link to="/settings/appearance"><Icon name="palette" size={17} /> Appearance</Link>
-            <Link to="/settings/playback"><Icon name="sliders" size={17} /> Playback</Link>
-            <Link to="/settings/security"><Icon name="shield" size={17} /> Account &amp; security</Link>
-            {user.isAdmin && <Link to="/settings/dashboard"><Icon name="activity" size={17} /> Dashboard</Link>}
-            {user.isAdmin && <Link to="/settings/libraries"><Icon name="settings" size={17} /> Server settings</Link>}
+            {/* Everything else lives in the tabs there: appearance, playback, account, and the server's settings. */}
+            {user.isAdmin
+              ? <Link to="/settings/dashboard"><Icon name="activity" size={17} /> Dashboard</Link>
+              : <Link to="/settings/appearance"><Icon name="settings" size={17} /> Settings</Link>}
             {!isInstalled() && (installable || isIos()) && (
               <button role="menuitem" onClick={() => (installable ? void promptInstall() : setIosHint(!iosHint))}><Icon name="plus" size={17} /> Install app</button>
             )}
