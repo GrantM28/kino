@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Kino</string>
+    <string name="setup_title">Connect to your Kino server</string>
+    <string name="setup_hint">Enter the address you open Kino at in a browser, like 192.168.1.8:8092.</string>
+    <string name="setup_field">Server address</string>
+    <string name="setup_connect">Connect</string>
+    <string name="setup_checking">Checking…</string>
+    <string name="setup_no_server">Couldn\'t reach Kino at that address. Check it, and that the TV is on the same network.</string>
+    <string name="setup_not_kino">Something answered at that address, but it isn\'t a Kino server.</string>
+    <string name="offline_title">Can\'t reach your Kino server</string>
+    <string name="offline_retry">Try again</string>
+    <string name="offline_change">Change server</string>
+</resources>

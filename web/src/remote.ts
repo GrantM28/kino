@@ -14,7 +14,7 @@
 export type TvSetting = 'auto' | 'on' | 'off';
 
 const STORAGE_KEY = 'kino-tv-mode';
-const TV_AGENTS = /Android TV|GoogleTV|\bAFT[A-Z]|SMART-TV|SmartTV|Tizen|Web0S|webOS|NetCast|BRAVIA|HbbTV|CrKey|Roku|PlayStation|Xbox|VIDAA|Viera/i;
+const TV_AGENTS = /KinoTV|Android TV|GoogleTV|\bAFT[A-Z]|SMART-TV|SmartTV|Tizen|Web0S|webOS|NetCast|BRAVIA|HbbTV|CrKey|Roku|PlayStation|Xbox|VIDAA|Viera/i;
 
 /** Remote "Back" keys: browsers, LG webOS (461) and Samsung Tizen (10009). */
 const BACK_KEYS = new Set(['GoBack', 'BrowserBack', 'XF86Back']);
@@ -180,6 +180,37 @@ export function move(direction: Direction): boolean {
   return !!target;
 }
 
+/**
+ * What Back does: closes whatever is open (a dialog, a menu, the player), else
+ * goes back a page, else goes Home. False on Home with nothing open, where the
+ * TV app closes instead.
+ */
+export function goBack(): boolean {
+  const active = document.activeElement;
+  const target = active && active !== document.body ? active : document;
+  const open = document.querySelector('[role="dialog"], .modal, .popover, [role="menu"], [aria-expanded="true"]');
+  if (open || document.querySelector('.player')) {
+    target.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    // Once it has closed, focus returns to what opened it.
+    window.setTimeout(() => {
+      const now = document.activeElement;
+      if (!now || now === document.body || !now.isConnected) {
+        const back = regain();
+        if (back) focus(back);
+      }
+    }, 50);
+    return true;
+  }
+  if (location.pathname === '/') return false;
+  // A page opened directly has nothing to go back to: Home is the way out.
+  if (history.length > 1) history.back();
+  else {
+    history.replaceState(null, '', '/');
+    window.dispatchEvent(new PopStateEvent('popstate'));
+  }
+  return true;
+}
+
 function onKey(event: KeyboardEvent): void {
   if (!tvMode() || event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
   const active = document.activeElement;
@@ -187,21 +218,7 @@ function onKey(event: KeyboardEvent): void {
 
   if (isBackKey(event) || (event.key === 'Backspace' && !(active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement))) {
     event.preventDefault();
-    // Whatever is open (a dialog, a menu, the player) closes on Escape.
-    const target = active && active !== document.body ? active : document;
-    const escape = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
-    const open = document.querySelector('[role="dialog"], .modal, .popover, [role="menu"], [aria-expanded="true"]');
-    if (open || player) {
-      target.dispatchEvent(escape);
-      // Once it has closed, focus returns to what opened it.
-      window.setTimeout(() => {
-        const now = document.activeElement;
-        if (!now || now === document.body || !now.isConnected) {
-          const back = regain();
-          if (back) focus(back);
-        }
-      }, 50);
-    } else if (history.length > 1) history.back();
+    goBack();
     return;
   }
 
@@ -242,8 +259,38 @@ function focusOpened(): void {
   if (start) focus(start);
 }
 
+/** The Kino app for Android TV, when this page runs inside it: see apps/android-tv. */
+interface TvApp {
+  keepAwake(awake: boolean): void;
+  changeServer(): void;
+  server(): string;
+  version(): string;
+}
+
+export function tvApp(): TvApp | null {
+  return (window as unknown as { KinoTV?: TvApp }).KinoTV ?? null;
+}
+
+/** In the TV app, the screen stays on while a video or song plays and may dim again once it stops. */
+function keepAwakeWhilePlaying(): void {
+  const app = tvApp();
+  if (!app) return;
+  let awake = false;
+  const update = () => {
+    const playing = [...document.querySelectorAll<HTMLMediaElement>('video, audio')].some(media => !media.paused && !media.ended);
+    if (playing !== awake) {
+      awake = playing;
+      app.keepAwake(playing);
+    }
+  };
+  for (const type of ['playing', 'pause', 'ended', 'emptied']) document.addEventListener(type, update, true);
+}
+
 /** Turns TV mode on when it applies and starts listening for the remote. */
 export function setUpRemote(): void {
+  // The TV app hands its Back button to the page first; false means leave the app.
+  (window as unknown as { kinoBack?: () => boolean }).kinoBack = goBack;
+  keepAwakeWhilePlaying();
   document.documentElement.classList.toggle('tv', tvMode());
   // Capture, so this runs before the page's own handlers and they can see it was used.
   window.addEventListener('keydown', onKey, true);

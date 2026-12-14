@@ -58,6 +58,7 @@ Point Kino at your folders and it:
   - a seek bar showing the buffer, with a thumbnail of the frame under the pointer (made the first time a title is played)
   - menus for quality, audio language and subtitles
   - picture-in-picture and keyboard shortcuts
+- **On the TV:** the [Android TV app](apps/android-tv/README.md) opens Kino full screen with a remote: the arrows move, OK selects, and Back goes back. A TV's own browser gets the same TV mode, and so does any device where it's turned on in Settings.
   - an up-next countdown between episodes, starting when the credits roll
 - **Skip intro:** after each scan, Kino listens to the episodes of each season and finds the theme they share near the start (the intro) and near the end (the credits). The player then shows **Skip intro** while it plays, or skips it by itself if you turn that on in **Settings → Playback**. Episodes that share nothing, and movies, simply get no button.
 - **Watch together:** start a room from the player and send its link to people on your server. Play, pause, skipping and the next episode stay in step for everyone, with a chat beside the video. Each person watches on their own account, so parental limits and library access still apply.
@@ -464,7 +465,7 @@ The web app is React in `web/src`. Pages are in `pages/` and the custom player i
 
 ## Roadmap
 
-1. **TV apps** (Android TV, Apple TV, Roku); phones and desktops already install the web app.
+1. **More TV apps** (Apple TV, Roku). Android TV has [its own app](apps/android-tv/README.md); phones and desktops install the web app.
 
 ## License
 
