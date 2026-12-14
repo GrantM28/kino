@@ -21,6 +21,7 @@ import { Semaphore } from '../security.ts';
 import { addSubtitles, listSubtitles, MAX_SUBTITLE_BYTES, pruneAddedSubtitles, readAsVtt, removeSubtitles, subtitlePath } from '../subtitles.ts';
 import { audioTrackName, subtitleTrackName } from '../tracks.ts';
 import { trailerFile, trailersOf } from '../trailers.ts';
+import { discoverRows } from '../discover.ts';
 import packageInfo from '../../../package.json' with { type: 'json' };
 import { OpenSubtitles, OpenSubtitlesError, type SubtitleTarget } from '../opensubtitles.ts';
 
@@ -58,6 +59,14 @@ export function mediaRoutes(ctx: Context): void {
     const id = ctx.idParam(params.id);
     if (!canSeeLibrary(user, id)) throw new HttpError(404, 'Not found.');
     sendJson(res, 200, libraryItems(db, user, id));
+  });
+
+  router.add('GET', '/api/libraries/:id/discover', (req, res, params) => {
+    const { user } = ctx.requireUser(req);
+    const id = ctx.idParam(params.id);
+    const library = libraries.get(id);
+    if (!library || !canSeeLibrary(user, id)) throw new HttpError(404, 'Not found.');
+    sendJson(res, 200, discoverRows(db, user, id, library.kind === 'shows' ? 'show' : 'movie', ctx.charts));
   });
 
   router.add('GET', '/api/home', (req, res) => {

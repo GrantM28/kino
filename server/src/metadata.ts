@@ -30,7 +30,7 @@ import { type NfoData, readNfo } from './nfo.ts';
 import { parseTitle, sortTitle } from './parse.ts';
 import { tmdbProvider } from './providers/tmdb.ts';
 import { tvmazeProvider } from './providers/tvmaze.ts';
-import { bestCandidate, type Candidate, type Details, type ExternalIds, type Kind, NetworkError, normalizeGenres, politeFetch, type Provider, type SourceName } from './providers/types.ts';
+import { bestCandidate, type Candidate, type ChartEntry, type ChartName, type Details, type ExternalIds, type Kind, NetworkError, normalizeGenres, politeFetch, type Provider, type SourceName } from './providers/types.ts';
 import { findPerson, wikidataPerson, wikidataProvider } from './providers/wikidata.ts';
 import type { CastMember, PersonDetails } from './providers/types.ts';
 import { rankCandidates, type RankedCandidate } from './matching.ts';
@@ -129,6 +129,13 @@ export class MetadataService {
 
   get imagesPath(): string {
     return this.imageDir;
+  }
+
+  /** A ranked list from the first source that publishes one (TMDB), or null when none does. */
+  async chart(kind: Kind, chart: ChartName, pages: number): Promise<{ source: string; entries: ChartEntry[] } | null> {
+    const provider = this.providers.find(candidate => candidate.chart && candidate.kinds.includes(kind));
+    if (!provider?.chart) return null;
+    return { source: provider.label, entries: await provider.chart(kind, chart, pages) };
   }
 
   /** The sources in use, in the order they are tried, for display. */

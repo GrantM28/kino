@@ -92,6 +92,18 @@ export interface ExternalIds {
   wikidata?: string;
 }
 
+/** A ranked list a source publishes: what's trending this week, most popular, best rated. */
+export type ChartName = 'trending' | 'popular' | 'topRated';
+
+/** One title on a chart, best first; enough to find it in a library. */
+export interface ChartEntry {
+  id: string;
+  title: string;
+  /** The title in its original language, which a folder may be named by. */
+  originalTitle: string | null;
+  year: number | null;
+}
+
 export interface Provider {
   name: SourceName;
   /** Shown in the fix-match dialog and in Activity. */
@@ -105,6 +117,8 @@ export interface Provider {
   episodes?(id: string, seasons: number[]): Promise<EpisodeDetails[]>;
   /** Details for a person this source credited in a cast. */
   person?(id: string): Promise<PersonDetails | null>;
+  /** A ranked list of titles, `pages` of 20. */
+  chart?(kind: Kind, chart: ChartName, pages: number): Promise<ChartEntry[]>;
 }
 
 /** A date as `YYYY-MM-DD`, or null; accepts Wikidata's `+1974-08-09T00:00:00Z` form. */

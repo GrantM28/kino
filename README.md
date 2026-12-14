@@ -67,6 +67,7 @@ Point Kino at your folders and it:
   - as an admin, add an `.srt`/`.vtt` file, or find one on [OpenSubtitles](https://www.opensubtitles.com) (needs an API key, see Configuration)
 
   Subtitles added this way are kept in Kino's data folder, so read-only media folders are fine. Rescans leave them alone.
+- **Library pages with Discover, All titles and Genres tabs.** All titles has an A–Z bar down the right edge to jump to a letter. Discover shows rows instead of one long grid: continue watching, new releases, recently added, a daily pick of things you haven't seen, and your library's top genres. With a TMDB key it adds **Trending this week**, **Popular right now** and **Must watch** (TMDB's top rated that you haven't seen), matched to the titles you have. The rankings are fetched in the background and kept for six hours.
 - **Continue watching, up next, My List, genres, and recommendations:** "More like this" on every title and "Because you watched …" on Home, from shared genres, skipping what you've finished and respecting parental limits.
 
 **Your library**

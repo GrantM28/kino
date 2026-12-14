@@ -15,6 +15,7 @@ import type { Db } from './db.ts';
 import { cookieHeader, HttpError, readCookie, type Router } from './http.ts';
 import type { LibraryManager } from './libraries.ts';
 import type { MetadataService } from './metadata.ts';
+import { Charts } from './discover.ts';
 import { clientIp, RateLimiter } from './security.ts';
 import type { KeyframeIndex } from './keyframes.ts';
 import type { MarkerService } from './markers.ts';
@@ -38,6 +39,8 @@ export interface Context {
   trickplay: TrickplayService;
   keyframes: KeyframeIndex;
   markers: MarkerService;
+  /** Online rankings (trending, popular, top rated) for the library Discover tabs. */
+  charts: Charts;
   /** Failed sign-ins per client address, and per username across all addresses. */
   loginByIp: RateLimiter;
   loginByUser: RateLimiter;
@@ -81,6 +84,7 @@ export function createContext(parts: Pick<Context, 'db' | 'config' | 'router' | 
 
   const context: Context = {
     ...parts,
+    charts: new Charts(parts.metadata),
     loginByIp: new RateLimiter(10, 15 * 60_000),
     loginByUser: new RateLimiter(20, 15 * 60_000),
     pendingTwoFactor: new Map(),
