@@ -52,7 +52,7 @@ Point Kino at your folders and it:
 **Watching**
 - **Plays everything:** Kino checks what each browser can decode. Files it can play are sent as-is; the rest are converted to HLS on the fly with the bundled ffmpeg. When only the container or audio is the problem (an H.264 MKV in Safari, DTS audio in Chrome), the video is copied rather than re-encoded, so it keeps full quality and costs the server almost nothing. Seeking is instant either way.
 - **GPU acceleration:** NVIDIA NVENC, Intel Quick Sync and VA-API (Intel/AMD), detected automatically, with fallback to the CPU.
-- **HDR on SDR screens:** HDR10 and HLG are tone mapped to SDR when converted, so colors don't wash out. Devices that play HDR get the original file.
+- **HDR on SDR screens:** HDR10 and HLG are tone mapped to SDR when converted, so colors don't wash out. With a GPU it runs on the GPU (CUDA, OpenCL, VA-API or Quick Sync, whichever passes a test at startup), so 4K HDR conversion doesn't load the CPU. Devices that play HDR get the original file.
 - **Custom player:**
   - a seek bar showing the buffer, with a thumbnail of the frame under the pointer (made the first time a title is played)
   - menus for quality, audio language and subtitles
@@ -370,6 +370,7 @@ Set these as environment variables:
 | `TRUST_PROXY` | `false` | `true` only when a proxy or tunnel in front sets `CF-Connecting-IP` / `X-Forwarded-For`. |
 | `LIBRARY_ROOTS` | `/media` in the image | Folders libraries must be inside, comma-separated. Empty means anywhere. |
 | `HARDWARE_ACCELERATION` | `auto` | `auto`, `none`, `nvenc`, `qsv` or `vaapi`. |
+| `HARDWARE_TONE_MAPPING` | `true` | Map HDR to SDR on the GPU when a test at startup shows it works: CUDA or OpenCL with NVIDIA, VA-API or Quick Sync with Intel, OpenCL with others. `false` keeps it on the CPU. |
 | `MAX_TRANSCODES` ⚙ | `3` | How many videos may be converted at once. `0` turns conversion off. |
 | `TRICKPLAY` ⚙ | `true` | Generate seek-bar preview thumbnails on first play (key frames only, one title at a time). |
 | `DETECT_INTROS` ⚙ | `true` | Find intros and end credits in TV episodes after each scan, for the skip buttons. Reads up to the first 10 and last 8 minutes of audio per episode, once per file, one season at a time. |
@@ -452,5 +453,4 @@ The web app is React in `web/src`. Pages are in `pages/` and the custom player i
 
 ## Roadmap
 
-1. **Hardware tone mapping** (OpenCL/VPP) to take HDR conversion off the CPU on GPU servers.
-2. **TV apps** (Android TV, Apple TV, Roku); phones and desktops already install the web app.
+1. **TV apps** (Android TV, Apple TV, Roku); phones and desktops already install the web app.
