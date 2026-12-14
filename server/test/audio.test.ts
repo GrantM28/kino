@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { groupBooks, parseAlbumFolder, parseAudioProbe, parseTrackName, playsNatively } from '../src/audio.ts';
+import { albumTitle, groupBooks, mainArtist, parseAlbumFolder, parseAudioProbe, parseTrackName, playsNatively } from '../src/audio.ts';
 import type { User } from '../src/auth.ts';
 import { openDatabase } from '../src/db.ts';
 import { LibraryManager } from '../src/libraries.ts';
@@ -229,4 +229,15 @@ test("a book's files are laid end to end, with chapters at each file's start", {
   assert.deepEqual(book.chapters.map(chapter => chapter.title), ['Part 1', 'Part 2']);
   assert.equal(book.chapters[1]!.start, book.files[1]!.offset);
   db.close();
+});
+
+test('guests are folded into the album artist, and tagger placeholders become Singles', () => {
+  assert.equal(mainArtist('Adventure Club feat. Krewella'), 'Adventure Club');
+  assert.equal(mainArtist('Flight Facilities ft Giselle'), 'Flight Facilities');
+  assert.equal(mainArtist('Calvin Harris (featuring Rihanna)'), 'Calvin Harris');
+  assert.equal(mainArtist('21 Savage & Metro Boomin'), '21 Savage & Metro Boomin', 'a duo stays a duo');
+  assert.equal(mainArtist('Featurette'), 'Featurette');
+  assert.equal(albumTitle('[standalone recordings]'), 'Singles');
+  assert.equal(albumTitle('[non-album tracks]'), 'Singles');
+  assert.equal(albumTitle('Graduation'), 'Graduation');
 });

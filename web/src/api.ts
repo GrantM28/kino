@@ -405,7 +405,7 @@ export interface SessionInfo {
 export interface LibraryTask {
   libraryId: number;
   library: string;
-  phase: 'scan' | 'lookup';
+  phase: 'scan' | 'covers' | 'lookup';
   done: number;
   total: number;
   current: string | null;

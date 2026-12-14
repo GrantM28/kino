@@ -32,8 +32,8 @@ const SKIPPED_FOLDERS = /^(\.|@|\$|#recycle$|lost\+found$|proc$|sys$|dev$|System
 export interface LibraryTask {
   libraryId: number;
   library: string;
-  /** Reading the library's folders and files, or looking up artwork and details. */
-  phase: 'scan' | 'lookup';
+  /** Reading the library's folders and files, taking music covers from them, or looking up artwork and details. */
+  phase: 'scan' | 'covers' | 'lookup';
   done: number;
   total: number;
   /** The file or title being handled. */
@@ -218,7 +218,11 @@ export class LibraryManager {
         const started = Date.now();
         this.task = { libraryId: id, library: library.name, phase: 'scan', done: 0, total: 0, current: null, startedAt: started };
         try {
-          const progress = (done: number, total: number, current: string | null) => Object.assign(this.task!, { done, total, current });
+          const progress = (done: number, total: number, current: string | null, phase: 'scan' | 'covers' = 'scan') => {
+            // A new step starts its own clock, so the time left is for that step.
+            if (phase !== this.task!.phase) this.task!.startedAt = Date.now();
+            Object.assign(this.task!, { done, total, current, phase });
+          };
           const result = isAudioLibrary(library.kind)
             ? await scanAudioLibrary(this.db, library, { ffprobePath: this.ffprobePath, ffmpegPath: this.audio.ffmpegPath, artDir: this.audio.artDir, onProgress: progress })
             : await scanLibrary(this.db, library, this.ffprobePath, progress);

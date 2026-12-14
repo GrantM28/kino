@@ -84,7 +84,8 @@ export function MusicLibrary({ library }: { library: Library }) {
   );
 }
 
-function TrackList({ tracks, onPlay, showAlbum }: { tracks: Track[]; onPlay: (index: number) => void; showAlbum?: boolean }) {
+/** On an album page, a track's artist shows only when it isn't the album's (a guest, or a compilation). */
+function TrackList({ tracks, onPlay, showAlbum, albumArtist }: { tracks: Track[]; onPlay: (index: number) => void; showAlbum?: boolean; albumArtist?: string }) {
   const player = useAudioPlayer();
   const playingId = player.source?.kind === 'music' ? player.source.tracks[player.source.index]?.id : undefined;
   const discs = new Set(tracks.map(track => track.disc ?? 1)).size > 1;
@@ -100,7 +101,7 @@ function TrackList({ tracks, onPlay, showAlbum }: { tracks: Track[]; onPlay: (in
               <span className="number">{current ? <Icon name={player.playing ? 'pause' : 'play'} size={14} /> : (track.track ?? index + 1)}</span>
               <span className="name">
                 {track.title}
-                <small className="muted">{showAlbum ? track.album.title : track.artist}</small>
+                {(showAlbum || track.artist !== albumArtist) && <small className="muted">{showAlbum ? track.album.title : track.artist}</small>}
               </span>
               <span className="muted length">{track.duration ? `${Math.floor(track.duration / 60)}:${String(Math.floor(track.duration % 60)).padStart(2, '0')}` : ''}</span>
             </button>
@@ -146,7 +147,7 @@ export function AlbumPage({ id }: { id: number }) {
           </div>
         </div>
       </header>
-      <TrackList tracks={tracks} onPlay={index => player.playTracks(tracks, index)} />
+      <TrackList tracks={tracks} albumArtist={album.artist.name} onPlay={index => player.playTracks(tracks, index)} />
       {more.length > 0 && (
         <div className="rows">
           <Row title={`More by ${album.artist.name}`}>{more.map(other => <AlbumCard key={other.id} album={other} sub={other.year ? String(other.year) : ''} />)}</Row>

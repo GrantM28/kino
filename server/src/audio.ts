@@ -39,6 +39,19 @@ const PART_FOLDER = /^(cd|disc|disk|part|pt\.?|volume|vol\.?)\s*\d{1,3}\b/i;
 const NATIVE_CODECS = new Set(['mp3', 'aac', 'flac', 'opus', 'vorbis', 'pcm_s16le', 'pcm_s24le', 'pcm_u8', 'pcm_f32le']);
 const NATIVE_EXTENSIONS = new Set(['.mp3', '.m4a', '.m4b', '.aac', '.flac', '.ogg', '.oga', '.opus', '.wav']);
 const UNKNOWN_ARTIST = 'Unknown artist';
+const FEATURING = /\s+[([]?(?:feat\.?|ft\.?|featuring)\s.*$/i;
+/** Placeholders taggers such as MusicBrainz Picard give tracks that belong to no album. */
+const NO_ALBUM = /^\[(?:standalone recordings?|non-album tracks?|unknown album)\]$/i;
+
+/** An album's artist without the guests: "Adventure Club feat. Krewella" is Adventure Club's. */
+export function mainArtist(name: string): string {
+  return name.replace(FEATURING, '').trim() || name;
+}
+
+/** An album title, with tagger placeholders for "no album" read as Singles. */
+export function albumTitle(title: string): string {
+  return NO_ALBUM.test(title.trim()) ? 'Singles' : title;
+}
 
 export interface AudioTags {
   title: string | null;
@@ -199,7 +212,7 @@ export interface AudioScanOptions {
   ffmpegPath: string | null;
   /** Where covers are kept. */
   artDir: string;
-  onProgress?: (done: number, total: number, current: string | null) => void;
+  onProgress?: (done: number, total: number, current: string | null, phase?: 'scan' | 'covers') => void;
 }
 
 export function scanAudioLibrary(db: Db, library: Library, options: AudioScanOptions): Promise<ScanResult> {
@@ -243,10 +256,10 @@ async function scanMusic(db: Db, library: Library, options: AudioScanOptions): P
     const discFolder = albumFolder && PART_FOLDER.test(albumFolder) && found.relative.length > 2;
     const albumName = parseAlbumFolder((discFolder ? found.relative.at(-3) : albumFolder) ?? 'Unknown album');
     const artistFolder = found.relative.length > (discFolder ? 3 : 2) ? found.relative.at(discFolder ? -4 : -3)! : null;
-    const albumArtist = tags.albumArtist ?? tags.artist ?? albumName.artist ?? artistFolder ?? UNKNOWN_ARTIST;
-    const albumTitle = tags.album ?? (albumFolder ? albumName.title : 'Unknown album');
+    const albumArtist = mainArtist(tags.albumArtist ?? tags.artist ?? albumName.artist ?? artistFolder ?? UNKNOWN_ARTIST);
+    const title = albumTitle(tags.album ?? (albumFolder ? albumName.title : 'Unknown album'));
     const artistId = ensureArtist(db, library.id, albumArtist, now);
-    const albumId = ensureAlbum(db, library.id, artistId, albumTitle, path.dirname(discFolder ? path.dirname(found.file) : found.file), now);
+    const albumId = ensureAlbum(db, library.id, artistId, title, path.dirname(discFolder ? path.dirname(found.file) : found.file), now);
     if (tags.year ?? albumName.year) db.prepare('UPDATE albums SET year = COALESCE(year, ?) WHERE id = ?').run(tags.year ?? albumName.year, albumId);
     if (tags.genre) db.prepare('UPDATE albums SET genres = COALESCE(genres, ?) WHERE id = ?').run(JSON.stringify(splitGenres(tags.genre)), albumId);
     const discFromFolder = discFolder ? Number(/\d+/.exec(albumFolder!)![0]) : null;
@@ -288,8 +301,9 @@ async function scanMusic(db: Db, library: Library, options: AudioScanOptions): P
   db.prepare('UPDATE artists SET added_at = (SELECT MAX(a.added_at) FROM albums a WHERE a.artist_id = artists.id) WHERE library_id = ?').run(library.id);
 
   if (options.ffmpegPath) {
-    const albums = db.prepare('SELECT a.id, a.folder, (SELECT t.path FROM tracks t WHERE t.album_id = a.id ORDER BY t.disc, t.track, t.path LIMIT 1) AS first FROM albums a WHERE a.library_id = ? AND a.cover IS NULL').all(library.id) as { id: number; folder: string; first: string }[];
-    for (const album of albums) {
+    const albums = db.prepare('SELECT a.id, a.title, a.folder, (SELECT t.path FROM tracks t WHERE t.album_id = a.id ORDER BY t.disc, t.track, t.path LIMIT 1) AS first FROM albums a WHERE a.library_id = ? AND a.cover IS NULL').all(library.id) as { id: number; title: string; folder: string; first: string }[];
+    for (const [index, album] of albums.entries()) {
+      options.onProgress?.(index, albums.length, album.title, 'covers');
       const cover = await saveCover(options, `album-${album.id}`, folderCover(images, album.folder) ?? folderCover(images, path.dirname(album.first)), album.first);
       db.prepare('UPDATE albums SET cover = ? WHERE id = ?').run(cover ?? '', album.id);
     }
