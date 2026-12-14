@@ -23,6 +23,7 @@ import { SearchPage } from './pages/Search';
 import { SettingsPage } from './pages/Settings';
 import { applyPreferences, PreferencesProvider } from './prefs';
 import { LivePage, LivePlayer } from './pages/Live';
+import { focusPageSoon } from './remote';
 import { navigate, usePath } from './router';
 
 export function App() {
@@ -32,6 +33,8 @@ export function App() {
   const [adding, setAdding] = useState(false);
   const location = usePath();
   const path = location.split('?')[0]!;
+  // With a remote, each page starts with its first control focused.
+  useEffect(() => focusPageSoon(), [location]);
 
   const refresh = useCallback(() => {
     api.status().then(

@@ -32,6 +32,7 @@ import { Icon } from '../components/Icon';
 import { describeOffset, SubtitleMenu } from '../components/SubtitleMenu';
 import { SubtitleSearch } from '../components/SubtitleSearch';
 import { usePreferences } from '../prefs';
+import { tvMode } from '../remote';
 import { roomFromLocation, roomPosition, type RoomView, useRoom } from '../room';
 import { navigate } from '../router';
 
@@ -486,6 +487,8 @@ export function PlayerPage({ id, isAdmin }: { id: number; isAdmin: boolean }) {
       if (!video.current?.paused) {
         setControls(false);
         setMenu(null);
+        // On a remote, hidden controls let go of focus so the arrows seek again.
+        if (tvMode() && document.activeElement instanceof HTMLElement && document.activeElement.closest('.player')) document.activeElement.blur();
       }
     }, HIDE_CONTROLS_MS);
   }, []);
@@ -600,10 +603,26 @@ export function PlayerPage({ id, isAdmin }: { id: number; isAdmin: boolean }) {
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       const element = video.current;
-      if (!element || (event.target as HTMLElement).tagName === 'INPUT') return;
+      if (!element || event.defaultPrevented || (event.target as HTMLElement).tagName === 'INPUT') return;
       const key = event.key.toLowerCase();
       const handled = true;
-      if (key === ' ' || key === 'k') toggle();
+      const tv = tvMode();
+      const control = document.activeElement instanceof HTMLElement && document.activeElement !== document.body && document.activeElement.tagName !== 'VIDEO' && !!document.activeElement.closest('.player');
+      // Remote media keys.
+      if (key === 'mediaplaypause' || (key === 'mediaplay' && element.paused) || (key === 'mediapause' && !element.paused)) toggle();
+      else if (key === 'mediafastforward') seek(element.currentTime + 30);
+      else if (key === 'mediarewind') seek(element.currentTime - 30);
+      else if (key === 'mediatracknext') playNext();
+      else if (key === 'mediastop') exit();
+      // On a remote, OK plays and pauses, and up or down bring up the controls on the play button.
+      else if (tv && key === 'enter' && !control) toggle();
+      else if (tv && (key === 'arrowup' || key === 'arrowdown') && !control) {
+        wake();
+        window.setTimeout(() => document.querySelector<HTMLElement>('.player .control-row button')?.focus());
+      } else if (tv && control && (key.startsWith('arrow') || key === 'enter')) {
+        wake();
+        return;
+      } else if (key === ' ' || key === 'k') toggle();
       else if (key === 'arrowleft') seek(element.currentTime - 10);
       else if (key === 'arrowright') seek(element.currentTime + 10);
       else if (key === 'arrowup') setLevel(element.volume + 0.1);

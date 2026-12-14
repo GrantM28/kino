@@ -32,7 +32,8 @@ function Hero({ items }: { items: Item[] }) {
   const resume = featured.kind !== 'show' && featured.progress?.position && !featured.progress.watched;
 
   return (
-    <section className="hero" onMouseEnter={() => setPaused(true)} onMouseLeave={() => setPaused(false)} aria-roledescription="carousel" aria-label="Featured">
+    <section className="hero" onMouseEnter={() => setPaused(true)} onMouseLeave={() => setPaused(false)}
+      onFocus={() => setPaused(true)} onBlur={event => !event.currentTarget.contains(event.relatedTarget) && setPaused(false)} aria-roledescription="carousel" aria-label="Featured">
       {items.map((item, position) => (
         <div key={item.id} className={position === index ? 'hero-image visible' : 'hero-image'} style={{ backgroundImage: `url(${item.backdrop})` }} aria-hidden="true" />
       ))}

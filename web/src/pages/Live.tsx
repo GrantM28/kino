@@ -9,6 +9,7 @@ import { api, type LiveChannel, type LiveGuide, type LiveProgram, type LiveRecor
 import { detectCapabilities } from '../capabilities';
 import { Icon } from '../components/Icon';
 import { Link, navigate } from '../router';
+import { tvMode } from '../remote';
 
 const SLOT_MS = 30 * 60_000;
 const GUIDE_HOURS = 6;
@@ -410,8 +411,15 @@ export function LivePlayer({ channelId, recordingId }: { channelId?: number; rec
   useEffect(() => {
     const keys = (event: KeyboardEvent) => {
       if (event.target instanceof HTMLInputElement) return;
-      if (event.key === 'ArrowUp' || event.key === 'PageUp') { event.preventDefault(); zap(-1); }
-      else if (event.key === 'ArrowDown' || event.key === 'PageDown') { event.preventDefault(); zap(1); }
+      const element = video.current;
+      // A remote's channel buttons zap like the arrows; OK and play/pause pause.
+      if (event.key === 'ArrowUp' || event.key === 'PageUp' || event.key === 'ChannelUp') { event.preventDefault(); zap(-1); }
+      else if (event.key === 'ArrowDown' || event.key === 'PageDown' || event.key === 'ChannelDown') { event.preventDefault(); zap(1); }
+      else if (element && (event.key === 'MediaPlayPause' || (event.key === 'MediaPlay' && element.paused) || (event.key === 'MediaPause' && !element.paused) || (event.key === 'Enter' && tvMode() && (document.activeElement === document.body || document.activeElement === element)))) {
+        event.preventDefault();
+        setShowInfo(true);
+        void (element.paused ? element.play() : element.pause());
+      } else if (event.key === 'MediaStop') navigate(recordingId ? '/live/recordings' : '/live');
       else if (event.key === 'Escape') navigate(recordingId ? '/live/recordings' : '/live');
       else if (event.key === 'i') setShowInfo(shown => !shown);
       else if (event.key === 'f') void (document.fullscreenElement ? document.exitFullscreen() : video.current?.parentElement?.requestFullscreen());
