@@ -7,6 +7,7 @@ import { type FormEvent, useState } from 'react';
 import { api, type Profile } from '../api';
 import { Avatar } from '../components/Avatar';
 import { Icon } from '../components/Icon';
+import { PosterWall } from '../components/PosterWall';
 
 export function ProfilesPage({ profiles, onSwitched, onAdd, onChanged }: {
   profiles: Profile[];
@@ -83,6 +84,7 @@ export function ProfilesPage({ profiles, onSwitched, onAdd, onChanged }: {
 
   return (
     <div className="profiles">
+      <PosterWall className="in-profiles" />
       <div className="brand big"><span className="brand-mark"><Icon name="play" size={18} /></span>Kino</div>
       <h1>{managing ? 'Remove a profile' : "Who's watching?"}</h1>
       <ul className="profile-grid">

@@ -146,7 +146,7 @@ export function PlaybackSettings() {
         </select>
       </Row>
       <Row label="Subtitle size">
-        <Choice label="Subtitle size" value={preferences.subtitleSize} onChange={subtitleSize => set({ subtitleSize })} options={[{ value: 'small', label: 'S' }, { value: 'medium', label: 'M' }, { value: 'large', label: 'L' }]} />
+        <Choice label="Subtitle size" value={preferences.subtitleSize} onChange={subtitleSize => set({ subtitleSize })} options={[{ value: 'small', label: 'S' }, { value: 'medium', label: 'M' }, { value: 'large', label: 'L' }, { value: 'xlarge', label: 'XL' }]} />
       </Row>
     </Section>
   );

@@ -8,6 +8,14 @@
  */
 import path from 'node:path';
 
+/**
+ * OpenSubtitles allows one consumer key per application and bans apps that
+ * make each user get their own, so Kino's key belongs here once its
+ * maintainer registers Kino at https://www.opensubtitles.com/consumers.
+ * OPENSUBTITLES_API_KEY overrides it.
+ */
+const OPENSUBTITLES_KEY = '';
+
 export type HardwareAcceleration = 'none' | 'auto' | 'nvenc' | 'qsv' | 'vaapi';
 
 export interface Config {
@@ -17,6 +25,8 @@ export interface Config {
   webDir: string;
   /** TMDB v3 API key or v4 read access token; optional, adds TMDB ahead of the keyless sources. */
   tmdbKey: string | null;
+  /** The OpenSubtitles consumer key: Kino's own, or one set by whoever builds Kino. */
+  openSubtitlesKey: string | null;
   /** Metadata sources to use, in order; `tmdb` only takes effect with a key. Empty turns lookups off. */
   metadataSources: string[];
   /** Minutes between automatic library rescans; 0 turns them off. */
@@ -74,6 +84,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     dataDir,
     webDir: path.resolve(env.WEB_DIR ?? './web/dist'),
     tmdbKey: env.TMDB_API_KEY?.trim() || null,
+    openSubtitlesKey: env.OPENSUBTITLES_API_KEY?.trim() || OPENSUBTITLES_KEY || null,
     metadataSources: parseSources(env.METADATA_SOURCES),
     scanIntervalMinutes: interval,
     https: flag(env.HTTPS ?? env.SECURE_COOKIES),

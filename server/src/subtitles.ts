@@ -7,6 +7,7 @@
  * `Movie (2010).English.sdh.vtt`. The tokens after the video name give the
  * language and the forced / hearing-impaired flags.
  */
+import { randomBytes } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { Db } from './db.ts';
@@ -27,7 +28,15 @@ export interface SubtitleView {
   forced: boolean;
   hearingImpaired: boolean;
   url: string;
+  /** Added from the player or found online, so an admin may remove it; files beside the video are managed there. */
+  removable: boolean;
 }
+
+/** Where subtitles came from: a file beside the video, one added from the player, or OpenSubtitles. */
+export type SubtitleSource = 'sidecar' | 'added' | 'opensubtitles';
+
+/** The largest subtitle file accepted: a feature film's SRT is around 100 KB. */
+export const MAX_SUBTITLE_BYTES = 2 * 1024 * 1024;
 
 // ISO 639-2 codes and English names that commonly appear in subtitle names, mapped to ISO 639-1.
 const LANGUAGE_ALIASES: Record<string, string> = {
@@ -89,7 +98,7 @@ export function syncSidecars(db: Db, itemId: number, videoFile: string, folderFi
     const info = parseSidecar(base, name);
     if (info) found.set(path.join(path.dirname(videoFile), name), info);
   }
-  const existing = db.prepare('SELECT id, path FROM subtitles WHERE item_id = ?').all(itemId) as { id: number; path: string }[];
+  const existing = db.prepare("SELECT id, path FROM subtitles WHERE item_id = ? AND source = 'sidecar'").all(itemId) as { id: number; path: string }[];
   for (const row of existing) if (!found.has(row.path)) db.prepare('DELETE FROM subtitles WHERE id = ?').run(row.id);
   for (const [file, info] of found) {
     db.prepare(
@@ -100,8 +109,8 @@ export function syncSidecars(db: Db, itemId: number, videoFile: string, folderFi
 }
 
 export function listSubtitles(db: Db, itemId: number): SubtitleView[] {
-  const rows = db.prepare('SELECT id, language, label, forced, hearing_impaired FROM subtitles WHERE item_id = ? ORDER BY forced DESC, label').all(itemId) as {
-    id: number; language: string | null; label: string; forced: number; hearing_impaired: number;
+  const rows = db.prepare('SELECT id, language, label, forced, hearing_impaired, source FROM subtitles WHERE item_id = ? ORDER BY forced DESC, label').all(itemId) as {
+    id: number; language: string | null; label: string; forced: number; hearing_impaired: number; source: SubtitleSource;
   }[];
   return rows.map(row => ({
     id: row.id,
@@ -110,6 +119,7 @@ export function listSubtitles(db: Db, itemId: number): SubtitleView[] {
     forced: row.forced === 1,
     hearingImpaired: row.hearing_impaired === 1,
     url: `/api/subtitles/${row.id}.vtt`,
+    removable: row.source !== 'sidecar',
   }));
 }
 
@@ -148,4 +158,61 @@ export function srtToVtt(srt: string): string {
 export async function readAsVtt(file: string): Promise<string> {
   const text = decodeText(await fs.readFile(file));
   return path.extname(file).toLowerCase() === '.vtt' ? text : srtToVtt(text);
+}
+
+/** The language a subtitle file's name suggests (`Movie.en.srt`, `English.srt`, `movie_spa_forced.srt`), and its flags. */
+export function guessFromName(fileName: string): SidecarInfo {
+  const parsed = path.parse(fileName);
+  // Every token may be a tag here, since the name need not start with the video's.
+  return parseSidecar('', `.${parsed.name.replace(/^\.+/, '')}${parsed.ext}`) ?? { language: null, label: 'Unknown language', forced: false, hearingImpaired: false };
+}
+
+/** Whether text looks like SRT or WebVTT: at least one cue timing line. */
+export function looksLikeSubtitles(text: string): boolean {
+  return /^\s*(?:\d+:)?\d{1,2}:\d{2}[,.]\d{1,3}\s+-->\s+(?:\d+:)?\d{1,2}:\d{2}[,.]\d{1,3}/m.test(text);
+}
+
+/**
+ * Saves subtitles for a title in Kino's data folder (media folders are often
+ * read-only) and lists them alongside its own. The text is checked to be
+ * SRT or WebVTT and stored as WebVTT, so it is served like any sidecar.
+ */
+export async function addSubtitles(
+  db: Db,
+  dir: string,
+  itemId: number,
+  input: { bytes: Uint8Array; fileName: string; language?: string | null; label?: string | null; source: Exclude<SubtitleSource, 'sidecar'>; userId: number },
+): Promise<number> {
+  if (input.bytes.length > MAX_SUBTITLE_BYTES) throw new Error('That subtitle file is too large.');
+  const text = decodeText(input.bytes).replace(/\u0000/g, '');
+  if (!looksLikeSubtitles(text)) throw new Error("That file doesn't look like SRT or WebVTT subtitles.");
+  const vtt = /^\uFEFF?WEBVTT/.test(text) ? text.replace(/^\uFEFF/, '') : srtToVtt(text);
+  const guessed = guessFromName(input.fileName);
+  const language = (input.language && normalizeLanguage(input.language)) || guessed.language;
+  const name = language ? displayNames.of(language) ?? language : 'Unknown language';
+  const flags = [guessed.forced ? 'Forced' : '', guessed.hearingImpaired ? 'SDH' : ''].filter(Boolean).join(', ');
+  const label = (input.label?.trim().slice(0, 80) || (flags ? `${name} (${flags})` : name)) + (input.source === 'opensubtitles' ? ' · OpenSubtitles' : ' · added');
+  await fs.mkdir(dir, { recursive: true });
+  const file = path.join(dir, `${itemId}-${randomBytes(6).toString('hex')}.vtt`);
+  await fs.writeFile(file, vtt, { mode: 0o600 });
+  const result = db.prepare(
+    'INSERT INTO subtitles (item_id, path, language, label, forced, hearing_impaired, format, source, added_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+  ).run(itemId, file, language, label, guessed.forced ? 1 : 0, guessed.hearingImpaired ? 1 : 0, 'vtt', input.source, input.userId);
+  return Number(result.lastInsertRowid);
+}
+
+/** Removes subtitles that were added or downloaded; files beside a video are never deleted from here. */
+export async function removeSubtitles(db: Db, id: number): Promise<{ itemId: number } | null> {
+  const row = db.prepare("SELECT item_id, path FROM subtitles WHERE id = ? AND source != 'sidecar'").get(id) as { item_id: number; path: string } | undefined;
+  if (!row) return null;
+  db.prepare('DELETE FROM subtitles WHERE id = ?').run(id);
+  await fs.rm(row.path, { force: true });
+  return { itemId: row.item_id };
+}
+
+/** Deletes added subtitle files whose title is gone, so the data folder doesn't fill with orphans. */
+export async function pruneAddedSubtitles(db: Db, dir: string): Promise<void> {
+  const known = new Set((db.prepare("SELECT path FROM subtitles WHERE source != 'sidecar'").all() as { path: string }[]).map(row => row.path));
+  const files = await fs.readdir(dir).catch(() => [] as string[]);
+  for (const file of files) if (!known.has(path.join(dir, file))) await fs.rm(path.join(dir, file), { force: true });
 }

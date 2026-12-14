@@ -89,6 +89,8 @@ Kino trusts its **admins** with library locations and user accounts. `LIBRARY_RO
   - Only video and subtitle extensions are considered.
   - Symbolic links inside libraries are not followed.
   - Library folders can be mounted read-only, as the example compose file does.
+- **Added subtitles:** only admins can add subtitles from the player or OpenSubtitles. Uploads are limited to 2 MB and must contain SRT or WebVTT cue timings. They are stored as WebVTT under random names in the data folder (`subtitles/`, mode 600) and never beside your media. Only these can be removed from the app; files beside the video can't.
+- **Poster wall:** the sign-in and profile screens show posters only to a device that remembers a signed-in profile. They show only titles every profile remembered there may see, so a kid profile on the device limits the wall to its ratings. Posters are served by item id after the same check.
 
 ### ffmpeg and conversion
 
@@ -112,7 +114,7 @@ The service worker caches only Kino's own static files: hashed `/assets/*`, the 
 
 ### Outbound connections
 
-Kino contacts only metadata services, and only while scanning:
+Kino contacts only metadata services, and only while scanning (OpenSubtitles is the exception, below):
 - `api.tvmaze.com`
 - `www.wikidata.org`, `query.wikidata.org` and `en.wikipedia.org`
 - `api.themoviedb.org`, only with a key
@@ -125,6 +127,11 @@ Artwork is downloaded under these rules:
 - only with an image content type, and only up to 15 MB
 
 Everything else is skipped. Browsers load artwork from Kino itself, never from a third party. Text from these services is stored and shown as plain text.
+
+**OpenSubtitles** is contacted only when `OPENSUBTITLES_API_KEY` is set, and only when an admin searches or downloads from the player:
+- What is sent: the title, year, season and episode, the TMDB id, the requested language, and the video's OpenSubtitles hash. The hash is computed from the file size and its first and last 64 KB; the file itself is never sent.
+- Downloads are followed only to HTTPS links on `opensubtitles.com` or `opensubtitles.org`, without redirects, and only up to 2 MB.
+- The admin's OpenSubtitles username and password, if given, are stored in Kino's database so the 24-hour token can be renewed. They are never sent to a browser. Use an account that is only for OpenSubtitles.
 
 Trailers from these services are stored only as a YouTube video id, checked to be 11 letters, digits, `-` or `_`. Kino never embeds or loads YouTube: the title page links to `youtube.com` in a new tab (`noopener noreferrer`), and only a click follows it. Trailer files from your library stream like the title they belong to, with the same access checks.
 

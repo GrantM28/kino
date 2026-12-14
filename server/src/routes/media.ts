@@ -18,18 +18,29 @@ import { cleanCapabilities, decidePlayback, defaultAudioOrder, type Quality } fr
 import type { MediaInfo } from '../probe.ts';
 import { keyframeSegments } from '../transcode.ts';
 import { Semaphore } from '../security.ts';
-import { listSubtitles, readAsVtt, subtitlePath } from '../subtitles.ts';
+import { addSubtitles, listSubtitles, MAX_SUBTITLE_BYTES, pruneAddedSubtitles, readAsVtt, removeSubtitles, subtitlePath } from '../subtitles.ts';
 import { audioTrackName, subtitleTrackName } from '../tracks.ts';
 import { trailerFile, trailersOf } from '../trailers.ts';
+import packageInfo from '../../../package.json' with { type: 'json' };
+import { OpenSubtitles, OpenSubtitlesError, type SubtitleTarget } from '../opensubtitles.ts';
 
 const QUALITIES: Quality[] = ['auto', 'original', '1080p', '720p', '480p'];
 // How long a first play waits for a file's key frames before re-encoding instead of copying.
 const COPY_WAIT_MS = 8000;
 const extracting = new Semaphore(2, 20);
 
+/** Kino's version, for the User-Agent OpenSubtitles asks for; part of the code, not read from disk at run time. */
+function appVersion(): string {
+  return typeof packageInfo.version === 'string' && /^\d+\.\d+\.\d+$/.test(packageInfo.version) ? packageInfo.version : '0';
+}
+
 export function mediaRoutes(ctx: Context): void {
   const { router, db, libraries, transcoder, config } = ctx;
   const subtitleCache = path.join(config.dataDir, 'subtitle-cache');
+  /** Subtitles added from the player or downloaded: media folders are often mounted read-only. */
+  const addedSubtitles = path.join(config.dataDir, 'subtitles');
+  void pruneAddedSubtitles(db, addedSubtitles).catch(() => {});
+  const openSubtitles = new OpenSubtitles(db, config.openSubtitlesKey, appVersion());
   /** Hidden and missing titles look the same to a restricted user: not found. */
   const requireAccess = (user: User, itemId: number) => {
     if (!canAccess(db, user, itemId)) throw new HttpError(404, 'Not found.');
@@ -158,6 +169,7 @@ export function mediaRoutes(ctx: Context): void {
           ...subtitleTrackName(stream),
           forced: stream.forced,
           url: `/api/items/${item.id}/embedded-subtitles/${stream.order}.vtt`,
+          removable: false,
         })),
       ],
       audioTracks: info?.audio.map(stream => ({
@@ -321,6 +333,110 @@ export function mediaRoutes(ctx: Context): void {
   });
 
   // ---- Subtitles and artwork --------------------------------------------------
+
+  /** A movie or episode an admin may give subtitles to. */
+  const subtitleTarget = (user: User, value: string | undefined): number => {
+    const itemId = ctx.idParam(value);
+    requireAccess(user, itemId);
+    const row = db.prepare('SELECT kind FROM items WHERE id = ?').get(itemId) as { kind: string } | undefined;
+    if (row?.kind !== 'movie' && row?.kind !== 'episode') throw new HttpError(400, 'Subtitles belong to a movie or an episode.');
+    return itemId;
+  };
+
+  // Everyone who may watch the title sees what is added, so adding and removing are for admins.
+  router.add('POST', '/api/items/:id/subtitles', async (req, res, params) => {
+    const { user } = ctx.requireAdmin(req);
+    const itemId = subtitleTarget(user, params.id);
+    // Base64 keeps the file's own bytes, so a Windows-1252 SRT is decoded on the server like a sidecar.
+    const body = await readJson(req, Math.ceil(MAX_SUBTITLE_BYTES * 1.4) + 4096);
+    if (typeof body.data !== 'string' || !/^[A-Za-z0-9+/]*={0,2}$/.test(body.data)) throw new HttpError(400, 'Send the file as base64.');
+    const fileName = typeof body.fileName === 'string' ? body.fileName.slice(0, 200) : 'subtitles.srt';
+    try {
+      const id = await addSubtitles(db, addedSubtitles, itemId, {
+        bytes: Buffer.from(body.data, 'base64'),
+        fileName,
+        language: typeof body.language === 'string' ? body.language : null,
+        source: 'added',
+        userId: user.id,
+      });
+      sendJson(res, 201, { id, subtitles: listSubtitles(db, itemId) });
+    } catch (error) {
+      throw new HttpError(400, (error as Error).message);
+    }
+  });
+
+  /** OpenSubtitles' errors carry a status and a message meant for the admin. */
+  const viaOpenSubtitles = async <T>(work: () => Promise<T>): Promise<T> => {
+    try {
+      return await work();
+    } catch (error) {
+      if (error instanceof OpenSubtitlesError) throw new HttpError(error.status, error.message);
+      throw error;
+    }
+  };
+
+  router.add('GET', '/api/opensubtitles', (req, res) => {
+    ctx.requireAdmin(req);
+    sendJson(res, 200, openSubtitles.status());
+  });
+
+  // The account is the admin's own OpenSubtitles one; it raises the daily download limit.
+  router.add('PUT', '/api/opensubtitles/account', async (req, res) => {
+    ctx.requireAdmin(req);
+    const body = await readJson(req);
+    const username = typeof body.username === 'string' ? body.username.trim().slice(0, 100) : '';
+    const password = typeof body.password === 'string' ? body.password.slice(0, 200) : '';
+    await viaOpenSubtitles(() => openSubtitles.setAccount(username && password ? { username, password } : null));
+    sendJson(res, 200, openSubtitles.status());
+  });
+
+  const searchTarget = (itemId: number): SubtitleTarget => {
+    const row = db.prepare(
+      `SELECT i.kind, i.title, i.year, i.tmdb_id, i.season, i.episode, i.path, s.title AS show_title, s.year AS show_year, s.tmdb_id AS show_tmdb
+       FROM items i LEFT JOIN items s ON s.id = i.parent_id WHERE i.id = ?`,
+    ).get(itemId) as { kind: 'movie' | 'episode'; title: string; year: number | null; tmdb_id: number | null; season: number | null; episode: number | null; path: string | null; show_title: string | null; show_year: number | null; show_tmdb: number | null };
+    return row.kind === 'episode'
+      ? { kind: 'episode', title: row.show_title ?? row.title, year: row.show_year, tmdbId: row.show_tmdb, season: row.season, episode: row.episode, file: row.path }
+      : { kind: 'movie', title: row.title, year: row.year, tmdbId: row.tmdb_id, season: null, episode: null, file: row.path };
+  };
+
+  router.add('GET', '/api/items/:id/subtitles/search', async (req, res, params) => {
+    const { user } = ctx.requireAdmin(req);
+    const itemId = subtitleTarget(user, params.id);
+    const language = new URL(req.url ?? '/', 'http://local').searchParams.get('language') ?? '';
+    if (!/^[a-z]{2,3}(-[a-z]{2})?$/i.test(language)) throw new HttpError(400, 'Choose a language.');
+    sendJson(res, 200, await viaOpenSubtitles(() => openSubtitles.search(searchTarget(itemId), language)));
+  });
+
+  router.add('POST', '/api/items/:id/subtitles/download', async (req, res, params) => {
+    const { user } = ctx.requireAdmin(req);
+    const itemId = subtitleTarget(user, params.id);
+    const body = await readJson(req);
+    if (!Number.isSafeInteger(body.fileId) || (body.fileId as number) <= 0) throw new HttpError(400, 'Choose subtitles to download.');
+    const file = await viaOpenSubtitles(() => openSubtitles.download(body.fileId as number));
+    try {
+      const id = await addSubtitles(db, addedSubtitles, itemId, {
+        bytes: file.bytes,
+        fileName: file.fileName,
+        language: typeof body.language === 'string' ? body.language : null,
+        source: 'opensubtitles',
+        userId: user.id,
+      });
+      sendJson(res, 201, { id, subtitles: listSubtitles(db, itemId), remaining: file.remaining });
+    } catch (error) {
+      throw new HttpError(502, (error as Error).message);
+    }
+  });
+
+  router.add('DELETE', '/api/subtitles/:id', async (req, res, params) => {
+    const { user } = ctx.requireAdmin(req);
+    const id = ctx.idParam(params.id);
+    const existing = subtitlePath(db, id);
+    if (existing) requireAccess(user, existing.itemId);
+    const removed = await removeSubtitles(db, id);
+    if (!removed) throw new HttpError(404, 'Only subtitles added in Kino can be removed here.');
+    sendJson(res, 200, { subtitles: listSubtitles(db, removed.itemId) });
+  });
 
   router.add('GET', '/api/subtitles/:file', async (req, res, params) => {
     const { user } = ctx.requireUser(req);
