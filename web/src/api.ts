@@ -37,7 +37,7 @@ export interface Profile {
 }
 
 export type Theme = 'midnight' | 'oled' | 'slate' | 'light';
-export type HomeRow = 'continue' | 'listening' | 'because' | 'recommended' | 'seasonal' | 'favorites' | 'mylist' | 'recentMovies' | 'recentShows' | 'recentMusic' | 'genres';
+export type HomeRow = 'continue' | 'listening' | 'liveNow' | 'because' | 'recommended' | 'seasonal' | 'favorites' | 'mylist' | 'recentMovies' | 'recentShows' | 'recentMusic' | 'genres';
 export type Quality = 'auto' | 'original' | '1080p' | '720p' | '480p';
 
 export interface Preferences {

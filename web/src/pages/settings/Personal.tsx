@@ -20,6 +20,7 @@ const ROW_NAMES: Record<HomeRow, string> = {
   recentMovies: 'Recently added movies',
   recentShows: 'Recently updated shows',
   listening: 'Continue listening',
+  liveNow: 'On now in Live TV',
   recentMusic: 'Recently added music',
   genres: 'Browse by genre',
 };

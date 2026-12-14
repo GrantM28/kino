@@ -4,8 +4,9 @@
  * libraries points admins to settings instead.
  */
 import { type ReactElement, useEffect, useMemo, useState } from 'react';
-import { addedLabel, api, type Home, type HomeRow, type Item, type User, type Album, type Book } from '../api';
+import { addedLabel, api, type Home, type HomeRow, type Item, type LiveChannel, type User, type Album, type Book } from '../api';
 import { BookCard } from './Audiobooks';
+import { LiveCard, recentChannels } from './Live';
 import { AlbumCard } from './Music';
 import { PosterCard, Row, WideCard } from '../components/Cards';
 import { Icon } from '../components/Icon';
@@ -68,10 +69,27 @@ export function HomePage({ user }: { user: User }) {
 
   const [listening, setListening] = useState<{ books: Book[]; albums: Album[] }>({ books: [], albums: [] });
 
+  const [live, setLive] = useState<LiveChannel[]>([]);
+
   useEffect(() => {
     api.home().then(setHome, caught => setError((caught as Error).message));
     api.listening().then(setListening, () => {});
   }, []);
+
+  // What's on now: channels this browser watched first, then the guide's order.
+  useEffect(() => {
+    if (!preferences.homeRows.includes('liveNow')) return;
+    let cancelled = false;
+    api.liveStatus().then(status => (status.available ? api.liveChannels() : []), () => []).then(channels => {
+      if (cancelled) return;
+      const recent = recentChannels();
+      const rank = (channel: LiveChannel) => (recent.includes(channel.id) ? recent.indexOf(channel.id) : recent.length);
+      setLive(channels.filter(channel => channel.now && channel.now.end > Date.now()).map((channel, index) => ({ channel, index })).sort((a, b) => rank(a.channel) - rank(b.channel) || a.index - b.index).slice(0, 24).map(entry => entry.channel));
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [preferences.homeRows.includes('liveNow')]);
 
   const featured = useMemo(() => {
     if (!home) return [];
@@ -109,6 +127,7 @@ export function HomePage({ user }: { user: User }) {
   const rows: Record<HomeRow, ReactElement | null> = {
     continue: home.continueWatching.length ? <Row key="continue" title="Continue watching">{home.continueWatching.map(item => <WideCard key={item.id} item={item} />)}</Row> : null,
     recentMovies: home.recentMovies.length ? <Row key="recentMovies" title="Recently added movies">{home.recentMovies.map(item => <PosterCard key={item.id} item={item} sub={addedLabel(item)} />)}</Row> : null,
+    liveNow: live.length ? <Row key="liveNow" title="On now" link={{ to: '/live', label: 'Guide' }}>{live.map(channel => <LiveCard key={channel.id} channel={channel} />)}</Row> : null,
     listening: listening.books.length ? <Row key="listening" title="Continue listening">{listening.books.map(book => <BookCard key={book.id} book={book} sub={book.author ?? undefined} />)}</Row> : null,
     recentMusic: listening.albums.length ? <Row key="recentMusic" title="Recently added music">{listening.albums.map(album => <AlbumCard key={album.id} album={album} />)}</Row> : null,
     recentShows: home.recentShows.length ? <Row key="recentShows" title="Recently updated shows">{home.recentShows.map(item => <PosterCard key={item.id} item={item} sub={addedLabel(item)} />)}</Row> : null,

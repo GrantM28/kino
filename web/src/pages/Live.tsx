@@ -37,6 +37,47 @@ function ChannelBadge({ channel }: { channel: Pick<LiveChannel, 'number' | 'name
   );
 }
 
+// ---- Recently watched channels, for Home ------------------------------------------------
+
+const RECENT_KEY = 'kino-recent-channels';
+
+/** Channel ids this browser watched, most recent first. */
+export function recentChannels(): number[] {
+  try {
+    const stored = JSON.parse(localStorage.getItem(RECENT_KEY) ?? '[]') as unknown;
+    return Array.isArray(stored) ? stored.filter((id): id is number => Number.isSafeInteger(id)) : [];
+  } catch {
+    return [];
+  }
+}
+
+function rememberChannel(id: number): void {
+  try {
+    localStorage.setItem(RECENT_KEY, JSON.stringify([id, ...recentChannels().filter(other => other !== id)].slice(0, 20)));
+  } catch {
+    // Private browsing or full storage: Home just shows the guide order.
+  }
+}
+
+/** Home's "On now" card: the channel, what's on, and how far into it. */
+export function LiveCard({ channel }: { channel: LiveChannel }) {
+  const program = channel.now!;
+  const percent = Math.min(100, Math.max(0, ((Date.now() - program.start) / (program.end - program.start)) * 100));
+  const left = Math.max(1, Math.round((program.end - Date.now()) / 60_000));
+  return (
+    <Link to={`/live/watch/${channel.id}`} className="wide-card live-card">
+      <div className="still live-still">
+        {channel.logo ? <img src={channel.logo} alt="" loading="lazy" /> : <span className="live-still-name">{channel.name}</span>}
+        <span className="live-badge">Live</span>
+        <span className="play-overlay"><Icon name="play" size={22} /></span>
+        <div className="progress"><div style={{ width: `${percent}%` }} /></div>
+      </div>
+      <div className="card-title">{program.title}</div>
+      <div className="card-sub">{channel.name} · {left} min left</div>
+    </Link>
+  );
+}
+
 // ---- The page ------------------------------------------------------------------------
 
 export function LivePage({ tab }: { tab: string }) {
@@ -315,6 +356,7 @@ export function LivePlayer({ channelId, recordingId }: { channelId?: number; rec
   const channel = channels.find(entry => entry.id === channelId) ?? null;
 
   useEffect(() => {
+    if (channelId) rememberChannel(channelId);
     if (channelId) api.liveChannels().then(setChannels, () => {});
     if (recordingId) api.recordings().then(data => setRecording(data.recordings.find(entry => entry.id === recordingId) ?? null), () => {});
   }, [channelId, recordingId]);
