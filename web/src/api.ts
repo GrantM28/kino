@@ -598,6 +598,40 @@ export interface LiveRule {
   upcoming: number;
 }
 
+export type AudioKind = 'album' | 'book';
+
+export interface AudioFields {
+  title: string;
+  author: string | null;
+  narrator: string | null;
+  year: number | null;
+  overview: string | null;
+  genres: string[];
+}
+
+/** An album or book as its editor sees it. */
+export interface AudioEditable {
+  kind: AudioKind;
+  fields: AudioFields;
+  cover: string | null;
+  editable: (keyof AudioFields)[];
+  edited: string[];
+  match: { source: string; id: string } | null;
+}
+
+export interface AudioCandidate {
+  source: string;
+  sourceLabel: string;
+  id: string;
+  title: string;
+  byline: string | null;
+  year: number | null;
+  overview: string | null;
+  cover: string | null;
+}
+
+const audioPath = (kind: AudioKind, id: number) => `/api/${kind === 'album' ? 'albums' : 'books'}/${id}`;
+
 async function request<T>(method: string, url: string, body?: unknown): Promise<T> {
   const response = await fetch(url, {
     method,
@@ -707,6 +741,13 @@ export const api = {
   browse: (genre: string) => request<Item[]>('GET', `/api/browse?genre=${encodeURIComponent(genre)}`),
   matchCandidates: (id: number, query: string, year: string) => request<MatchCandidate[]>('GET', `/api/items/${id}/match?q=${encodeURIComponent(query)}&year=${encodeURIComponent(year)}`),
   setMatch: (id: number, source: string, sourceId: string) => request<{ ok: true }>('POST', `/api/items/${id}/match`, { source, id: sourceId }),
+  audioEditable: (kind: AudioKind, id: number) => request<AudioEditable>('GET', `${audioPath(kind, id)}/edit`),
+  saveAudio: (kind: AudioKind, id: number, fields: Partial<AudioFields>) => request<AudioEditable>('PUT', `${audioPath(kind, id)}/edit`, fields),
+  revertAudio: (kind: AudioKind, id: number) => request<AudioEditable>('DELETE', `${audioPath(kind, id)}/edit`),
+  audioCandidates: (kind: AudioKind, id: number, title: string, by: string) =>
+    request<{ title: string; by: string; results: AudioCandidate[] }>('GET', `${audioPath(kind, id)}/match?title=${encodeURIComponent(title)}&by=${encodeURIComponent(by)}`),
+  setAudioMatch: (kind: AudioKind, id: number, source: string, sourceId: string) => request<AudioEditable>('POST', `${audioPath(kind, id)}/match`, { source, id: sourceId }),
+  uploadAudioCover: (kind: AudioKind, id: number, data: string) => request<AudioEditable>('PUT', `${audioPath(kind, id)}/cover`, { data }),
   stopTranscode: (sessionId: string) => request<{ ok: true }>('DELETE', `/api/transcode/${sessionId}`),
 
   users: () => request<User[]>('GET', '/api/users'),

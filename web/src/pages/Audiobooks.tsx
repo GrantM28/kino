@@ -6,6 +6,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ago, api, type Book, type BookDetail, type Library, runtime } from '../api';
 import { clockTime, useAudioPlayer } from '../components/AudioPlayer';
+import { AudioMenu } from '../components/AudioMenu';
 import { Row } from '../components/Cards';
 import { Icon } from '../components/Icon';
 import { Link } from '../router';
@@ -75,7 +76,7 @@ export function BookLibrary({ library }: { library: Library }) {
   );
 }
 
-export function BookPage({ id }: { id: number }) {
+export function BookPage({ id, isAdmin }: { id: number; isAdmin: boolean }) {
   const [book, setBook] = useState<BookDetail | null>(null);
   const [error, setError] = useState('');
   const player = useAudioPlayer();
@@ -126,6 +127,7 @@ export function BookPage({ id }: { id: number }) {
             {book.progress?.finished
               ? <button onClick={() => void mark(false)}>Mark as not finished</button>
               : <button onClick={() => void mark(true)}><Icon name="check" size={16} /> Mark as finished</button>}
+            {isAdmin && <AudioMenu kind="book" id={book.id} title={book.title} by={book.author} onChanged={() => void api.book(book.id).then(setBook)} />}
           </div>
           {book.overview && <p className="overview">{book.overview}</p>}
           {book.genres.length > 0 && <p className="muted small">{book.genres.join(' · ')}</p>}

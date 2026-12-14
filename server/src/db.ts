@@ -439,6 +439,11 @@ const MIGRATIONS: string[] = [
   UPDATE albums SET cover = NULL WHERE cover = '';
   UPDATE books SET cover = NULL WHERE cover = '';
   `,
+  // 20: details an admin set on an album or book by hand or by Fix match, written back after every scan.
+  `
+  ALTER TABLE albums ADD COLUMN edits TEXT;
+  ALTER TABLE books ADD COLUMN edits TEXT;
+  `,
 ];
 
 

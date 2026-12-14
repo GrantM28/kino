@@ -89,7 +89,7 @@ export function TitleMenu({ item, isAdmin, onAction, onListChanged, onRefreshed 
 }
 
 /** A dialog's frame: a title, a close button, Escape to close. */
-function Dialog({ title, wide, onClose, children }: { title: string; wide?: boolean; onClose: () => void; children: React.ReactNode }) {
+export function Dialog({ title, wide, onClose, children }: { title: string; wide?: boolean; onClose: () => void; children: React.ReactNode }) {
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => event.key === 'Escape' && onClose();
     window.addEventListener('keydown', onKey);
@@ -217,7 +217,10 @@ const ARTWORK: Record<ArtworkType, { label: string; hint: string }> = {
   logo: { label: 'Logo', hint: 'The name as artwork, shown in place of the title text.' },
 };
 
-const readBase64 = (file: File) =>
+/** Another site's picture, fetched through Kino: pages may only load images from Kino itself. */
+export const previewUrl = (url: string) => `/api/image-preview?url=${encodeURIComponent(url)}`;
+
+export const readBase64 = (file: File) =>
   new Promise<string>((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(String(reader.result).split(',')[1] ?? '');
@@ -319,7 +322,7 @@ export function ImagesEditor({ itemId, onClose, onChanged }: { itemId: number; o
                 {choices.map(option => (
                   <li key={option.url}>
                     <button disabled={!!busy} onClick={() => run(option.url, () => api.setImage(itemId, type, { url: option.url }))} aria-label={`Use this ${labelFor(type).toLowerCase()}`}>
-                      <img src={option.preview} alt="" loading="lazy" referrerPolicy="no-referrer" />
+                      <img src={previewUrl(option.preview)} alt="" loading="lazy" />
                       <span className="image-choice-meta">
                         {option.width && option.height ? `${option.width}×${option.height}` : ''} {option.language && <span className="pill">{option.language.toUpperCase()}</span>} <span className="muted">{option.source}</span>
                       </span>
