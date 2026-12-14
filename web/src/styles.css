@@ -342,7 +342,11 @@ label input, label select { width: 100%; color: var(--text); font-weight: 400; f
 .detail-info { display: grid; gap: 14px; }
 .detail-info h1 { font-size: clamp(2.2rem, 5vw, 4.2rem); font-weight: 900; letter-spacing: -0.04em; line-height: 0.95; }
 .meta { display: flex; gap: 8px 14px; flex-wrap: wrap; align-items: center; color: var(--text-soft); font-weight: 600; font-size: 0.9rem; font-variant-numeric: tabular-nums; }
-.overview { max-width: 760px; line-height: 1.65; color: var(--text-soft); font-size: 1rem; }
+.overview { max-width: 760px; line-height: 1.65; color: var(--text-soft); font-size: 1rem; white-space: pre-line; max-height: calc(1.65em * 7); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+/* A long description scrolls in its own box; the fade says there is more below. */
+.overview-scrolls { padding-right: 10px; border-radius: 4px; }
+.overview-scrolls:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
+.overview-more { -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 2.2em), transparent); mask-image: linear-gradient(to bottom, #000 calc(100% - 2.2em), transparent); }
 .detail .actions .button, .detail .actions > button { padding: 11px 18px; }
 .rating { display: inline-flex; align-items: center; gap: 4px; color: var(--text); font-weight: 800; }
 .rating svg { color: var(--accent); }
@@ -639,6 +643,8 @@ details summary { cursor: pointer; color: var(--muted); }
   .row-scroll { margin: -2px -14px 0; padding: 2px 14px 12px; }
   .detail-main { grid-template-columns: 1fr; padding-top: 4vh; gap: 20px; }
   .detail-poster { width: 140px; }
+  /* The poster sits above the text here, so a description can run longer before it scrolls. */
+  .overview { max-height: calc(1.6em * 12); }
   .person-main { grid-template-columns: 1fr; gap: 20px; }
   .person-photo { width: 160px; }
   .known-for ul { columns: 1; }
@@ -893,7 +899,7 @@ details summary { cursor: pointer; color: var(--muted); }
 .audio-hero .meta a { font-weight: 700; color: var(--text); }
 .audio-hero .meta a:hover { color: var(--accent); }
 .audio-hero .actions { display: flex; flex-wrap: wrap; gap: 10px; }
-.audio-hero .overview { color: var(--text-soft); max-width: 70ch; line-height: 1.55; white-space: pre-line; }
+.audio-hero .overview { max-width: 70ch; line-height: 1.55; max-height: calc(1.55em * 7); }
 .book-progress { display: flex; align-items: center; gap: 12px; max-width: 420px; }
 .book-progress .bar { flex: 1; height: 4px; background: var(--surface-3); border-radius: 2px; overflow: hidden; }
 .book-progress .bar > div { height: 100%; background: var(--accent); }
@@ -950,6 +956,7 @@ body.has-now-playing .page { padding-bottom: 110px; }
 @media (max-width: 760px) {
   .audio-hero { grid-template-columns: 1fr; justify-items: start; gap: 20px; }
   .audio-hero .cover { width: min(240px, 70vw); }
+  .audio-hero .overview { max-height: calc(1.55em * 12); }
   body.has-now-playing .page { padding-bottom: 96px; }
   .now-playing { height: 68px; grid-template-columns: 1fr auto auto; gap: 4px; padding: 0 8px 0 10px; }
   .now-playing-progress { display: block; }

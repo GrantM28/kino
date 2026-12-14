@@ -9,6 +9,7 @@ import { clockTime, useAudioPlayer } from '../components/AudioPlayer';
 import { AudioMenu } from '../components/AudioMenu';
 import { Row } from '../components/Cards';
 import { Icon } from '../components/Icon';
+import { Overview } from '../components/Overview';
 import { Link } from '../router';
 
 const progressPercent = (book: Book) => (book.progress && book.duration ? (book.progress.finished ? 100 : Math.min(100, (book.progress.position / book.duration) * 100)) : null);
@@ -129,7 +130,7 @@ export function BookPage({ id, isAdmin }: { id: number; isAdmin: boolean }) {
               : <button onClick={() => void mark(true)}><Icon name="check" size={16} /> Mark as finished</button>}
             {isAdmin && <AudioMenu kind="book" id={book.id} title={book.title} by={book.author} onChanged={() => void api.book(book.id).then(setBook)} />}
           </div>
-          {book.overview && <p className="overview">{book.overview}</p>}
+          {book.overview && <Overview text={book.overview} />}
           {book.genres.length > 0 && <p className="muted small">{book.genres.join(' · ')}</p>}
         </div>
       </header>

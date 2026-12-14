@@ -8,6 +8,7 @@ import { createPortal } from 'react-dom';
 import { addedLabel, api, clock, episodeCode, qualityClass, type Item, type ItemDetail, type MatchCandidate, runtime, type User } from '../api';
 import { PosterCard, Row } from '../components/Cards';
 import { Icon } from '../components/Icon';
+import { Overview } from '../components/Overview';
 import { MediaInfoDialog } from '../components/MediaInfo';
 import { ImagesEditor, MetadataEditor, SubtitlesDialog, type TitleAction, TitleMenu } from '../components/TitleMenu';
 import { TabStrip } from '../components/TabStrip';
@@ -229,7 +230,7 @@ export function DetailPage({ id, user }: { id: number; user: User }) {
             <div className="genre-chips">{item.genres.map(genre => <Link key={genre} to={`/search?genre=${encodeURIComponent(genre)}`} className="chip">{genre}</Link>)}</div>
           )}
           {detail.tagline && item.kind !== 'episode' && <p className="tagline">{detail.tagline}</p>}
-          {item.overview && <p className="overview">{item.overview}</p>}
+          {item.overview && <Overview text={item.overview} />}
           <div className="actions">
             {item.kind === 'show' ? (
               nextUp && <Link to={`/watch/${nextUp.id}`} className="button primary"><Icon name="play" size={18} /> {nextUp.progress?.position ? 'Resume' : 'Play'} {episodeCode(nextUp)}</Link>
