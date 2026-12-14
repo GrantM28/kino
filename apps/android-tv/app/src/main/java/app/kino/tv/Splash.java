@@ -29,10 +29,14 @@ import android.widget.TextView;
  * the screen, then fades away to reveal the main screen.
  */
 final class Splash extends FrameLayout {
-    /** The intro plays in full before the logo opens out, even when Kino is already there. */
-    private static final long INTRO_MS = 1450;
+    /**
+     * The intro plays in full, and the finished logo holds for a moment, before
+     * it opens out, even when Kino is already there. The last letter lands at
+     * about 2.3 s.
+     */
+    private static final long INTRO_MS = 3000;
     /** If Kino takes longer than this, the splash gets out of the way anyway. */
-    private static final long LONGEST_MS = 9000;
+    private static final long LONGEST_MS = 12000;
 
     private final Handler main = new Handler(Looper.getMainLooper());
     private final FrameLayout logo;
@@ -100,7 +104,7 @@ final class Splash extends FrameLayout {
             float offscreen = -(logo.getLeft() + logo.getWidth() + getWidth() * 0.1f);
             logo.setTranslationX(offscreen);
             logo.setAlpha(1f);
-            logo.animate().translationX(0f).setDuration(650).setInterpolator(new OvershootInterpolator(1.1f)).start();
+            logo.animate().translationX(0f).setDuration(1000).setInterpolator(new OvershootInterpolator(1.0f)).start();
 
             // 2. The letters tumble in, one after another.
             for (int index = 0; index < letters.length; index++) {
@@ -108,7 +112,7 @@ final class Splash extends FrameLayout {
                 letter.setTranslationY(-dp(170));
                 letter.setRotation(-220f);
                 letter.animate().alpha(1f).translationY(0f).rotation(0f)
-                        .setStartDelay(480 + index * 110L).setDuration(540)
+                        .setStartDelay(800 + index * 220L).setDuration(800)
                         .setInterpolator(new OvershootInterpolator(1.6f)).start();
             }
         });
@@ -133,24 +137,24 @@ final class Splash extends FrameLayout {
             return;
         }
         // 3. The letters and the play mark get out of the way…
-        for (TextView letter : letters) letter.animate().alpha(0f).translationX(dp(30)).setStartDelay(0).setDuration(180).start();
-        play.animate().alpha(0f).setDuration(160).start();
+        for (TextView letter : letters) letter.animate().alpha(0f).translationX(dp(30)).setStartDelay(0).setDuration(300).start();
+        play.animate().alpha(0f).setDuration(280).start();
 
         // …the logo pops, then grows from where it is until it covers the whole screen…
         float centerX = logo.getX() + ((View) logo.getParent()).getX() + logo.getWidth() / 2f;
         float centerY = logo.getY() + ((View) logo.getParent()).getY() + logo.getHeight() / 2f;
         float reach = Math.max(Math.max(centerX, getWidth() - centerX), Math.max(centerY, getHeight() - centerY));
         float cover = (reach * 2.3f) / logo.getWidth();
-        logo.animate().scaleX(0.86f).scaleY(0.86f).setDuration(110).setInterpolator(new DecelerateInterpolator())
+        logo.animate().scaleX(0.86f).scaleY(0.86f).setDuration(220).setInterpolator(new DecelerateInterpolator())
                 .setListener(new AnimatorListenerAdapter() {
                     @Override
                     public void onAnimationEnd(Animator animation) {
                         logo.animate().setListener(null);
-                        logo.animate().scaleX(cover).scaleY(cover).setDuration(560).setInterpolator(new AccelerateInterpolator(1.7f))
+                        logo.animate().scaleX(cover).scaleY(cover).setDuration(900).setInterpolator(new AccelerateInterpolator(1.7f))
                                 .withEndAction(() -> {
                                     // …and the yellow screen fades into Kino.
                                     setBackgroundColor(getContext().getColor(R.color.accent));
-                                    animate().alpha(0f).setDuration(320).setInterpolator(new DecelerateInterpolator()).withEndAction(Splash.this::remove).start();
+                                    animate().alpha(0f).setDuration(500).setInterpolator(new DecelerateInterpolator()).withEndAction(Splash.this::remove).start();
                                 }).start();
                     }
                 }).start();

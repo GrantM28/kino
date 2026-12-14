@@ -113,6 +113,8 @@ function candidates(): HTMLElement[] {
  * up and down until it has scrolled to that end.
  */
 function keepsKey(element: Element | null, direction: Direction): boolean {
+  // A text box not yet opened with OK is just a stop on the way: the arrows move on.
+  if ((element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement) && 'tvHeld' in element.dataset) return false;
   if (element instanceof HTMLTextAreaElement) return true;
   if (element instanceof HTMLElement && element.classList.contains('overview-scrolls')) {
     if (direction === 'down') return element.scrollTop + element.clientHeight < element.scrollHeight - 2;
@@ -287,14 +289,62 @@ function keepAwakeWhilePlaying(): void {
 }
 
 /** Turns TV mode on when it applies and starts listening for the remote. */
+/** Input types a remote can't type into; landing on these opens no keyboard anyway. */
+const NOT_TYPED = new Set(['checkbox', 'radio', 'range', 'button', 'submit', 'reset', 'color', 'file', 'image']);
+
+function typedField(element: EventTarget | null): element is HTMLInputElement | HTMLTextAreaElement {
+  return (element instanceof HTMLInputElement && !NOT_TYPED.has(element.type)) || element instanceof HTMLTextAreaElement;
+}
+
+/**
+ * On a TV, an on-screen keyboard covers half the screen. So a text box that gets
+ * focus by itself (on page load, or moving onto it with the arrows) is held
+ * read-only, which keeps the keyboard closed; OK on it lets it take typing and
+ * opens the keyboard.
+ */
+/** True while OK is opening a text box, so the focus that opens the keyboard isn't held again. */
+let opening = false;
+
+function holdKeyboard(event: FocusEvent): void {
+  const field = event.target;
+  if (opening || !tvMode() || !typedField(field) || field.readOnly) return;
+  field.readOnly = true;
+  field.dataset.tvHeld = '';
+  field.addEventListener('blur', () => releaseField(field), { once: true });
+}
+
+function releaseField(field: HTMLInputElement | HTMLTextAreaElement): void {
+  if (!('tvHeld' in field.dataset)) return;
+  delete field.dataset.tvHeld;
+  field.readOnly = false;
+}
+
+/** OK on a held text box: let it take typing, and focus it again so the keyboard opens. */
+function openKeyboard(event: KeyboardEvent): void {
+  const field = event.target;
+  if (event.key !== 'Enter' || !typedField(field) || !('tvHeld' in field.dataset)) return;
+  event.preventDefault();
+  event.stopImmediatePropagation();
+  releaseField(field);
+  opening = true;
+  try {
+    field.blur();
+    field.focus();
+  } finally {
+    opening = false;
+  }
+}
+
 export function setUpRemote(): void {
   // The TV app hands its Back button to the page first; false means leave the app.
   (window as unknown as { kinoBack?: () => boolean }).kinoBack = goBack;
   keepAwakeWhilePlaying();
   document.documentElement.classList.toggle('tv', tvMode());
   // Capture, so this runs before the page's own handlers and they can see it was used.
+  window.addEventListener('keydown', openKeyboard, true);
   window.addEventListener('keydown', onKey, true);
   window.addEventListener('focusin', rememberFocus, true);
+  window.addEventListener('focusin', holdKeyboard, true);
   let pending = 0;
   new MutationObserver(() => {
     if (!tvMode() || pending) return;
