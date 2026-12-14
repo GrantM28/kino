@@ -342,7 +342,7 @@ label input, label select { width: 100%; color: var(--text); font-weight: 400; f
 .detail-info { display: grid; gap: 14px; }
 .detail-info h1 { font-size: clamp(2.2rem, 5vw, 4.2rem); font-weight: 900; letter-spacing: -0.04em; line-height: 0.95; }
 .meta { display: flex; gap: 8px 14px; flex-wrap: wrap; align-items: center; color: var(--text-soft); font-weight: 600; font-size: 0.9rem; font-variant-numeric: tabular-nums; }
-.overview { max-width: 760px; line-height: 1.65; color: var(--text-soft); font-size: 1rem; white-space: pre-line; max-height: calc(1.65em * 7); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.overview { max-width: 760px; line-height: 1.65; color: var(--text-soft); font-size: 1rem; white-space: pre-line; max-height: calc(1.65em * 7); overflow-y: auto; overscroll-behavior: contain; }
 /* A long description scrolls in its own box; the fade says there is more below. */
 .overview-scrolls { padding-right: 10px; border-radius: 4px; }
 .overview-scrolls:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
@@ -788,22 +788,23 @@ details summary { cursor: pointer; color: var(--muted); }
 }
 
 /*
- * Sideways scrollbars on rows and cast lists: a thin rounded bar in the
- * theme's colors, quiet until the row is hovered, accent while dragged.
- * The track stops at the page margins rather than running edge to edge.
+ * Scrollbars on rows, cast lists and long descriptions: a thin rounded bar
+ * in the theme's colors, quiet until hovered, accent while dragged.
+ * A row's track stops at the page margins rather than running edge to edge.
  */
 .row-scroll::-webkit-scrollbar, .cast ul::-webkit-scrollbar { height: 6px; }
-.row-scroll::-webkit-scrollbar-track, .cast ul::-webkit-scrollbar-track { background: var(--line); border-radius: 3px; }
+.overview::-webkit-scrollbar { width: 6px; }
+.row-scroll::-webkit-scrollbar-track, .cast ul::-webkit-scrollbar-track, .overview::-webkit-scrollbar-track { background: var(--line); border-radius: 3px; }
 .row-scroll::-webkit-scrollbar-track { margin: 0 4vw; }
-.row-scroll::-webkit-scrollbar-thumb, .cast ul::-webkit-scrollbar-thumb { background: var(--line-strong); border-radius: 3px; }
-.row-scroll:hover::-webkit-scrollbar-thumb, .cast ul:hover::-webkit-scrollbar-thumb { background: var(--muted); }
-.row-scroll::-webkit-scrollbar-thumb:hover, .cast ul::-webkit-scrollbar-thumb:hover,
-.row-scroll::-webkit-scrollbar-thumb:active, .cast ul::-webkit-scrollbar-thumb:active { background: var(--accent); }
-.row-scroll::-webkit-scrollbar-button, .cast ul::-webkit-scrollbar-button { display: none; }
+.row-scroll::-webkit-scrollbar-thumb, .cast ul::-webkit-scrollbar-thumb, .overview::-webkit-scrollbar-thumb { background: var(--line-strong); border-radius: 3px; }
+.row-scroll:hover::-webkit-scrollbar-thumb, .cast ul:hover::-webkit-scrollbar-thumb, .overview:hover::-webkit-scrollbar-thumb { background: var(--muted); }
+.row-scroll::-webkit-scrollbar-thumb:hover, .cast ul::-webkit-scrollbar-thumb:hover, .overview::-webkit-scrollbar-thumb:hover,
+.row-scroll::-webkit-scrollbar-thumb:active, .cast ul::-webkit-scrollbar-thumb:active, .overview::-webkit-scrollbar-thumb:active { background: var(--accent); }
+.row-scroll::-webkit-scrollbar-button, .cast ul::-webkit-scrollbar-button, .overview::-webkit-scrollbar-button { display: none; }
 /* Firefox has only a width and two colors. */
 @supports not selector(::-webkit-scrollbar) {
-  .row-scroll, .cast ul { scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; }
-  .row-scroll:hover, .cast ul:hover { scrollbar-color: var(--muted) transparent; }
+  .row-scroll, .cast ul, .overview { scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; }
+  .row-scroll:hover, .cast ul:hover, .overview:hover { scrollbar-color: var(--muted) transparent; }
 }
 
 /* ---- Title page: Favorite, the ⋯ menu, logos -------------------------------- */
