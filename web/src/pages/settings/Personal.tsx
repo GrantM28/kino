@@ -3,7 +3,7 @@ import { useState } from 'react';
 import type { HomeRow, Preferences, Quality, Theme } from '../../api';
 import { Row, Section, Switch } from '../../components/Sheet';
 import { ACCENTS, DEFAULT_PREFERENCES, usePreferences } from '../../prefs';
-import { isTvBrowser, setTvSetting, type TvSetting, tvSetting } from '../../remote';
+import { isTvBrowser, setTvSetting, type TvSetting, tvApp, tvSetting } from '../../remote';
 
 const THEMES: { id: Theme; name: string; colors: [string, string, string] }[] = [
   { id: 'midnight', name: 'Midnight', colors: ['#0b0b0c', '#1b1b1e', '#f4f4f5'] },
@@ -90,6 +90,7 @@ export function AppearanceSettings() {
           <Switch label="Reduce motion" checked={preferences.reduceMotion} onChange={reduceMotion => set({ reduceMotion })} />
         </Row>
         <TvModeRow />
+        <TvAppRow />
       </Section>
 
       <Section title="Home" aside={<button className="link-button" onClick={() => set({ homeRows: DEFAULT_PREFERENCES.homeRows })}>Reset order</button>}>
@@ -168,6 +169,17 @@ function TvModeRow() {
         <option value="on">On</option>
         <option value="off">Off</option>
       </select>
+    </Row>
+  );
+}
+
+/** In the Kino app for Android TV: which server it connects to, and a way to pick another. */
+function TvAppRow() {
+  const app = tvApp();
+  if (!app) return null;
+  return (
+    <Row label="Kino for Android TV" note={`Version ${app.version()}, connected to ${app.server()}.`}>
+      <button onClick={() => app.changeServer()}>Change server</button>
     </Row>
   );
 }

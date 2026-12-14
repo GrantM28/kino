@@ -1,0 +1,30 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'app.kino.tv'
+    compileSdk 37
+
+    defaultConfig {
+        applicationId 'app.kino.tv'
+        // Android 7.0: older TVs' WebViews can't run the web app.
+        minSdk 24
+        targetSdk 37
+        versionCode 1
+        versionName '0.9.0'
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            // Signed with the debug key so a build can be sideloaded as-is; see the README to sign your own.
+            signingConfig signingConfigs.debug
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
