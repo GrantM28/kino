@@ -490,6 +490,23 @@ a.cast-link:hover strong { color: var(--accent); }
 .subtitle-actions { display: flex; gap: 6px; padding: 6px 8px 2px; }
 .popover .subtitle-action { flex: 1; justify-content: center; padding: 8px; background: rgba(255, 255, 255, 0.08); gap: 6px; }
 .popover .subtitle-action svg { position: static; }
+.popover .popover-value { margin-left: auto; padding-left: 18px; display: inline-flex; align-items: center; gap: 4px; color: rgba(255, 255, 255, 0.55); font-weight: 500; }
+.popover .popover-value svg { position: static; color: inherit; }
+.popover.player-more { min-width: 260px; }
+.popover button.popover-back { padding-left: 34px; font-size: 0.68rem; text-transform: uppercase; letter-spacing: 0.14em; color: rgba(255, 255, 255, 0.6); font-weight: 800; border-bottom: 1px solid rgba(255, 255, 255, 0.1); margin-bottom: 4px; }
+.popover button.popover-back svg { color: rgba(255, 255, 255, 0.6); }
+/* Playback stats: stays up with the controls hidden, so it can be read while the video plays. */
+.playback-stats { position: absolute; top: 84px; left: 24px; z-index: 6; width: min(380px, calc(100vw - 48px)); background: rgba(0, 0, 0, 0.78); border: 1px solid rgba(255, 255, 255, 0.16); color: #fff; font-size: 0.8rem; padding: 10px 14px 12px; }
+.playback-stats-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
+.playback-stats-head strong { font-size: 0.68rem; text-transform: uppercase; letter-spacing: 0.14em; }
+.playback-stats-head .icon-button { padding: 4px; color: #fff; }
+.playback-stats dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 14px; margin: 0; }
+.playback-stats dt { color: rgba(255, 255, 255, 0.55); white-space: nowrap; }
+.playback-stats dd { margin: 0; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.playback-stats dd.good { color: #6fdc8c; }
+.playback-stats dd.bad { color: #ff8a8a; }
+.playback-stats-tip { margin: 10px 0 0; color: rgba(255, 255, 255, 0.75); line-height: 1.4; }
+@media (max-width: 720px) { .playback-stats { top: 70px; left: 12px; font-size: 0.74rem; } }
 .popover-note { padding: 8px 12px 6px; font-size: 0.76rem; color: rgba(255, 255, 255, 0.5); border-top: 1px solid rgba(255, 255, 255, 0.1); margin-top: 4px; }
 .big-play { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); width: 84px; height: 84px; border-radius: 0; background: var(--accent); color: var(--accent-ink); border: none; }
 .big-play:hover { background: #fff; color: #000; }
