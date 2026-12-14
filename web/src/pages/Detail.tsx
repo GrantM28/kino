@@ -87,7 +87,7 @@ function FixMatch({ item, onClose, onMatched }: { item: Item; onClose: () => voi
           {results?.map(candidate => (
             <li key={`${candidate.source}:${candidate.id}`}>
               <button disabled={busy} onClick={() => choose(candidate)}>
-                <span><strong>{candidate.title}</strong> {candidate.year && <span className="muted">({candidate.year})</span>} <span className="pill">{candidate.sourceLabel}</span></span>
+                <span><strong>{candidate.title}</strong> {candidate.year && <span className="muted">({candidate.year})</span>} <span className="pill">{candidate.sourceLabel}</span>{candidate.alsoOn?.map(other => <span key={other.source} className="pill">{other.sourceLabel}</span>)}</span>
                 {candidate.overview && <span className="muted small">{candidate.overview}</span>}
               </button>
             </li>

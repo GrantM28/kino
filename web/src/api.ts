@@ -118,6 +118,8 @@ export interface MatchCandidate {
   title: string;
   year: number | null;
   overview: string;
+  /** The same title found on other sources. */
+  alsoOn?: { source: string; id: string; sourceLabel: string }[];
 }
 
 export interface ScanResult {
