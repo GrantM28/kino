@@ -325,6 +325,11 @@ label input, label select { width: 100%; color: var(--text); font-weight: 400; f
 .play-overlay::before { content: ''; position: absolute; width: 48px; height: 48px; background: var(--accent); }
 .play-overlay svg { position: relative; color: var(--accent-ink); }
 .wide-card:hover .play-overlay, .episode-still:hover .play-overlay { opacity: 1; }
+/* Live TV on Home: the channel's logo on a plain panel, a Live tag, and how far into the programme. */
+.live-still { display: grid; place-items: center; background: var(--surface-2); }
+.wide-card .live-still img { width: 56%; height: 56%; object-fit: contain; }
+.live-still-name { padding: 0 16px; font-weight: 800; font-size: 1.1rem; text-align: center; }
+.live-badge { position: absolute; top: 8px; left: 8px; padding: 2px 7px; border-radius: 4px; background: #e5162b; color: #fff; font-size: 0.68rem; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; }
 
 /* ---- Detail ---------------------------------------------------------------------- */
 
