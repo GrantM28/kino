@@ -275,6 +275,12 @@ public class MainActivity extends Activity {
         field.setHintTextColor(color(R.color.muted));
         field.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
         field.setImeOptions(EditorInfo.IME_ACTION_GO);
+        // On a TV the keyboard covers half the screen: it opens only when OK is pressed on the field.
+        field.setShowSoftInputOnFocus(false);
+        field.setOnClickListener(view -> {
+            InputMethodManager keyboard = getSystemService(InputMethodManager.class);
+            if (keyboard != null) keyboard.showSoftInput(view, InputMethodManager.SHOW_IMPLICIT);
+        });
         if (current != null) field.setText(current.replaceFirst("^http://", ""));
         box.addView(field, new LinearLayout.LayoutParams(dp(640), ViewGroup.LayoutParams.WRAP_CONTENT));
 
