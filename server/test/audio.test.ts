@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { albumTitle, groupBooks, mainArtist, parseAlbumFolder, parseAudioProbe, parseTrackName, playsNatively } from '../src/audio.ts';
+import { albumTitle, folderCover, groupBooks, mainArtist, parseAlbumFolder, parseAudioProbe, parseTrackName, playsNatively } from '../src/audio.ts';
 import type { User } from '../src/auth.ts';
 import { openDatabase } from '../src/db.ts';
 import { LibraryManager } from '../src/libraries.ts';
@@ -240,4 +240,15 @@ test('guests are folded into the album artist, and tagger placeholders become Si
   assert.equal(albumTitle('[standalone recordings]'), 'Singles');
   assert.equal(albumTitle('[non-album tracks]'), 'Singles');
   assert.equal(albumTitle('Graduation'), 'Graduation');
+});
+
+test('a cover is found by its usual name, by the book or album name, or as the only picture', () => {
+  const dir = path.join('/books', 'Lightlark');
+  const images = new Map([[dir, ['back.jpg', 'Lightlark.jpg']], ['/one', ['scan.png']], ['/many', ['a.jpg', 'Front Cover.jpg']], ['/shared', ['Lightlark.jpg', 'Nightbane.jpg', 'cover.jpg']]]);
+  assert.equal(folderCover(images, dir, ['Lightlark']), path.join(dir, 'Lightlark.jpg'));
+  assert.equal(folderCover(images, dir, []), null, 'two unnamed pictures: no guess');
+  assert.equal(folderCover(images, '/one'), path.join('/one', 'scan.png'));
+  assert.equal(folderCover(images, '/many'), path.join('/many', 'Front Cover.jpg'));
+  assert.equal(folderCover(images, '/shared', ['Nightbane'], true), path.join('/shared', 'Nightbane.jpg'), 'a single-file book takes the picture named like it');
+  assert.equal(folderCover(images, '/shared', ['Crowntide'], true), null, "and not another book's cover.jpg");
 });

@@ -427,7 +427,7 @@ const MIGRATIONS: string[] = [
   CREATE INDEX recordings_time ON recordings(status, start);
   CREATE UNIQUE INDEX recordings_slot ON recordings(channel_id, start) WHERE status IN ('scheduled', 'recording');
   `,
-  // 19: music read before featured artists were folded into the main artist, and
+  // 19: missing covers are looked for again, and music read before featured artists were folded into the main artist, and
   // before tagger placeholders became Singles, is read again on the next scan.
   `
   UPDATE tracks SET mtime = -1 WHERE album_id IN (
@@ -435,6 +435,9 @@ const MIGRATIONS: string[] = [
     WHERE r.name LIKE '% feat.%' OR r.name LIKE '% feat %' OR r.name LIKE '% ft.%' OR r.name LIKE '% ft %' OR r.name LIKE '% featuring %'
       OR a.title LIKE '[standalone recording%' OR a.title LIKE '[non-album track%' OR a.title LIKE '[unknown%'
   );
+  -- Covers are looked for once; more picture names are recognised now, so look again.
+  UPDATE albums SET cover = NULL WHERE cover = '';
+  UPDATE books SET cover = NULL WHERE cover = '';
   `,
 ];
 

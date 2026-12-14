@@ -64,7 +64,7 @@ export function MusicLibrary({ library }: { library: Library }) {
           ))}
         </nav>
       </div>
-      {library.scanning && <p className="muted">Scanning this library… new music will appear when you reload.</p>}
+      {library.scanning && <p className="muted scan-note">Scanning this library… new music will appear when you reload.</p>}
       {error ? <p className="error">{error}</p> : !data ? <div className="spinner" /> : !data.albums.length ? <p className="muted">No music found in this folder yet.</p> : (
         <>
           {tab === 'albums' && !needle && data.recent.length > 0 && (

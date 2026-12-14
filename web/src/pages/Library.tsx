@@ -206,7 +206,7 @@ export function LibraryPage({ id }: { id: number }) {
           ))}
         </nav>
       </div>
-      {library?.scanning && <p className="muted">Scanning this library… new titles will appear when you reload.</p>}
+      {library?.scanning && <p className="muted scan-note">Scanning this library… new titles will appear when you reload.</p>}
       {!library ? <div className="spinner" /> : tab === 'discover' && <DiscoverTab id={id} />}
       {needsAll && (error ? <p className="error">{error}</p> : !items ? <div className="spinner" /> : <Grid items={items} empty="No titles found in this folder yet." />)}
     </>

@@ -65,9 +65,10 @@ function libraryScope(user: User, alias: string): string {
 }
 
 const art = (name: string | null) => (name ? `/api/audio-art/${encodeURIComponent(name)}` : null);
+/** Genres as stored, leaving out ones that say nothing ("Audiobook" on an audiobook). */
 const genres = (value: string | null): string[] => {
   try {
-    return value ? (JSON.parse(value) as string[]) : [];
+    return value ? (JSON.parse(value) as string[]).filter(genre => !/^(audio ?books?|spoken( word)?|other|unknown)$/i.test(genre.trim())) : [];
   } catch {
     return [];
   }
