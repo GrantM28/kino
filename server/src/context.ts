@@ -23,6 +23,7 @@ import type { KeyframeIndex } from './keyframes.ts';
 import type { MarkerService } from './markers.ts';
 import type { Transcoder } from './transcode.ts';
 import type { TrickplayService } from './trickplay.ts';
+import { Viewers } from './viewers.ts';
 
 export interface PendingTwoFactor {
   userId: number;
@@ -43,6 +44,8 @@ export interface Context {
   markers: MarkerService;
   /** Online rankings (trending, popular, top rated) for the library Discover tabs. */
   charts: Charts;
+  /** Who is watching right now, and what an admin asked of their players. */
+  viewers: Viewers;
   /** Settings an admin changes in the web app, such as API keys. */
   settings: ServerSettings;
   openSubtitles: OpenSubtitles;
@@ -90,6 +93,7 @@ export function createContext(parts: Pick<Context, 'db' | 'config' | 'router' | 
   const context: Context = {
     ...parts,
     charts: new Charts(parts.metadata),
+    viewers: new Viewers(),
     loginByIp: new RateLimiter(10, 15 * 60_000),
     loginByUser: new RateLimiter(20, 15 * 60_000),
     pendingTwoFactor: new Map(),

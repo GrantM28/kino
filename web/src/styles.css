@@ -511,6 +511,11 @@ a.cast-link:hover strong { color: var(--accent); }
 .big-play { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); width: 84px; height: 84px; border-radius: 0; background: var(--accent); color: var(--accent-ink); border: none; }
 .big-play:hover { background: #fff; color: #000; }
 .player-spinner { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; }
+.player-stopped { position: absolute; inset: 0; z-index: 8; display: grid; place-items: center; background: rgba(0, 0, 0, 0.88); cursor: default; }
+.player-stopped > div { max-width: min(520px, 90vw); display: grid; gap: 10px; justify-items: start; background: #0d0d0d; border: 1px solid rgba(255, 255, 255, 0.18); border-top: 3px solid var(--accent); padding: 24px 26px; }
+.player-stopped h2 { margin: 0; font-size: 1.3rem; }
+.player-stopped p { margin: 0; color: rgba(255, 255, 255, 0.75); }
+.player-stopped blockquote { margin: 4px 0 6px; padding-left: 12px; border-left: 3px solid rgba(255, 255, 255, 0.3); white-space: pre-wrap; overflow-wrap: anywhere; }
 .player-notice { position: absolute; top: 72px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; max-width: min(620px, 90vw); background: #0d0d0d; border: 1px solid rgba(255, 255, 255, 0.18); border-left: 3px solid var(--accent); padding: 10px 8px 10px 14px; animation: fade 0.15s; z-index: 2; }
 .player-notice .icon-button { color: #fff; }
 /* The panel sits beside the controls rather than over them. */
@@ -781,6 +786,15 @@ details summary { cursor: pointer; color: var(--muted); }
 .dash-list li:last-child { border-bottom: 0; padding-bottom: 0; }
 .dash-list-main { display: grid; gap: 3px; min-width: 0; flex: 1; }
 .dash-list-main strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.now-playing li { align-items: flex-start; }
+.viewer-side { display: grid; justify-items: end; gap: 8px; flex: none; }
+.viewer-actions { display: flex; gap: 12px; }
+.viewer-actions .link-button { padding: 0; font-weight: 700; font-size: 0.82rem; }
+.viewer-actions .link-button.danger { color: var(--danger, #ff6b6b); }
+.viewer-actions .link-button:disabled { opacity: 0.4; cursor: not-allowed; text-decoration: none; }
+.viewer-form { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 6px; }
+.viewer-form input { flex: 1 1 220px; min-width: 0; }
+@media (max-width: 720px) { .now-playing li { flex-direction: column; } .viewer-side { justify-items: start; } }
 .dash-lookup { display: grid; gap: 4px; min-width: 160px; }
 
 /* Library tabs */

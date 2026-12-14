@@ -25,7 +25,7 @@
  */
 import type Hls from 'hls.js';
 import { type FormEvent, type MouseEvent as ReactMouseEvent, useCallback, useEffect, useRef, useState } from 'react';
-import { api, clock, episodeCode, type ItemDetail, type PlaybackInfo, qualityClass, type Quality, type RoomState, type TrickplayManifest } from '../api';
+import { api, clock, episodeCode, type ItemDetail, type PlaybackInfo, type PlayerCommand, qualityClass, type Quality, type RoomState, type TrickplayManifest } from '../api';
 import { detectCapabilities } from '../capabilities';
 import { Avatar } from '../components/Avatar';
 import { Icon } from '../components/Icon';
@@ -38,6 +38,11 @@ import { roomFromLocation, roomPosition, type RoomView, useRoom } from '../room'
 import { navigate } from '../router';
 
 const SAVE_EVERY_MS = 10_000;
+
+/** An id for this open player, so an admin's stop or message reaches this one and not the same person's other devices. */
+function newPlayerId(): string {
+  return Array.from({ length: 4 }, () => Math.random().toString(36).slice(2, 10).padEnd(8, '0')).join('-');
+}
 const UP_NEXT_SECONDS = 10;
 const HIDE_CONTROLS_MS = 3000;
 const QUALITY_LABELS: Record<Quality, string> = { auto: 'Auto', original: 'Original', '1080p': '1080p', '720p': '720p', '480p': '480p' };
@@ -203,6 +208,10 @@ export function PlayerPage({ id, isAdmin }: { id: number; isAdmin: boolean }) {
   const [buffered, setBuffered] = useState(0);
   const [volume, setVolume] = useState(() => Number(localStorage.getItem('kino-volume') ?? 1));
   const [muted, setMuted] = useState(false);
+  const playerIdRef = useRef(newPlayerId());
+  /** An admin stopped this playback; the player shows who and why. */
+  const [stopped, setStopped] = useState<PlayerCommand | null>(null);
+  const stoppedRef = useRef(false);
   /** The browser wouldn't start the video with sound, so it started muted; one click turns the sound on. */
   const [soundBlocked, setSoundBlocked] = useState(false);
   /** Whether the next stream to load should start by itself: the first one, outside a room. */
@@ -428,10 +437,39 @@ export function PlayerPage({ id, isAdmin }: { id: number; isAdmin: boolean }) {
 
   const save = useCallback(() => {
     const element = video.current;
-    if (!element?.currentTime) return;
+    if (!element?.currentTime || stoppedRef.current) return;
     lastSaved.current = Date.now();
-    void api.saveProgress(id, element.currentTime, Number.isFinite(element.duration) ? element.duration : null).catch(() => {});
+    void api.saveProgress(id, element.currentTime, Number.isFinite(element.duration) ? element.duration : null, {
+      player: playerIdRef.current,
+      paused: element.paused,
+      stream: playbackRef.current?.sessionId ?? null,
+    }).then(reply => {
+      const command = reply.command;
+      if (!command) return;
+      if (command.kind === 'message') {
+        setNotice(`${command.from}: ${command.text}`);
+        return;
+      }
+      // Stopped by an admin: let go of the stream, and say so.
+      stoppedRef.current = true;
+      setStopped(command);
+      const current = video.current;
+      hls.current?.destroy();
+      hls.current = null;
+      if (current) {
+        current.pause();
+        current.removeAttribute('src');
+        current.load();
+      }
+    }, () => {});
   }, [id]);
+  // Paused players still report, so the dashboard keeps them and a stop or message still arrives.
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      if (video.current?.paused && !video.current.ended && Date.now() - lastSaved.current > SAVE_EVERY_MS) save();
+    }, 2000);
+    return () => window.clearInterval(timer);
+  }, [save]);
 
   // ---- Watching together ----------------------------------------------------------------
 
@@ -826,6 +864,16 @@ export function PlayerPage({ id, isAdmin }: { id: number; isAdmin: boolean }) {
       </video>
 
       {waiting && playing && <div className="player-spinner"><div className="spinner" /></div>}
+      {stopped && (
+        <div className="player-stopped" role="alertdialog" aria-label="Playback stopped">
+          <div>
+            <h2>Playback stopped</h2>
+            <p>{stopped.from} stopped this playback.</p>
+            {stopped.text && <blockquote>{stopped.text}</blockquote>}
+            <button className="primary" onClick={exit} autoFocus>OK</button>
+          </div>
+        </div>
+      )}
       {notice && (
         <div className="player-notice" role="alert">
           <Icon name="info" size={18} /> <span>{notice}</span>

@@ -48,7 +48,31 @@ test('someone watching appears under now playing, and leaves it once finished', 
   await viewer.call('PUT', `/api/items/${heat}/progress`, { position: 120, duration: 6000 });
   let { data } = await admin.call('GET', '/api/admin/dashboard');
   assert.deepEqual(data.playing.map((one: { username: string; title: string; method: string }) => [one.username, one.title, one.method]), [['viewer', 'Heat', 'direct']]);
+  // Counted as watched, but still on screen during the credits.
   await viewer.call('PUT', `/api/items/${heat}/progress`, { position: 5990, duration: 6000 });
   ({ data } = await admin.call('GET', '/api/admin/dashboard'));
+  assert.equal(data.playing.length, 1);
+  await viewer.call('PUT', `/api/items/${heat}/progress`, { position: 6000, duration: 6000 });
+  ({ data } = await admin.call('GET', '/api/admin/dashboard'));
   assert.deepEqual(data.playing, []);
+});
+
+test('an admin can message a player and stop it; the player gets it with its next report', async () => {
+  const player = 'testplay-0001';
+  await viewer.call('PUT', `/api/items/${heat}/progress`, { position: 300, duration: 6000, player, paused: true });
+  let { data } = await admin.call('GET', '/api/admin/dashboard');
+  const listed = data.playing.find((one: { player: string | null }) => one.player === player);
+  assert.equal(listed.paused, true);
+
+  assert.equal((await viewer.call('POST', `/api/admin/playing/${player}`, { action: 'stop', text: '' })).status, 403, 'only admins');
+  assert.equal((await admin.call('POST', `/api/admin/playing/${player}`, { action: 'message', text: 'Hello' })).status, 200);
+  ({ data } = await viewer.call('PUT', `/api/items/${heat}/progress`, { position: 310, duration: 6000, player }));
+  assert.deepEqual(data.command, { kind: 'message', text: 'Hello', from: 'owner' });
+
+  assert.equal((await admin.call('POST', `/api/admin/playing/${player}`, { action: 'stop', text: 'Bedtime' })).status, 200);
+  ({ data } = await viewer.call('PUT', `/api/items/${heat}/progress`, { position: 320, duration: 6000, player }));
+  assert.deepEqual(data.command, { kind: 'stop', text: 'Bedtime', from: 'owner' });
+  ({ data } = await admin.call('GET', '/api/admin/dashboard'));
+  assert.equal(data.playing.some((one: { player: string | null }) => one.player === player), false);
+  assert.equal((await admin.call('POST', '/api/admin/playing/nobody-here', { action: 'stop', text: '' })).status, 404);
 });

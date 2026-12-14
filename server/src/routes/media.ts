@@ -25,6 +25,7 @@ import { trailerFile, trailersOf } from '../trailers.ts';
 import { discoverRows } from '../discover.ts';
 import { recommend, seasonal, viewingHistory } from '../recommend.ts';
 import { OpenSubtitlesError, type SubtitleTarget } from '../opensubtitles.ts';
+import { describeClient, playerId, streamId } from '../viewers.ts';
 
 const QUALITIES: Quality[] = ['auto', 'original', '1080p', '720p', '480p'];
 // How long a first play waits for a file's key frames before re-encoding instead of copying.
@@ -246,7 +247,28 @@ export function mediaRoutes(ctx: Context): void {
     if (!playableFile(db, id)) throw new HttpError(404, 'Not found.');
     requireAccess(user, id);
     saveProgress(db, user.id, id, position, duration);
-    sendJson(res, 200, { ok: true });
+    // Players since 0.9.1 send an id, so the dashboard can tell them apart and send them a stop or a message.
+    const player = playerId(body.player);
+    const key = player ?? `legacy-${user.id}-${id}`;
+    // At the very end the viewing is over; while the credits play it still counts.
+    if (duration && position >= duration - 2) {
+      ctx.viewers.leave(key);
+      sendJson(res, 200, { ok: true, command: null });
+      return;
+    }
+    const command = ctx.viewers.report({
+      player: key,
+      userId: user.id,
+      username: user.username,
+      itemId: id,
+      position,
+      duration,
+      paused: body.paused === true,
+      client: describeClient(req.headers['user-agent']),
+      address: ctx.ip(req),
+      stream: streamId(body.stream),
+    });
+    sendJson(res, 200, { ok: true, command: player ? command : null });
   });
 
   router.add('PUT', '/api/items/:id/watched', async (req, res, params) => {

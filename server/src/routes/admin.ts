@@ -113,28 +113,53 @@ export function adminRoutes(ctx: Context): void {
     sendJson(res, 200, { transcoding: ctx.transcoder.activity(), encoder: ctx.transcoder.describe(), libraryRoots: ctx.config.libraryRoots, metadataSources: ctx.metadata.sources() });
   });
 
+  // Stop someone's playback, or show them a message. The player gets it with its next report, within 10 seconds;
+  // a stop also ends a converted stream on the server at once.
+  router.add('POST', '/api/admin/playing/:player', async (req, res, params) => {
+    const { user } = ctx.requireAdmin(req);
+    const body = await readJson(req);
+    const action = body.action;
+    if (action !== 'stop' && action !== 'message') throw new HttpError(400, 'Unknown action.');
+    const text = typeof body.text === 'string' ? body.text : '';
+    if (action === 'message' && !text.trim()) throw new HttpError(400, 'Write a message first.');
+    const player = params.player ?? '';
+    const viewer = ctx.viewers.get(player);
+    if (!viewer || !ctx.viewers.send(player, { kind: action, text, from: user.username })) throw new HttpError(404, 'That player has closed.');
+    if (action === 'stop' && viewer.stream) ctx.transcoder.stop(viewer.stream, viewer.userId);
+    logEvent(db, action === 'stop' ? 'playback_stopped' : 'playback_messaged', { userId: user.id, detail: `${viewer.username}, item ${viewer.itemId}` });
+    sendJson(res, 200, { ok: true });
+  });
+
   // Everything the dashboard shows in one request, polled every few seconds while it is open.
   router.add('GET', '/api/admin/dashboard', (req, res) => {
     ctx.requireAdmin(req);
     const now = Date.now();
     const converting = ctx.transcoder.activity();
-    // The player saves its place every 10 seconds, so anything saved lately is playing now.
-    const playing = (db.prepare(
-      `SELECT p.user_id, u.username, p.item_id, p.position, p.duration, p.updated_at, i.kind, i.title, i.season, i.episode, s.title AS show_title
-       FROM progress p JOIN users u ON u.id = p.user_id JOIN items i ON i.id = p.item_id LEFT JOIN items s ON s.id = i.parent_id
-       WHERE p.updated_at > ? AND p.watched = 0 ORDER BY p.updated_at DESC LIMIT 50`,
-    ).all(now - 45_000) as { username: string; item_id: number; position: number; duration: number | null; updated_at: number; kind: string; title: string; season: number | null; episode: number | null; show_title: string | null }[]).map(row => {
-      const session = converting.find(one => one.itemId === row.item_id && one.username === row.username);
-      return {
-        username: row.username,
-        itemId: row.item_id,
+    // Each open player reports every 10 seconds, so the list is who is watching now.
+    const titleOf = db.prepare(
+      `SELECT i.kind, i.title, i.season, i.episode, s.title AS show_title FROM items i LEFT JOIN items s ON s.id = i.parent_id WHERE i.id = ?`,
+    );
+    const playing = ctx.viewers.active(now).slice(0, 50).flatMap(viewer => {
+      const row = titleOf.get(viewer.itemId) as { kind: string; title: string; season: number | null; episode: number | null; show_title: string | null } | undefined;
+      if (!row) return [];
+      const session = converting.find(one => one.itemId === viewer.itemId && one.username === viewer.username);
+      return [{
+        // Players from before 0.9.1 have no id of their own and can't take commands.
+        player: viewer.player.startsWith('legacy-') ? null : viewer.player,
+        username: viewer.username,
+        itemId: viewer.itemId,
         title: row.kind === 'episode' && row.show_title ? `${row.show_title} · S${String(row.season ?? 0).padStart(2, '0')}E${String(row.episode ?? 0).padStart(2, '0')} · ${row.title}` : row.title,
-        position: row.position,
-        duration: row.duration,
+        position: viewer.position,
+        duration: viewer.duration,
+        paused: viewer.paused,
+        client: viewer.client,
+        address: viewer.address,
+        startedAt: viewer.startedAt,
+        stopping: ctx.viewers.stopping(viewer.player),
         method: session ? (session.quality.startsWith('Original') ? 'remux' : 'convert') : 'direct',
         quality: session?.quality ?? null,
         reasons: session?.reasons ?? [],
-      };
+      }];
     });
     const libraryStats = (db.prepare(
       `SELECT l.id, l.name, l.kind, l.last_scan_at,
