@@ -1,5 +1,5 @@
 /**
- * The home screen: a rotating featured banner, then the rows the user chose
+ * The home screen: a rotating banner of random titles, then the rows the user chose
  * in Appearance settings, in their chosen order. A brand-new server with no
  * libraries points admins to settings instead.
  */
@@ -36,7 +36,7 @@ function Hero({ items }: { items: Item[] }) {
       <div className="hero-shade">
         <div className="hero-content" key={featured.id}>
           <span className="eyebrow">{featured.kind === 'movie' ? 'Movie' : 'Series'}{featured.year ? ` · ${featured.year}` : ''}</span>
-          <h1>{title}</h1>
+          {featured.logo && featured.kind !== 'episode' ? <h1 className="title-logo"><img src={featured.logo} alt={title} /></h1> : <h1>{title}</h1>}
           {featured.overview && <p className="hero-overview">{featured.overview}</p>}
           <div className="actions">
             {featured.kind === 'show' ? (
@@ -70,7 +70,8 @@ export function HomePage({ user }: { user: User }) {
 
   const featured = useMemo(() => {
     if (!home) return [];
-    const pool = [...home.continueWatching, ...home.recentMovies, ...home.recentShows].filter(item => item.backdrop);
+    // The server picks a fresh random set each visit; an older server sends none.
+    const pool = (home.featured?.length ? home.featured : [...home.continueWatching, ...home.recentMovies, ...home.recentShows]).filter(item => item.backdrop);
     const seen = new Set<number>();
     return pool.filter(item => {
       const key = item.showId ?? item.id;
@@ -107,6 +108,13 @@ export function HomePage({ user }: { user: User }) {
     because: home.because ? (
       <Row key="because" title={`Because you watched ${home.because.basedOn.title}`}>{home.because.items.map(item => <PosterCard key={item.id} item={item} />)}</Row>
     ) : null,
+    recommended: home.recommended ? (
+      <Row key="recommended" title="Recommended for you" note={home.recommended.note}>{home.recommended.items.map(item => <PosterCard key={item.id} item={item} />)}</Row>
+    ) : null,
+    seasonal: home.seasonal ? (
+      <Row key="seasonal" title={home.seasonal.title} note={home.seasonal.note}>{home.seasonal.items.map(item => <PosterCard key={item.id} item={item} />)}</Row>
+    ) : null,
+    favorites: home.favorites?.length ? <Row key="favorites" title="Favorites">{home.favorites.map(item => <PosterCard key={item.id} item={item} />)}</Row> : null,
     mylist: home.myList?.length ? <Row key="mylist" title="My List">{home.myList.map(item => <PosterCard key={item.id} item={item} />)}</Row> : null,
     genres: home.genres?.length ? (
       <section key="genres" className="row">

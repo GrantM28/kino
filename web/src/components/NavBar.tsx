@@ -83,7 +83,7 @@ export function NavBar({ user, onSignedOut, onAddProfile }: { user: User; onSign
     <>
       <Link to="/" className={path === '/' ? 'active' : ''}><Icon name="home" size={17} /> Home</Link>
       {libraries.map(library => (
-        <Link key={library.id} to={`/library/${library.id}`} className={path === `/library/${library.id}` ? 'active' : ''}>
+        <Link key={library.id} to={`/library/${library.id}`} className={path.split('?')[0] === `/library/${library.id}` ? 'active' : ''}>
           <Icon name={library.kind === 'shows' ? 'tv' : 'film'} size={17} /> {library.name}
         </Link>
       ))}

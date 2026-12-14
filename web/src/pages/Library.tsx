@@ -1,23 +1,22 @@
 /**
- * A library: three tabs under its name.
- * - Discover: rows like the home screen (trending, new releases, must watch,
- *   genres...), with online rankings matched to what's in the library.
+ * A library, movies or TV: two tabs under its name.
+ * - Discover: rows like the home screen (recommended for you, trending, new
+ *   releases, must watch, seasonal picks, genres...), with online rankings
+ *   matched to what's in the library.
  * - All: every title in a poster grid, with sorting and an unwatched filter.
- * - Genres: the library's genres; choosing one shows its titles.
- * The tab and genre live in the address, so Back and shared links work.
+ * The tab lives in the address, so Back and shared links work.
  */
 import { type PointerEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { api, type Discover, type Item, type Library } from '../api';
 import { PosterCard, Row, WideCard } from '../components/Cards';
 import { Link, navigate, usePath } from '../router';
 
-type Tab = 'discover' | 'all' | 'genres';
+type Tab = 'discover' | 'all';
 type Sort = 'title' | 'added' | 'year' | 'rating';
 
 const TABS: { id: Tab; label: string }[] = [
   { id: 'discover', label: 'Discover' },
   { id: 'all', label: 'All titles' },
-  { id: 'genres', label: 'Genres' },
 ];
 
 function sortItems(items: Item[], sort: Sort): Item[] {
@@ -119,7 +118,7 @@ function Grid({ items, empty }: { items: Item[]; empty: string }) {
   );
 }
 
-function DiscoverTab({ id, base }: { id: number; base: string }) {
+function DiscoverTab({ id }: { id: number }) {
   const [data, setData] = useState<Discover | null>(null);
   const [error, setError] = useState('');
   useEffect(() => {
@@ -153,7 +152,7 @@ function DiscoverTab({ id, base }: { id: number; base: string }) {
           key={row.id}
           title={row.title}
           note={row.note}
-          link={row.genre ? { to: `${base}?tab=genres&genre=${encodeURIComponent(row.genre)}`, label: 'See all' } : undefined}
+          link={row.genre ? { to: `/search?genre=${encodeURIComponent(row.genre)}`, label: 'See all' } : undefined}
         >
           {row.items.map(item => (row.wide ? <WideCard key={item.id} item={item} /> : <PosterCard key={item.id} item={item} />))}
         </Row>
@@ -163,33 +162,10 @@ function DiscoverTab({ id, base }: { id: number; base: string }) {
   );
 }
 
-function GenresTab({ items, genre, base }: { items: Item[]; genre: string; base: string }) {
-  const genres = useMemo(() => {
-    const counts = new Map<string, number>();
-    for (const item of items) for (const name of item.genres) counts.set(name, (counts.get(name) ?? 0) + 1);
-    return [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
-  }, [items]);
-  const inGenre = useMemo(() => items.filter(item => item.genres.includes(genre)), [items, genre]);
-  if (!genres.length) return <p className="muted">No genres yet. They appear once titles have been looked up.</p>;
-  return (
-    <>
-      <div className="genre-chips library-genres">
-        {genres.map(([name, count]) => (
-          <Link key={name} to={`${base}?tab=genres&genre=${encodeURIComponent(name)}`} className={name === genre ? 'chip active' : 'chip'}>
-            {name} <span className="muted">{count}</span>
-          </Link>
-        ))}
-      </div>
-      {genre ? <Grid key={genre} items={inGenre} empty="Nothing in this genre." /> : <p className="muted">Choose a genre.</p>}
-    </>
-  );
-}
-
 export function LibraryPage({ id }: { id: number }) {
   const path = usePath();
   const params = new URLSearchParams(path.split('?')[1] ?? '');
   const tab: Tab = TABS.some(entry => entry.id === params.get('tab')) ? (params.get('tab') as Tab) : 'discover';
-  const genre = params.get('genre') ?? '';
   const base = `/library/${id}`;
 
   const [library, setLibrary] = useState<Library | null>(null);
@@ -226,12 +202,8 @@ export function LibraryPage({ id }: { id: number }) {
         </nav>
       </div>
       {library?.scanning && <p className="muted">Scanning this library… new titles will appear when you reload.</p>}
-      {tab === 'discover' && <DiscoverTab id={id} base={base} />}
-      {needsAll && (error ? <p className="error">{error}</p> : !items ? <div className="spinner" /> : tab === 'all' ? (
-        <Grid items={items} empty="No titles found in this folder yet." />
-      ) : (
-        <GenresTab items={items} genre={genre} base={base} />
-      ))}
+      {tab === 'discover' && <DiscoverTab id={id} />}
+      {needsAll && (error ? <p className="error">{error}</p> : !items ? <div className="spinner" /> : <Grid items={items} empty="No titles found in this folder yet." />)}
     </>
   );
 }

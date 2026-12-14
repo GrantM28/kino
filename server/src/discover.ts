@@ -9,9 +9,10 @@
  */
 import type { Db } from './db.ts';
 import type { User } from './auth.ts';
-import { continueWatching, type ItemView, libraryItems } from './catalog.ts';
+import { allTitles, continueWatching, type ItemView, libraryItems } from './catalog.ts';
 import { normalizeTitle } from './matching.ts';
 import type { MetadataService } from './metadata.ts';
+import { recommend, seasonal, viewingHistory } from './recommend.ts';
 import type { ChartEntry, ChartName, Kind } from './providers/types.ts';
 
 const CHART_HOURS = 6;
@@ -49,6 +50,11 @@ export class Charts {
     if (!fresh) this.refresh(key, kind, name);
     if (cached) return cached.chart;
     return this.pending.has(key) ? 'pending' : null;
+  }
+
+  /** Forgets every chart, so the next visit fetches them with the current sources. */
+  clear(): void {
+    this.cache.clear();
   }
 
   /** Resolves once every fetch started so far has finished; for tests. */
@@ -161,12 +167,18 @@ export function discoverRows(db: Db, viewer: User, libraryId: number, kind: Kind
   const watching = continueWatching(db, viewer, 60).filter(item => inLibrary.has(item.showId ?? item.id)).slice(0, ROW_LENGTH);
   if (watching.length) rows.push({ id: 'continue', title: 'Continue watching', wide: true, items: watching });
 
+  const forYou = recommend(items, allTitles(db, viewer), viewingHistory(db, viewer), now);
+  if (forYou) rows.push({ id: 'forYou', title: 'Recommended for you', note: forYou.note, items: forYou.items });
+
   chartRow('trending', 'trending', 'Trending this week');
 
   const newest = [...items].filter(item => item.year).sort((a, b) => (b.year ?? 0) - (a.year ?? 0) || b.addedAt - a.addedAt).slice(0, ROW_LENGTH);
   if (newest.length >= MIN_ROW) rows.push({ id: 'new', title: 'New releases', items: newest });
 
   chartRow('popular', 'popular', 'Popular right now');
+
+  const season = seasonal(items, new Date(now));
+  if (season) rows.push({ id: 'seasonal', title: season.title, note: season.note, items: season.items });
 
   const before = rows.length;
   chartRow('mustWatch', 'topRated', 'Must watch', found => found.filter(unwatched));
@@ -176,8 +188,18 @@ export function discoverRows(db: Db, viewer: User, libraryId: number, kind: Kind
     if (best.length >= MIN_ROW) rows.push({ id: 'mustWatch', title: 'Must watch', note: 'Highest rated you haven’t seen', items: best });
   }
 
-  const recent = [...items].sort((a, b) => b.addedAt - a.addedAt).slice(0, ROW_LENGTH);
-  if (recent.length >= MIN_ROW) rows.push({ id: 'recent', title: 'Recently added', items: recent });
+  if (kind === 'show') {
+    // A show is new again whenever an episode arrives.
+    const latest = new Map(
+      (db.prepare("SELECT parent_id AS id, MAX(added_at) AS at FROM items WHERE library_id = ? AND kind = 'episode' GROUP BY parent_id").all(libraryId) as { id: number; at: number }[])
+        .map(row => [row.id, row.at]),
+    );
+    const updated = [...items].sort((a, b) => (latest.get(b.id) ?? b.addedAt) - (latest.get(a.id) ?? a.addedAt)).slice(0, ROW_LENGTH);
+    if (updated.length >= MIN_ROW) rows.push({ id: 'recent', title: 'New episodes', items: updated });
+  } else {
+    const recent = [...items].sort((a, b) => b.addedAt - a.addedAt).slice(0, ROW_LENGTH);
+    if (recent.length >= MIN_ROW) rows.push({ id: 'recent', title: 'Recently added', items: recent });
+  }
 
   const day = Math.floor(now / 86_400_000);
   const pick = dailyShuffle(items.filter(unwatched), day * 7919 + libraryId).slice(0, ROW_LENGTH);

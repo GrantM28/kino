@@ -6,8 +6,9 @@
 import {
   adminCount, createUser, deleteUser, getUser, listUsers, passwordProblem, revokeSessions, saveTwoFactor, setAdmin, setPassword, setRestrictions, usernameProblem,
 } from '../auth.ts';
-import packageInfo from '../../../package.json' with { type: 'json' };
 import { RATING_LIMITS } from '../access.ts';
+import { VERSION } from '../version.ts';
+import { SettingError } from '../settings.ts';
 import type { Context } from '../context.ts';
 import { HttpError, readJson, sendJson } from '../http.ts';
 import { listEvents, logEvent } from '../security.ts';
@@ -156,7 +157,7 @@ export function adminRoutes(ctx: Context): void {
     // Resident memory reads as 0 where /proc isn't fully there (for example under CPU emulation); the heap is the next best figure.
     const memoryUsed = memory.rss || memory.heapTotal + memory.external;
     sendJson(res, 200, {
-      server: { version: typeof packageInfo.version === 'string' ? packageInfo.version : null, startedAt: now - Math.round(process.uptime() * 1000), node: process.version, platform: `${process.platform} ${process.arch}`, memory: memoryUsed },
+      server: { version: VERSION, startedAt: now - Math.round(process.uptime() * 1000), node: process.version, platform: `${process.platform} ${process.arch}`, memory: memoryUsed },
       activity: {
         ...libraries.activity(),
         intros: ctx.markers.activity(),
@@ -182,6 +183,46 @@ export function adminRoutes(ctx: Context): void {
       users: users.map(user => ({ id: user.id, username: user.username, isAdmin: !!user.is_admin, twoFactor: !!user.two_factor, lastSeenAt: user.last_seen, watched: user.watched })),
       events: listEvents(db).slice(0, 8),
     });
+  });
+
+  // ---- Server settings ----------------------------------------------------------
+
+  /** A settings failure carries a status and a message for the admin. */
+  const viaSettings = async <T>(work: () => Promise<T>): Promise<T> => {
+    try {
+      return await work();
+    } catch (error) {
+      if (error instanceof SettingError) throw new HttpError(error.status, error.message);
+      throw error;
+    }
+  };
+  const settingsView = () => ({
+    settings: ctx.settings.view(),
+    metadataSources: ctx.metadata.sources(),
+    openSubtitles: ctx.openSubtitles.status(),
+  });
+
+  router.add('GET', '/api/admin/settings', (req, res) => {
+    ctx.requireAdmin(req);
+    sendJson(res, 200, settingsView());
+  });
+
+  router.add('PUT', '/api/admin/settings', async (req, res) => {
+    const { user } = ctx.requireAdmin(req);
+    const body = await readJson(req);
+    await viaSettings(() => ctx.settings.update(body));
+    // Which settings changed, never their values: keys stay out of the log.
+    logEvent(db, 'settings_changed', { userId: user.id, ip: ctx.ip(req), detail: Object.keys(body).join(', ').slice(0, 200) });
+    sendJson(res, 200, settingsView());
+  });
+
+  // Checks a key without saving it, or the saved one when none is sent.
+  router.add('POST', '/api/admin/settings/check', async (req, res) => {
+    ctx.requireAdmin(req);
+    const body = await readJson(req);
+    if (body.name !== 'tmdbKey' && body.name !== 'openSubtitlesKey') throw new HttpError(400, 'Only API keys can be checked.');
+    await viaSettings(() => ctx.settings.check(body.name as 'tmdbKey' | 'openSubtitlesKey', typeof body.key === 'string' && body.key.trim() ? body.key : undefined));
+    sendJson(res, 200, { ok: true });
   });
 
   // ---- Libraries --------------------------------------------------------------

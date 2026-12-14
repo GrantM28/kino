@@ -21,6 +21,7 @@ import { LibraryManager } from './libraries.ts';
 import { MetadataService } from './metadata.ts';
 import { accountRoutes } from './routes/accounts.ts';
 import { adminRoutes } from './routes/admin.ts';
+import { editingRoutes } from './routes/editing.ts';
 import { mediaRoutes } from './routes/media.ts';
 import { profileRoutes } from './routes/profiles.ts';
 import { roomRoutes } from './routes/rooms.ts';
@@ -30,6 +31,10 @@ import { Transcoder } from './transcode.ts';
 import { TrickplayService } from './trickplay.ts';
 import { KeyframeIndex } from './keyframes.ts';
 import { MarkerService } from './markers.ts';
+import { checkOpenSubtitlesKey, OpenSubtitles } from './opensubtitles.ts';
+import { checkTmdbKey } from './providers/tmdb.ts';
+import { ServerSettings } from './settings.ts';
+import { VERSION } from './version.ts';
 
 export interface App {
   server: http.Server;
@@ -61,6 +66,9 @@ function checkSameSite(req: IncomingMessage): void {
 
 export function createApp(config: Config): App {
   const db = openDatabase(config.dataDir);
+  // Saved settings go into the config before anything reads it.
+  const settings = new ServerSettings(db, config, { tmdbKey: checkTmdbKey, openSubtitlesKey: key => checkOpenSubtitlesKey(key, VERSION) });
+  settings.load();
   const metadata = new MetadataService(db, config.dataDir, config.tmdbKey, config.metadataSources, config.ffmpegPath, config.videoArtwork ? config.ffmpegPath : null);
   metadata.normalizeStoredGenres();
   const libraries = new LibraryManager(db, metadata, config.ffprobePath, config.libraryRoots);
@@ -70,11 +78,13 @@ export function createApp(config: Config): App {
   const markers = new MarkerService(db, config.ffmpegPath, config.detectIntros);
   libraries.onScanned = () => markers.queueChanged();
   const router = new Router();
-  const context = createContext({ db, config, router, libraries, metadata, transcoder, trickplay, keyframes, markers });
+  const openSubtitles = new OpenSubtitles(db, config.openSubtitlesKey, VERSION);
+  const context = createContext({ db, config, router, libraries, metadata, transcoder, trickplay, keyframes, markers, settings, openSubtitles });
 
   accountRoutes(context);
   adminRoutes(context);
   mediaRoutes(context);
+  editingRoutes(context);
   profileRoutes(context);
   const rooms = new RoomService(db);
   roomRoutes(context, rooms);
@@ -145,8 +155,28 @@ export function createApp(config: Config): App {
       pruneEvents(db);
     }, 3_600_000),
   ];
-  if (config.scanIntervalMinutes > 0) timers.push(setInterval(() => libraries.scan(), config.scanIntervalMinutes * 60_000));
   for (const timer of timers) timer.unref();
+  let scanTimer: NodeJS.Timeout | null = null;
+  const scheduleScans = () => {
+    if (scanTimer) clearInterval(scanTimer);
+    scanTimer = config.scanIntervalMinutes > 0 ? setInterval(() => libraries.scan(), config.scanIntervalMinutes * 60_000) : null;
+    scanTimer?.unref();
+  };
+  scheduleScans();
+
+  // A setting changed in the web app takes effect at once.
+  settings.onChange(changed => {
+    if (changed.includes('tmdbKey') || changed.includes('metadataSources')) {
+      metadata.configure(config.tmdbKey, config.metadataSources);
+      context.charts.clear();
+    }
+    if (changed.includes('videoArtwork')) metadata.setFrameFfmpeg(config.videoArtwork ? config.ffmpegPath : null);
+    if (changed.includes('openSubtitlesKey')) openSubtitles.setKey(config.openSubtitlesKey);
+    if (changed.includes('detectIntros')) markers.setEnabled(config.detectIntros);
+    if (changed.includes('trickplay')) trickplay.setEnabled(config.trickplay);
+    if (changed.includes('scanIntervalMinutes')) scheduleScans();
+    // maxTranscodes is read from the config on each new conversion.
+  });
   void transcoder.detect();
 
   return {
@@ -157,6 +187,7 @@ export function createApp(config: Config): App {
     rooms,
     async close() {
       for (const timer of timers) clearInterval(timer);
+      if (scanTimer) clearInterval(scanTimer);
       libraries.stop();
       markers.stop();
       rooms.close();

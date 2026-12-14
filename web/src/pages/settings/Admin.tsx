@@ -1,8 +1,10 @@
-/** Server settings for admins: libraries, users, live activity, and the security log, as plain tables. */
+/** Server settings for admins: libraries, users and the security log, as plain tables. */
 import { type FormEvent, Fragment, useCallback, useEffect, useState } from 'react';
-import { type Activity, api, clock, type Library, type OpenSubtitlesStatus, type SecurityEvent, type User } from '../../api';
+import { api, type Library, type SecurityEvent, type User } from '../../api';
 import { LIBRARIES_CHANGED } from '../../components/NavBar';
 import { Actions, Row, Section } from '../../components/Sheet';
+import { Link } from '../../router';
+import { ScanSchedule } from './Server';
 
 const when = (time: number) => new Date(time).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 
@@ -80,7 +82,7 @@ export function LibrarySettings({ metadataEnabled }: { metadataEnabled: boolean 
     <>
       <Section title="Libraries">
         {!metadataEnabled && (
-          <p className="notice">Metadata lookups are turned off (<code>METADATA_SOURCES=none</code>). Posters come only from <code>poster.jpg</code> files beside your media.</p>
+          <p className="notice">Metadata lookups are turned off, so posters come only from <code>poster.jpg</code> files beside your media. Turn a source on in <Link to="/settings/metadata" className="text-link">Metadata</Link>.</p>
         )}
         <div className="table-wrap">
           <table className="data">
@@ -140,54 +142,8 @@ export function LibrarySettings({ metadataEnabled }: { metadataEnabled: boolean 
         </form>
         {error && <p className="error" role="alert">{error}</p>}
       </Section>
-      <OpenSubtitlesSettings />
+      <ScanSchedule />
     </>
-  );
-}
-
-/** The admin's OpenSubtitles account, which lifts the daily download limit for subtitles found from the player. */
-function OpenSubtitlesSettings() {
-  const [status, setStatus] = useState<OpenSubtitlesStatus | null>(null);
-  const [username, setUsername] = useState('');
-  const [password, setPassword] = useState('');
-  const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
-  useEffect(() => {
-    api.openSubtitles().then(setStatus, () => {});
-  }, []);
-  if (!status) return null;
-
-  const save = (account: { username: string; password: string } | null) => {
-    setBusy(true);
-    setError('');
-    api.setOpenSubtitlesAccount(account).then(
-      next => {
-        setStatus(next);
-        setPassword('');
-      },
-      caught => setError((caught as Error).message),
-    ).finally(() => setBusy(false));
-  };
-
-  return (
-    <Section title="Subtitles online">
-      {!status.available ? (
-        <p className="muted">Searching OpenSubtitles needs an API key: set <code>OPENSUBTITLES_API_KEY</code>. See the README.</p>
-      ) : status.username ? (
-        <>
-          <p>Signed in to OpenSubtitles as <strong>{status.username}</strong>.{status.refused && <span className="error"> OpenSubtitles refused this account; sign in again.</span>}</p>
-          <button className="link-button danger" disabled={busy} onClick={() => save(null)}>Sign out</button>
-        </>
-      ) : (
-        <form onSubmit={(event: FormEvent) => { event.preventDefault(); save({ username, password }); }}>
-          <p className="muted">Admins can search OpenSubtitles from the player's subtitle menu. Without an account that allows 5 downloads a day; with a free OpenSubtitles account, 20.</p>
-          <Row label="Username" htmlFor="os-user"><input id="os-user" value={username} onChange={event => setUsername(event.target.value)} autoComplete="off" required /></Row>
-          <Row label="Password" htmlFor="os-pass"><input id="os-pass" type="password" value={password} onChange={event => setPassword(event.target.value)} autoComplete="off" required /></Row>
-          <Row label=""><button className="primary" disabled={busy}>Sign in</button></Row>
-        </form>
-      )}
-      {error && <p className="error" role="alert">{error}</p>}
-    </Section>
   );
 }
 
@@ -345,73 +301,13 @@ export function UserSettings({ me }: { me: User }) {
   );
 }
 
-export function ActivitySettings() {
-  const [activity, setActivity] = useState<Activity | null>(null);
-  const [error, setError] = useState('');
-  useEffect(() => {
-    let timer = 0;
-    const load = () => api.activity().then(
-      next => {
-        setActivity(next);
-        timer = window.setTimeout(load, 3000);
-      },
-      caught => setError((caught as Error).message),
-    );
-    void load();
-    return () => window.clearTimeout(timer);
-  }, []);
-  if (error) return <p className="error">{error}</p>;
-  if (!activity) return <div className="spinner" />;
-  const encoder = activity.encoder;
-  return (
-    <>
-      <Section title="Video conversion">
-        {encoder && !encoder.ffmpeg ? (
-          <p className="notice">ffmpeg wasn't found, so files a browser can't play directly won't play. The Docker image includes it; outside Docker, install ffmpeg or set <code>FFMPEG_PATH</code>.</p>
-        ) : (
-          <>
-            <Row label="Encoder"><span className="mono">{encoder ? encoder.encoder ?? 'none' : 'checking…'}</span></Row>
-            <Row label="Hardware"><span>{encoder ? (encoder.hardware ? 'GPU' : 'CPU only') : '—'}</span></Row>
-            <Row label="HDR tone mapping" note="Converted HDR video is mapped to SDR so it doesn't look washed out.">
-              <span className="mono">{encoder ? encoder.toneMapping ?? 'unavailable' : '—'}</span>
-            </Row>
-            <Row label="ffmpeg"><span className="mono">{encoder?.version ?? '—'}</span></Row>
-            <Row label="Metadata sources" note="Tried in this order. TMDB joins when TMDB_API_KEY is set.">
-              <span>{activity.metadataSources?.length ? activity.metadataSources.map(source => `${source.label} (${source.kinds.map(kind => (kind === 'movie' ? 'movies' : 'TV')).join(', ')})`).join(' → ') : 'none'}</span>
-            </Row>
-            <Row label="Library folders" note="Set by LIBRARY_ROOTS."><span className="mono">{activity.libraryRoots.length ? activity.libraryRoots.join(', ') : 'anywhere'}</span></Row>
-          </>
-        )}
-      </Section>
-      <Section title="Converting now">
-        <div className="table-wrap">
-          <table className="data">
-            <thead><tr><th>Title</th><th>User</th><th>Quality</th><th className="num">Position</th><th>Why</th></tr></thead>
-            <tbody>
-              {activity.transcoding.length === 0 && <tr><td colSpan={5} className="muted">Nothing. Files that play directly don't appear here.</td></tr>}
-              {activity.transcoding.map(session => (
-                <tr key={session.id}>
-                  <td><strong>{session.title}</strong>{session.paused && <span className="pill">Ahead</span>}</td>
-                  <td>{session.username}</td>
-                  <td className="mono">{session.quality}</td>
-                  <td className="num mono">{clock(session.position)}</td>
-                  <td className="muted">{session.reasons.join('; ')}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </Section>
-    </>
-  );
-}
-
 export const EVENT_LABELS: Record<string, string> = {
   setup: 'Server set up', login: 'Signed in', login_failed: 'Failed sign-in', login_blocked: 'Sign-in blocked', logout: 'Signed out',
   two_factor_failed: 'Wrong 2FA code', two_factor_enabled: '2FA on', two_factor_disabled: '2FA off', recovery_code_used: 'Recovery code used',
   password_changed: 'Password changed', password_reset: 'Password reset', user_created: 'User added', user_deleted: 'User deleted',
   user_role_changed: 'Role changed', sessions_revoked: 'Sessions ended', library_added: 'Library added', library_removed: 'Library removed',
   user_access_changed: 'Access changed', profile_switched: 'Switched profile', pin_failed: 'Wrong PIN', pin_set: 'PIN set', pin_removed: 'PIN removed',
+  settings_changed: 'Settings changed',
 };
 const WARNING_EVENTS = new Set(['login_failed', 'login_blocked', 'two_factor_failed', 'recovery_code_used', 'two_factor_disabled', 'pin_failed']);
 

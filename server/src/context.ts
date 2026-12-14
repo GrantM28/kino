@@ -16,6 +16,8 @@ import { cookieHeader, HttpError, readCookie, type Router } from './http.ts';
 import type { LibraryManager } from './libraries.ts';
 import type { MetadataService } from './metadata.ts';
 import { Charts } from './discover.ts';
+import type { OpenSubtitles } from './opensubtitles.ts';
+import type { ServerSettings } from './settings.ts';
 import { clientIp, RateLimiter } from './security.ts';
 import type { KeyframeIndex } from './keyframes.ts';
 import type { MarkerService } from './markers.ts';
@@ -41,6 +43,9 @@ export interface Context {
   markers: MarkerService;
   /** Online rankings (trending, popular, top rated) for the library Discover tabs. */
   charts: Charts;
+  /** Settings an admin changes in the web app, such as API keys. */
+  settings: ServerSettings;
+  openSubtitles: OpenSubtitles;
   /** Failed sign-ins per client address, and per username across all addresses. */
   loginByIp: RateLimiter;
   loginByUser: RateLimiter;
@@ -76,7 +81,7 @@ export function newSetupCode(): string {
 /** The most profiles one device remembers; signing in another forgets the oldest. */
 export const MAX_DEVICE_PROFILES = 8;
 
-export function createContext(parts: Pick<Context, 'db' | 'config' | 'router' | 'libraries' | 'metadata' | 'transcoder' | 'trickplay' | 'keyframes' | 'markers'>): Context {
+export function createContext(parts: Pick<Context, 'db' | 'config' | 'router' | 'libraries' | 'metadata' | 'transcoder' | 'trickplay' | 'keyframes' | 'markers' | 'settings' | 'openSubtitles'>): Context {
   const { db, config } = parts;
   // The __Host- prefix makes browsers refuse the cookie unless it is Secure, host-only, and for path /.
   const cookieName = config.https ? '__Host-kino_session' : 'kino_session';

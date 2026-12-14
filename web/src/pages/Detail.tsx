@@ -4,10 +4,13 @@
  * to its show.
  */
 import { type FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { api, clock, episodeCode, qualityClass, type Item, type ItemDetail, type MatchCandidate, runtime, type User } from '../api';
 import { PosterCard, Row } from '../components/Cards';
 import { Icon } from '../components/Icon';
 import { MediaInfoDialog } from '../components/MediaInfo';
+import { ImagesEditor, MetadataEditor, SubtitlesDialog, type TitleAction, TitleMenu } from '../components/TitleMenu';
+import { usePreferences } from '../prefs';
 import { Link } from '../router';
 
 function PlayButtons({ item }: { item: Item }) {
@@ -139,6 +142,10 @@ export function DetailPage({ id, user }: { id: number; user: User }) {
   const [season, setSeason] = useState<number | null>(null);
   const [error, setError] = useState('');
   const [fixing, setFixing] = useState(false);
+  /** The ⋯ menu's dialog that's open: edit metadata, images, or subtitles. */
+  const [editing, setEditing] = useState<'metadata' | 'images' | 'subtitles' | null>(null);
+  const closeEditor = useCallback(() => setEditing(null), []);
+  const { preferences } = usePreferences();
   const [watchingTrailer, setWatchingTrailer] = useState(false);
   /** The movie or episode whose media info is open. */
   const [infoFor, setInfoFor] = useState<{ id: number; title: string } | null>(null);
@@ -171,9 +178,15 @@ export function DetailPage({ id, user }: { id: number; user: User }) {
     await load();
   };
 
-  const toggleList = async () => {
-    await api.setInList(item.id, !item.inList);
+  const toggleFavorite = async () => {
+    await api.setFavorite(item.id, !item.favorite);
     await load();
+  };
+
+  const onAction = (action: TitleAction) => {
+    if (action === 'info') setInfoFor({ id: item.id, title: item.title });
+    else if (action === 'fixMatch') setFixing(true);
+    else setEditing(action);
   };
 
   const showWatched = item.kind === 'show' ? item.unwatched === 0 : !!item.progress?.watched;
@@ -181,17 +194,25 @@ export function DetailPage({ id, user }: { id: number; user: User }) {
 
   return (
     <div className="detail">
+      {/* Dialogs go on the page itself, above the nav bar: the title page is its own layer (for its backdrop). */}
+      {createPortal(<>
       {infoFor && <MediaInfoDialog itemId={infoFor.id} title={infoFor.title} onClose={closeInfo} />}
       {fixing && <FixMatch item={item} onClose={() => setFixing(false)} onMatched={() => { setFixing(false); void load(); }} />}
       {watchingTrailer && detail.trailers?.files.length ? (
         <TrailerDialog title={item.title} files={detail.trailers.files} youtube={detail.trailers.youtube} onClose={() => setWatchingTrailer(false)} />
       ) : null}
+      {editing === 'metadata' && <MetadataEditor itemId={item.id} onClose={closeEditor} onSaved={() => void load()} />}
+      {editing === 'images' && <ImagesEditor itemId={item.id} onClose={closeEditor} onChanged={() => void load()} />}
+      {editing === 'subtitles' && (
+        <SubtitlesDialog itemId={item.id} tracks={detail.subtitles ?? []} language={preferences.subtitleLanguage || navigator.language} onClose={closeEditor} onChanged={() => void load()} />
+      )}
+      </>, document.body)}
       {item.backdrop && <div className="detail-backdrop" style={{ backgroundImage: `url(${item.backdrop})` }} />}
       <div className="detail-main">
         <div className="detail-poster">{item.poster ? <img src={item.poster} alt="" /> : <div className="placeholder"><span>{item.title}</span></div>}</div>
         <div className="detail-info">
           {item.kind === 'episode' && item.showId && <Link to={`/item/${item.showId}`} className="text-link"><Icon name="back" size={14} /> {item.showTitle}</Link>}
-          <h1>{item.title}</h1>
+          {item.logo ? <h1 className="title-logo"><img src={item.logo} alt={item.title} /></h1> : <h1>{item.title}</h1>}
           <div className="meta">
             {item.kind === 'episode' && <span>{episodeCode(item)}</span>}
             {item.year && <span>{item.year}</span>}
@@ -214,8 +235,8 @@ export function DetailPage({ id, user }: { id: number; user: User }) {
               <PlayButtons item={item} />
             )}
             {item.kind !== 'episode' && (
-              <button className={item.inList ? 'glass on' : 'glass'} onClick={toggleList} aria-pressed={item.inList}>
-                <Icon name={item.inList ? 'check' : 'plus'} size={18} /> My List
+              <button className={item.favorite ? 'glass on favorite' : 'glass favorite'} onClick={toggleFavorite} aria-pressed={!!item.favorite} title={item.favorite ? 'Remove from favorites' : 'Add to favorites'}>
+                <Icon name="heart" size={18} /> Favorite
               </button>
             )}
             <button className="glass" onClick={() => toggleWatched(item, !showWatched)}><Icon name={showWatched ? 'close' : 'check'} size={18} /> {showWatched ? 'Mark unwatched' : 'Mark watched'}</button>
@@ -227,12 +248,7 @@ export function DetailPage({ id, user }: { id: number; user: User }) {
                 <Icon name="film" size={18} /> Trailer <span className="muted small">YouTube ↗</span>
               </a>
             ) : null}
-            {item.kind !== 'show' && (
-              <button className="glass" onClick={() => setInfoFor({ id: item.id, title: item.title })} aria-label="Media info" title="Media info: file, format, quality and tracks">
-                <Icon name="info" size={18} /> Media info
-              </button>
-            )}
-            {user.isAdmin && item.kind !== 'episode' && <button className="ghost" onClick={() => setFixing(true)}>Fix match</button>}
+            <TitleMenu item={item} isAdmin={user.isAdmin} onAction={onAction} onListChanged={() => void load()} onRefreshed={() => void load()} />
           </div>
           {detail.cast.length > 0 && item.kind !== 'episode' && (
             <div className="cast">

@@ -115,6 +115,12 @@ export class MarkerService {
   }
 
   /** What intro detection is doing, for the admin dashboard. */
+  /** Turns this background job on or off from now on. */
+  setEnabled(enabled: boolean): void {
+    this.enabled = enabled;
+    if (enabled) this.queueChanged();
+  }
+
   activity(): { enabled: boolean; current: { show: string; season: number } | null; queued: number } {
     let current = null;
     if (this.current) {

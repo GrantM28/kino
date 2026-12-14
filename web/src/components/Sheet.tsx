@@ -33,3 +33,8 @@ export function Row({ label, note, children, htmlFor }: { label: string; note?: 
 export function Actions({ children }: { children: ReactNode }) {
   return <span className="text-actions">{children}</span>;
 }
+
+/** An on/off switch; disabled when the server fixes the setting. */
+export function Switch({ checked, onChange, label, disabled }: { checked: boolean; onChange: (value: boolean) => void; label: string; disabled?: boolean }) {
+  return <input type="checkbox" role="switch" className="switch" checked={checked} disabled={disabled} onChange={event => onChange(event.target.checked)} aria-label={label} />;
+}

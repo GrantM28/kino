@@ -20,6 +20,7 @@
  * An item is marked checked once a lookup completes (found or not); a network
  * failure leaves it unchecked so the next scan retries it.
  */
+import { applyEdits, ARTWORK_TYPES, EditError, FIELD_NAMES, type ImageType, readEdits, saveEdits } from './edits.ts';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -27,10 +28,10 @@ import type { Db } from './db.ts';
 import { bestFrame } from './frames.ts';
 import { outputExtension, reencodeImage } from './images.ts';
 import { type NfoData, readNfo } from './nfo.ts';
-import { parseTitle, sortTitle } from './parse.ts';
+import { parseEpisode, parseTitle, sortTitle } from './parse.ts';
 import { tmdbProvider } from './providers/tmdb.ts';
 import { tvmazeProvider } from './providers/tvmaze.ts';
-import { bestCandidate, type Candidate, type ChartEntry, type ChartName, type Details, type ExternalIds, type Kind, NetworkError, normalizeGenres, politeFetch, type Provider, type SourceName } from './providers/types.ts';
+import { bestCandidate, type Candidate, type ChartEntry, type ChartName, type Details, type ExternalIds, type ImageOption, type Kind, NetworkError, normalizeGenres, politeFetch, type Provider, type SourceName } from './providers/types.ts';
 import { findPerson, wikidataPerson, wikidataProvider } from './providers/wikidata.ts';
 import type { CastMember, PersonDetails } from './providers/types.ts';
 import { rankCandidates, type RankedCandidate } from './matching.ts';
@@ -99,12 +100,23 @@ export class MetadataService {
     this.imageFfmpeg = imageFfmpeg;
     this.frameFfmpeg = frameFfmpeg;
     this.imageDir = path.join(dataDir, 'images');
+    this.providers = [];
+    this.configure(tmdbKey, sources);
+  }
+
+  /** Uses these sources, in this order, from the next lookup on; TMDB only with a key. */
+  configure(tmdbKey: string | null, sources: string[]): void {
     const available: Record<string, () => Provider | null> = {
       tmdb: () => (tmdbKey ? tmdbProvider(tmdbKey) : null),
       tvmaze: tvmazeProvider,
       wikidata: wikidataProvider,
     };
     this.providers = sources.map(source => available[source]?.() ?? null).filter((provider): provider is Provider => !!provider);
+  }
+
+  /** Turns taking artwork from the video itself on (with this ffmpeg) or off (null). */
+  setFrameFfmpeg(ffmpeg: string | null): void {
+    this.frameFfmpeg = ffmpeg;
   }
 
   /** Rewrites stored genre names to the shared vocabulary; cheap, idempotent, run at startup. */
@@ -169,6 +181,7 @@ export class MetadataService {
       onProgress(handled++, rows.length, item.title);
       try {
         await this.refreshItem(item);
+        applyEdits(this.db, item.id);
         this.markChecked(item.id);
       } catch (error) {
         if (error instanceof NetworkError) {
@@ -404,6 +417,8 @@ export class MetadataService {
     const provider = this.providers.find(candidate => candidate.name === source);
     if (!provider) throw new Error(`${source} isn't an available metadata source.`);
     if (!/^[\w-]{1,20}$/.test(id)) throw new Error('Invalid id.');
+    // A new match means earlier corrections were for the wrong title.
+    await this.forgetEdits(itemId);
     this.db.prepare("UPDATE items SET metadata_source = ?, metadata_id = ?, match_locked = 1, metadata_checked_at = NULL WHERE id = ? AND kind IN ('movie', 'show')").run(source, id, itemId);
     const row = this.db.prepare(`SELECT ${PENDING_COLUMNS} FROM items i JOIN libraries l ON l.id = i.library_id WHERE i.id = ?`).get(itemId) as PendingItem | undefined;
     if (!row) return;
@@ -542,6 +557,130 @@ export class MetadataService {
     const name = `${baseName}${path.extname(file).toLowerCase()}`;
     await fs.copyFile(file, path.join(this.imageDir, name));
     return this.fingerprint(name);
+  }
+
+  /** Looks a movie or show (or an episode's show) up again now, then puts any manual edits back. */
+  async refreshNow(itemId: number): Promise<void> {
+    const parent = this.db.prepare("SELECT parent_id FROM items WHERE id = ? AND kind = 'episode'").get(itemId) as { parent_id: number } | undefined;
+    const id = parent?.parent_id ?? itemId;
+    const row = this.db.prepare(`SELECT ${PENDING_COLUMNS} FROM items i JOIN libraries l ON l.id = i.library_id WHERE i.id = ?`).get(id) as PendingItem | undefined;
+    if (!row) return;
+    await fs.mkdir(this.imageDir, { recursive: true });
+    try {
+      await this.refreshItem(row);
+    } finally {
+      applyEdits(this.db, id);
+    }
+    this.markChecked(id);
+  }
+
+  /**
+   * Forgets the details set by hand (not the artwork): each edited field goes
+   * back to what the scan found (the name from the files) or empty, then the
+   * title is looked up again to fill them from the sources.
+   */
+  async revertFields(itemId: number): Promise<void> {
+    const edits = readEdits(this.db, itemId);
+    const fields = FIELD_NAMES.filter(name => name in edits);
+    if (!fields.length) return;
+    const row = this.db.prepare(`SELECT ${PENDING_COLUMNS}, i.path AS file FROM items i JOIN libraries l ON l.id = i.library_id WHERE i.id = ?`).get(itemId) as
+      (Omit<PendingItem, 'kind'> & { kind: Kind | 'episode'; file: string | null }) | undefined;
+    if (!row) return;
+    // An episode's name is in its file name (`Show - S01E02 - Title`), if anywhere.
+    const scanned = row.kind === 'episode'
+      ? { title: (row.file && parseEpisode(path.basename(row.file))?.title) || row.title, year: null }
+      : fileTitle({ ...row, kind: row.kind });
+    const sets: string[] = [];
+    const values: (string | number | null)[] = [];
+    for (const field of fields) {
+      if (field === 'title') sets.push('title = ?', 'sort_title = ?'), values.push(scanned.title, sortTitle(scanned.title));
+      else if (field === 'year') sets.push('year = ?'), values.push(scanned.year);
+      else sets.push(`${field === 'contentRating' ? 'content_rating' : field} = NULL`);
+    }
+    saveEdits(this.db, itemId, Object.fromEntries(fields.map(name => [name, undefined])));
+    this.db.prepare(`UPDATE items SET ${sets.join(', ')} WHERE id = ?`).run(...values, itemId);
+    await this.refreshNow(itemId);
+  }
+
+  /** Drops an item's manual edits, and its episodes', with the images they added. */
+  private async forgetEdits(itemId: number): Promise<void> {
+    const rows = this.db.prepare('SELECT id FROM items WHERE (id = ? OR parent_id = ?) AND edits IS NOT NULL').all(itemId, itemId) as { id: number }[];
+    for (const row of rows) {
+      const edits = readEdits(this.db, row.id);
+      for (const type of ARTWORK_TYPES) if (edits[type]) await this.removeFile(edits[type]!);
+    }
+    this.db.prepare('UPDATE items SET edits = NULL WHERE id = ? OR parent_id = ?').run(itemId, itemId);
+  }
+
+  private async removeFile(name: string): Promise<void> {
+    if (/^[\w.-]+$/.test(name)) await fs.rm(path.join(this.imageDir, name), { force: true });
+  }
+
+  /**
+   * The artwork the item's sources offer, for an admin to choose from: from
+   * the source it was matched with, and from TMDB when its TMDB id is known.
+   */
+  async imageOptions(itemId: number): Promise<(ImageOption & { source: string })[]> {
+    const row = this.db.prepare('SELECT kind, metadata_source, metadata_id, tmdb_id FROM items WHERE id = ?').get(itemId) as
+      { kind: string; metadata_source: string | null; metadata_id: string | null; tmdb_id: number | null } | undefined;
+    if (!row || (row.kind !== 'movie' && row.kind !== 'show')) return [];
+    const found: (ImageOption & { source: string })[] = [];
+    for (const provider of this.providers) {
+      if (!provider.images || !provider.kinds.includes(row.kind)) continue;
+      const id = provider.name === row.metadata_source ? row.metadata_id : provider.name === 'tmdb' && row.tmdb_id ? String(row.tmdb_id) : null;
+      if (!id) continue;
+      try {
+        for (const option of await provider.images(row.kind, id)) found.push({ ...option, source: provider.label });
+      } catch (error) {
+        console.warn(`[metadata] images from ${provider.label}: ${(error as Error).message}`);
+      }
+    }
+    return found;
+  }
+
+  /** Uses a source's image as the item's poster, backdrop or logo; only from the image hosts Kino trusts. */
+  async chooseImage(itemId: number, type: ImageType, url: string): Promise<void> {
+    await fs.mkdir(this.imageDir, { recursive: true });
+    const name = await this.download(url, `${itemId}-${type}-chosen`);
+    if (!name) throw new EditError("That image couldn't be downloaded. Try another.");
+    await this.keepImage(itemId, type, name);
+  }
+
+  /** Uses an uploaded file; it must really be a JPEG, PNG or WebP image. */
+  async uploadImage(itemId: number, type: ImageType, bytes: Buffer): Promise<void> {
+    if (!bytes.length || bytes.length > MAX_IMAGE_BYTES) throw new EditError('Images can be up to 15 MB.');
+    const extension = imageExtension(bytes);
+    if (!extension) throw new EditError('Upload a JPEG, PNG or WebP image.');
+    await fs.mkdir(this.imageDir, { recursive: true });
+    // Stored as ffmpeg's re-encoding, never the uploaded bytes, like downloaded artwork.
+    const name = `${itemId}-${type}-upload${outputExtension(extension)}`;
+    const target = path.join(this.imageDir, name);
+    if (!(await reencodeImage(this.imageFfmpeg, extension, bytes, target))) {
+      await fs.rm(target, { force: true });
+      throw new EditError("Kino couldn't read that image. Try another file.");
+    }
+    await this.keepImage(itemId, type, await this.fingerprint(name));
+  }
+
+  /** No image of this type, even after a refresh. */
+  async removeImage(itemId: number, type: ImageType): Promise<void> {
+    await this.keepImage(itemId, type, null);
+  }
+
+  /** Goes back to the artwork lookups find: forgets the choice and looks the item up again. */
+  async resetImage(itemId: number, type: ImageType): Promise<void> {
+    const old = readEdits(this.db, itemId)[type];
+    saveEdits(this.db, itemId, { [type]: undefined });
+    if (old) await this.removeFile(old);
+    this.db.prepare(`UPDATE items SET ${type} = NULL, metadata_checked_at = NULL WHERE id = ?`).run(itemId);
+    const show = this.db.prepare("SELECT parent_id FROM items WHERE id = ? AND kind = 'episode'").get(itemId) as { parent_id: number } | undefined;
+    if (show) this.db.prepare('UPDATE items SET metadata_checked_at = NULL WHERE id = ?').run(show.parent_id);
+  }
+
+  private async keepImage(itemId: number, type: ImageType, name: string | null): Promise<void> {
+    const old = readEdits(this.db, itemId)[type];
+    saveEdits(this.db, itemId, { [type]: name });
+    if (old && old !== name) await this.removeFile(old);
   }
 
   private setImage(id: number, column: 'poster' | 'backdrop', name: string): void {

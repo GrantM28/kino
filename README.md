@@ -67,8 +67,11 @@ Point Kino at your folders and it:
   - as an admin, add an `.srt`/`.vtt` file, or find one on [OpenSubtitles](https://www.opensubtitles.com) (needs an API key, see Configuration)
 
   Subtitles added this way are kept in Kino's data folder, so read-only media folders are fine. Rescans leave them alone.
-- **Library pages with Discover, All titles and Genres tabs.** All titles has an A–Z bar down the right edge to jump to a letter. Discover shows rows instead of one long grid: continue watching, new releases, recently added, a daily pick of things you haven't seen, and your library's top genres. With a TMDB key it adds **Trending this week**, **Popular right now** and **Must watch** (TMDB's top rated that you haven't seen), matched to the titles you have. The rankings are fetched in the background and kept for six hours.
+- **Library pages with Discover and All titles tabs**, for movies and TV. All titles has an A–Z bar down the right edge to jump to a letter. Discover shows rows instead of one long grid: continue watching, recommended for you, new releases, recently added (new episodes, for TV), a seasonal row, a daily pick of things you haven't seen, and your library's top genres. With a TMDB key it adds **Trending this week**, **Popular right now** and **Must watch** (TMDB's top rated that you haven't seen), matched to the titles you have. The rankings are fetched in the background and kept for six hours.
 - **Continue watching, up next, My List, genres, and recommendations:** "More like this" on every title and "Because you watched …" on Home, from shared genres, skipping what you've finished and respecting parental limits.
+- **Recommended for you and seasonal picks** on Home and in Discover. Recommendations come from the genres you watch, with recent, finished and binged titles counting most, and leave out what you've started or saved. The seasonal row changes with the month: Halloween frights in October, holiday favorites in December, summer blockbusters, and so on.
+- **Favorites and the ⋯ menu on title pages.** Favorite a title with the heart (favorites get their own Home row and steer recommendations). The ⋯ menu holds My List and Media info, and for admins Subtitles, **Edit metadata**, **Images**, Refresh metadata and Fix match. Edited details and chosen, uploaded or removed artwork (poster, backdrop, logo, episode thumbnail) are kept through every later refresh until you revert them; Fix match clears them. Uploaded images are re-encoded like downloaded ones, never stored as sent.
+- **A different banner on every visit:** Home's banner shows a random set of titles with artwork.
 
 **Your library**
 - **Movies and TV libraries,** scanned on startup, on a schedule, and on demand.
@@ -78,6 +81,7 @@ Point Kino at your folders and it:
 - **Collections:** movies from the same series (The Matrix films, the Toy Story films) are grouped automatically, from TMDB or Wikidata. Each collection has its own page with the films in release order, how many you've watched, and a button for the next one.
 - **Fix match** for when a source picks the wrong title. Your choice survives rescans.
 - **Media info** on every movie and episode: file size, format, bitrate, video quality and codec, HDR, and every audio and subtitle track. Admins also see where the file is on the server.
+- **Admin dashboard and server settings.** Settings has a sidebar: the Dashboard, your own settings, then the server's (Libraries, Metadata, Conversion, Users, Security log). API keys, metadata sources, the scan schedule, conversion limits and background jobs can be changed there, with no restart.
 - **Admin dashboard** (Settings → Dashboard): what the server is doing right now, with progress, speed and time left for scans and artwork lookups; who is watching and whether it plays directly or is converted; library totals, titles still waiting for artwork or not found; users and recent sign-in events. It refreshes every two seconds.
 - **New libraries show up fast:** every library's folders are read first, then artwork and details are filled in. A big movie library's lookups never hold up your TV shows.
 
@@ -341,23 +345,25 @@ server {
 
 ## Configuration
 
-Everything works with the defaults. Set these as environment variables:
+Everything works with the defaults. The settings marked ⚙ can also be changed in the web app, under **Settings → Metadata**, **Conversion** or **Libraries**, and take effect at once without a restart. There, API keys are tested with their service before they're saved, and are never shown again in full. An environment variable that is set (not empty) wins, and the web app shows that setting as fixed by the container.
+
+Set these as environment variables:
 
 | Variable | Default | What it does |
 | --- | --- | --- |
-| `TMDB_API_KEY` | *(empty)* | Optional [TMDB](https://www.themoviedb.org/settings/api) v3 API key or v4 read access token. Adds TMDB ahead of the free sources, with more backdrops and broader coverage. |
-| `OPENSUBTITLES_API_KEY` | *(empty)* | Optional key from [OpenSubtitles](https://www.opensubtitles.com/consumers) for searching subtitles from the player. The key allows 5 downloads a day; sign in to an OpenSubtitles account in **Settings → Libraries** for more. |
-| `METADATA_SOURCES` | `tmdb,tvmaze,wikidata` | Sources to use, in order (`tmdb` needs the key). `none` turns online lookups off. |
+| `TMDB_API_KEY` ⚙ | *(empty)* | Optional [TMDB](https://www.themoviedb.org/settings/api) v3 API key or v4 read access token. Adds TMDB ahead of the free sources, with more backdrops and broader coverage, and the Trending, Popular and Must watch rows in libraries. |
+| `OPENSUBTITLES_API_KEY` ⚙ | *(empty)* | Optional key from [OpenSubtitles](https://www.opensubtitles.com/consumers) for searching subtitles from the player. The key allows 5 downloads a day; sign in to an OpenSubtitles account in **Settings → Metadata** for more. |
+| `METADATA_SOURCES` ⚙ | `tmdb,tvmaze,wikidata` | Sources to use, in order (`tmdb` needs the key). `none` turns online lookups off. |
 | `HTTPS` | `false` | `true` when users reach Kino over HTTPS: Secure, `__Host-` cookies and HSTS. |
 | `TRUST_PROXY` | `false` | `true` only when a proxy or tunnel in front sets `CF-Connecting-IP` / `X-Forwarded-For`. |
 | `LIBRARY_ROOTS` | `/media` in the image | Folders libraries must be inside, comma-separated. Empty means anywhere. |
 | `HARDWARE_ACCELERATION` | `auto` | `auto`, `none`, `nvenc`, `qsv` or `vaapi`. |
-| `MAX_TRANSCODES` | `3` | How many videos may be converted at once. `0` turns conversion off. |
-| `TRICKPLAY` | `true` | Generate seek-bar preview thumbnails on first play (key frames only, one title at a time). |
-| `DETECT_INTROS` | `true` | Find intros and end credits in TV episodes after each scan, for the skip buttons. Reads up to the first 10 and last 8 minutes of audio per episode, once per file, one season at a time. |
-| `VIDEO_ARTWORK` | `true` | When no source has a backdrop or episode still, take the most detailed of a few frames from the video. |
+| `MAX_TRANSCODES` ⚙ | `3` | How many videos may be converted at once. `0` turns conversion off. |
+| `TRICKPLAY` ⚙ | `true` | Generate seek-bar preview thumbnails on first play (key frames only, one title at a time). |
+| `DETECT_INTROS` ⚙ | `true` | Find intros and end credits in TV episodes after each scan, for the skip buttons. Reads up to the first 10 and last 8 minutes of audio per episode, once per file, one season at a time. |
+| `VIDEO_ARTWORK` ⚙ | `true` | When no source has a backdrop or episode still, take the most detailed of a few frames from the video. |
 | `RENDER_DEVICE` | `/dev/dri/renderD128` | GPU device for VA-API and Quick Sync. |
-| `SCAN_INTERVAL_MINUTES` | `60` | How often libraries are rescanned. `0` turns this off. |
+| `SCAN_INTERVAL_MINUTES` ⚙ | `60` | How often libraries are rescanned. `0` turns this off. |
 | `PORT` | `8092` | Port Kino listens on. |
 | `DATA_DIR` | `/config` | Database, artwork and settings. Back this folder up. |
 | `TRANSCODE_DIR` | `/transcodes` | Temporary conversion files. They are deleted when playback stops. |

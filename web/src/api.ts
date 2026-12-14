@@ -37,7 +37,7 @@ export interface Profile {
 }
 
 export type Theme = 'midnight' | 'oled' | 'slate' | 'light';
-export type HomeRow = 'continue' | 'because' | 'mylist' | 'recentMovies' | 'recentShows' | 'genres';
+export type HomeRow = 'continue' | 'because' | 'recommended' | 'seasonal' | 'favorites' | 'mylist' | 'recentMovies' | 'recentShows' | 'genres';
 export type Quality = 'auto' | 'original' | '1080p' | '720p' | '480p';
 
 export interface Preferences {
@@ -84,6 +84,9 @@ export interface Item {
   rating: number | null;
   contentRating: string | null;
   inList: boolean;
+  favorite?: boolean;
+  /** The title's name as artwork, shown in place of the title text. */
+  logo?: string | null;
   unwatched?: number;
   episodeCount?: number;
 }
@@ -149,10 +152,48 @@ export interface Status {
   metadataSources?: string[];
 }
 
+export type ArtworkType = 'poster' | 'backdrop' | 'logo';
+
+export interface MetadataFields {
+  title: string;
+  year: number | null;
+  overview: string | null;
+  tagline: string | null;
+  genres: string[];
+  rating: number | null;
+  contentRating: string | null;
+}
+
+/** A title as the metadata and image editors see it. */
+export interface Editable {
+  kind: 'movie' | 'show' | 'episode';
+  fields: MetadataFields;
+  editable: (keyof MetadataFields)[];
+  /** Fields and artwork set by hand, which refreshes leave alone. */
+  edited: string[];
+  images: Partial<Record<ArtworkType, string | null>>;
+  source: string | null;
+}
+
+export interface ImageOption {
+  type: ArtworkType;
+  url: string;
+  preview: string;
+  width: number | null;
+  height: number | null;
+  language: string | null;
+  source: string;
+}
+
 export interface Home {
+  /** A random handful with backdrops for the banner, different on every visit. */
+  featured?: Item[];
   continueWatching: Item[];
+  recommended?: { note: string; items: Item[] } | null;
+  seasonal?: { title: string; note: string; items: Item[] } | null;
   because: { basedOn: { id: number; title: string }; items: Item[] } | null;
   myList: Item[];
+  favorites?: Item[];
   recentMovies: Item[];
   recentShows: Item[];
   genres: { name: string; count: number }[];
@@ -180,6 +221,48 @@ export interface OnlineSubtitle {
   machine: boolean;
   exactMatch: boolean;
 }
+
+/** A server setting as the web app sees it; keys only say whether they're set. */
+export interface SettingView<T> {
+  locked: boolean;
+  /** The environment variable that sets it, and wins when it's set. */
+  env: string;
+  value: T;
+}
+
+export interface SecretValue {
+  set: boolean;
+  last4: string | null;
+}
+
+export type MetadataSourceName = 'tmdb' | 'tvmaze' | 'wikidata';
+
+export interface ServerSettingsView {
+  settings: {
+    tmdbKey: SettingView<SecretValue>;
+    openSubtitlesKey: SettingView<SecretValue>;
+    metadataSources: SettingView<MetadataSourceName[]>;
+    videoArtwork: SettingView<boolean>;
+    scanIntervalMinutes: SettingView<number>;
+    detectIntros: SettingView<boolean>;
+    trickplay: SettingView<boolean>;
+    maxTranscodes: SettingView<number>;
+  };
+  /** The sources in use now, in order. */
+  metadataSources: { name: MetadataSourceName; label: string; kinds: ('movie' | 'show')[] }[];
+  openSubtitles: OpenSubtitlesStatus;
+}
+
+export type SettingsPatch = Partial<{
+  tmdbKey: string | null;
+  openSubtitlesKey: string | null;
+  metadataSources: MetadataSourceName[];
+  videoArtwork: boolean;
+  scanIntervalMinutes: number;
+  detectIntros: boolean;
+  trickplay: boolean;
+  maxTranscodes: number;
+}>;
 
 export interface OpenSubtitlesStatus {
   /** Whether this server has an OpenSubtitles API key. */
@@ -417,6 +500,9 @@ export const api = {
   addSubtitles: (itemId: number, fileName: string, data: string) => request<{ id: number; subtitles: SubtitleTrack[] }>('POST', `/api/items/${itemId}/subtitles`, { fileName, data }),
   searchSubtitles: (itemId: number, language: string) => request<OnlineSubtitle[]>('GET', `/api/items/${itemId}/subtitles/search?language=${encodeURIComponent(language)}`),
   downloadSubtitles: (itemId: number, fileId: number, language: string) => request<{ id: number; subtitles: SubtitleTrack[]; remaining: number | null }>('POST', `/api/items/${itemId}/subtitles/download`, { fileId, language }),
+  serverSettings: () => request<ServerSettingsView>('GET', '/api/admin/settings'),
+  saveServerSettings: (patch: SettingsPatch) => request<ServerSettingsView>('PUT', '/api/admin/settings', patch),
+  checkKey: (name: 'tmdbKey' | 'openSubtitlesKey', key?: string) => request<{ ok: true }>('POST', '/api/admin/settings/check', { name, key }),
   openSubtitles: () => request<OpenSubtitlesStatus>('GET', '/api/opensubtitles'),
   setOpenSubtitlesAccount: (account: { username: string; password: string } | null) => request<OpenSubtitlesStatus>('PUT', '/api/opensubtitles/account', account ?? { username: '', password: '' }),
   removeSubtitles: (id: number) => request<{ subtitles: SubtitleTrack[] }>('DELETE', `/api/subtitles/${id}`),
@@ -458,6 +544,15 @@ export const api = {
   collection: (id: number) => request<Collection>('GET', `/api/collections/${id}`),
   person: (id: number) => request<Person>('GET', `/api/people/${id}`),
   setInList: (id: number, inList: boolean) => request<{ inList: boolean }>('PUT', `/api/items/${id}/list`, { inList }),
+  setFavorite: (id: number, favorite: boolean) => request<{ favorite: boolean }>('PUT', `/api/items/${id}/favorite`, { favorite }),
+  refreshItem: (id: number) => request<{ ok: true }>('POST', `/api/items/${id}/refresh`),
+  editable: (id: number) => request<Editable>('GET', `/api/items/${id}/edit`),
+  saveMetadata: (id: number, fields: Partial<MetadataFields>) => request<Editable>('PUT', `/api/items/${id}/edit`, fields),
+  revertMetadata: (id: number) => request<Editable>('DELETE', `/api/items/${id}/edit`),
+  imageOptions: (id: number) => request<ImageOption[]>('GET', `/api/items/${id}/images`),
+  setImage: (id: number, type: ArtworkType, image: { url: string } | { data: string }) => request<Editable>('PUT', `/api/items/${id}/images/${type}`, image),
+  removeImage: (id: number, type: ArtworkType) => request<Editable>('DELETE', `/api/items/${id}/images/${type}`),
+  resetImage: (id: number, type: ArtworkType) => request<Editable>('POST', `/api/items/${id}/images/${type}/reset`),
   myList: () => request<Item[]>('GET', '/api/mylist'),
   genres: () => request<{ name: string; count: number }[]>('GET', '/api/genres'),
   browse: (genre: string) => request<Item[]>('GET', `/api/browse?genre=${encodeURIComponent(genre)}`),

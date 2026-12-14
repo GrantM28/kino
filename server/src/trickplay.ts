@@ -65,6 +65,11 @@ export class TrickplayService {
   }
 
   /** What thumbnail making is doing, for the admin dashboard. */
+  /** Turns this background job on or off from now on. */
+  setEnabled(enabled: boolean): void {
+    this.enabled = enabled;
+  }
+
   activity(): { enabled: boolean; current: number | null; queued: number } {
     return { enabled: this.enabled, current: this.running, queued: this.queue.length };
   }

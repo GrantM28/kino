@@ -7,11 +7,12 @@ import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
-  becauseYouWatched, byGenre, canSeePerson, collectionFor, getCollection, listCollections, continueWatching, getPerson, personPhoto, episodes, genreCounts, getItem, itemExtras, libraryItems, myList, nextEpisode, playableFile, recentlyAdded, saveProgress, search,
+  allTitles, becauseYouWatched, byGenre, favorites, featured, canSeePerson, collectionFor, getCollection, listCollections, continueWatching, getPerson, personPhoto, episodes, genreCounts, getItem, itemExtras, libraryItems, myList, nextEpisode, playableFile, recentlyAdded, saveProgress, search,
   setInList, setWatched, similar,
 } from '../catalog.ts';
 import { canAccess, canSeeLibrary } from '../access.ts';
 import type { User } from '../auth.ts';
+import type { Db } from '../db.ts';
 import type { Context } from '../context.ts';
 import { HttpError, readJson, sendFile, sendJson } from '../http.ts';
 import { cleanCapabilities, decidePlayback, defaultAudioOrder, type Quality } from '../playback.ts';
@@ -22,8 +23,8 @@ import { addSubtitles, listSubtitles, MAX_SUBTITLE_BYTES, pruneAddedSubtitles, r
 import { audioTrackName, subtitleTrackName } from '../tracks.ts';
 import { trailerFile, trailersOf } from '../trailers.ts';
 import { discoverRows } from '../discover.ts';
-import packageInfo from '../../../package.json' with { type: 'json' };
-import { OpenSubtitles, OpenSubtitlesError, type SubtitleTarget } from '../opensubtitles.ts';
+import { recommend, seasonal, viewingHistory } from '../recommend.ts';
+import { OpenSubtitlesError, type SubtitleTarget } from '../opensubtitles.ts';
 
 const QUALITIES: Quality[] = ['auto', 'original', '1080p', '720p', '480p'];
 // How long a first play waits for a file's key frames before re-encoding instead of copying.
@@ -31,8 +32,10 @@ const COPY_WAIT_MS = 8000;
 const extracting = new Semaphore(2, 20);
 
 /** Kino's version, for the User-Agent OpenSubtitles asks for; part of the code, not read from disk at run time. */
-function appVersion(): string {
-  return typeof packageInfo.version === 'string' && /^\d+\.\d+\.\d+$/.test(packageInfo.version) ? packageInfo.version : '0';
+/** Home's personal rows: recommendations from what this viewer watches, and one for the time of year. */
+function picks(db: Db, user: User) {
+  const titles = allTitles(db, user);
+  return { recommended: recommend(titles, titles, viewingHistory(db, user)), seasonal: seasonal(titles) };
 }
 
 export function mediaRoutes(ctx: Context): void {
@@ -41,7 +44,7 @@ export function mediaRoutes(ctx: Context): void {
   /** Subtitles added from the player or downloaded: media folders are often mounted read-only. */
   const addedSubtitles = path.join(config.dataDir, 'subtitles');
   void pruneAddedSubtitles(db, addedSubtitles).catch(() => {});
-  const openSubtitles = new OpenSubtitles(db, config.openSubtitlesKey, appVersion());
+  const openSubtitles = ctx.openSubtitles;
   /** Hidden and missing titles look the same to a restricted user: not found. */
   const requireAccess = (user: User, itemId: number) => {
     if (!canAccess(db, user, itemId)) throw new HttpError(404, 'Not found.');
@@ -72,12 +75,15 @@ export function mediaRoutes(ctx: Context): void {
   router.add('GET', '/api/home', (req, res) => {
     const { user } = ctx.requireUser(req);
     sendJson(res, 200, {
+      featured: featured(db, user),
       continueWatching: continueWatching(db, user),
       because: becauseYouWatched(db, user),
       myList: myList(db, user, 30),
+      favorites: favorites(db, user, 30),
       recentMovies: recentlyAdded(db, user, 'movie'),
       recentShows: recentlyAdded(db, user, 'show'),
       genres: genreCounts(db, user).slice(0, 16),
+      ...picks(db, user),
     });
   });
 

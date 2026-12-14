@@ -4,7 +4,13 @@ import { cleanPreferences, DEFAULT_PREFERENCES } from '../src/preferences.ts';
 
 test('a row added to Kino later appears once in older saved layouts, in its natural place', () => {
   const legacy = cleanPreferences({ homeRows: ['recentMovies', 'continue', 'mylist'] });
-  assert.deepEqual(legacy.homeRows, ['recentMovies', 'continue', 'because', 'mylist']);
+  assert.deepEqual(legacy.homeRows, ['recentMovies', 'continue', 'because', 'recommended', 'seasonal', 'favorites', 'mylist']);
+});
+
+test('layouts saved before the personal rows get them once, after Because you watched', () => {
+  const saved = cleanPreferences({ homeRows: ['mylist', 'because', 'continue'], rowsSeen: ['continue', 'because', 'mylist', 'recentMovies', 'recentShows', 'genres'] });
+  assert.deepEqual(saved.homeRows, ['mylist', 'because', 'recommended', 'seasonal', 'favorites', 'continue']);
+  assert.deepEqual(cleanPreferences({ ...saved, homeRows: ['mylist', 'continue'] }).homeRows, ['mylist', 'continue'], 'and stay off once turned off');
 });
 
 test('a row the user turns off stays off', () => {

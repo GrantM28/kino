@@ -81,3 +81,26 @@ test('a rescan renames unmatched movies Kino now reads better, and leaves matche
   assert.deepEqual(rows.map(row => [row.title, row.year, row.metadata_checked_at]), [['Dirty Dancing', 1987, null], ['Moneyball 2011 REMASTERED', null, null]]);
   db.close();
 });
+
+test('a rescan renames unmatched shows from their folder, and leaves matched ones alone', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'kino-rename-shows-'));
+  for (const name of ['From Scratch 2022 S01 COMPLETE', 'Shogun 2024 S01 1080p']) {
+    fs.mkdirSync(path.join(root, 'tv', name), { recursive: true });
+    fs.writeFileSync(path.join(root, 'tv', name, 'Show - S01E01.mkv'), 'x');
+  }
+  const db = openDatabase(path.join(root, 'data'));
+  const metadata = { refreshPending: async () => ({ deferred: 0, stopped: false }) } as unknown as MetadataService;
+  const libraries = new LibraryManager(db, metadata, 'kino-no-ffprobe', [root]);
+  const id = (db.prepare("INSERT INTO libraries (name, kind, path) VALUES ('TV', 'shows', ?) RETURNING id").get(path.join(root, 'tv')) as { id: number }).id;
+  libraries.scan(id);
+  await libraries.idle();
+  // As an older Kino named them, already looked up and not found; one has since been matched by hand.
+  db.prepare("UPDATE items SET title = 'From Scratch 2022 S01 COMPLETE', year = NULL, metadata_checked_at = 1 WHERE kind = 'show' AND title = 'From Scratch'").run();
+  db.prepare("UPDATE items SET title = 'Shogun 2024 S01', year = NULL, match_locked = 1 WHERE kind = 'show' AND title = 'Shogun'").run();
+
+  libraries.scan(id);
+  await libraries.idle();
+  const rows = db.prepare("SELECT title, year, metadata_checked_at FROM items WHERE kind = 'show' ORDER BY title").all() as { title: string; year: number | null; metadata_checked_at: number | null }[];
+  assert.deepEqual(rows.map(row => [row.title, row.year, row.metadata_checked_at]), [['From Scratch', 2022, null], ['Shogun 2024 S01', null, null]]);
+  db.close();
+});

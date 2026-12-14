@@ -25,6 +25,14 @@ export interface ParsedEpisode {
 const NOISE = /\b(2160p|1080p|720p|576p|480p|4k|uhd|hdr10?|dv|bluray|blu-ray|bdrip|brrip|web-?dl|webrip|web|hdtv|dvdrip|remux|x264|x265|h\.?264|h\.?265|hevc|av1|aac|ac3|dts|atmos|10bit|proper|repack|extended|unrated|imax|remastered|uncut|criterion|regraded|hdrip|dvdscr|xvid|divx|multi|vff|vfq|vfi|vostfr|truefrench)\b/i;
 
 /**
+ * Season packs: `S01`, `S01-S03`, `S01E01`, `Season 1`, `Seasons 1-3`. The
+ * name ends where one starts (`From Scratch 2022 S01 COMPLETE`).
+ */
+const SEASON_PACK = /\s(?:S\d{1,2}(?:E\d{1,3})?(?:\s?-\s?S?\d{1,2})?|Seasons?\s?\d{1,2}(?:\s?(?:-|to|&)\s?\d{1,2})?)\b/i;
+/** "Complete" as a pack label: before series/seasons/collection, or at the very end. Not "A Complete Unknown". */
+const COMPLETE = /\s(?:the\s)?complete(?:\s(?:series|seasons|collection|box\s?set)\b.*|\s*$)/i;
+
+/**
  * A name with its separators turned into spaces. Release names
  * (`The.Matrix.1999.1080p`) use dots as spaces, but a name that already has
  * spaces keeps the dots that belong to the title (`Dr. Caligari`, `E.T.`,
@@ -42,6 +50,10 @@ export function cleanName(raw: string): string {
 /** Parses a movie or show name such as `The Matrix (1999)` or `The.Matrix.1999.1080p.BluRay`. */
 export function parseTitle(name: string): ParsedTitle {
   let text = cleanName(name);
+  for (const pack of [SEASON_PACK, COMPLETE]) {
+    const at = text.search(pack);
+    if (at > 0) text = text.slice(0, at);
+  }
   const noise = text.search(NOISE);
   if (noise > 0) text = text.slice(0, noise);
   const yearMatch =

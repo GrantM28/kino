@@ -14,6 +14,7 @@
  */
 import fs from 'node:fs/promises';
 import type { Db } from './db.ts';
+import { SettingError } from './settings.ts';
 
 const API = 'https://api.opensubtitles.com/api/v1';
 const TIMEOUT_MS = 15_000;
@@ -88,6 +89,18 @@ export function isOpenSubtitlesLink(value: unknown): value is string {
   }
 }
 
+/** Asks OpenSubtitles whether an API key works; throws a message for the admin if not. */
+export async function checkOpenSubtitlesKey(key: string, version: string): Promise<void> {
+  let response: Response;
+  try {
+    response = await fetch(`${API}/infos/formats`, { headers: { Accept: 'application/json', 'Api-Key': key, 'User-Agent': `Kino v${version}` }, signal: AbortSignal.timeout(TIMEOUT_MS) });
+  } catch {
+    throw new SettingError(502, "Couldn't reach OpenSubtitles to check the key. Check the server's internet connection and try again.");
+  }
+  if (response.status === 401 || response.status === 403) throw new SettingError(400, 'OpenSubtitles rejected this key. Copy it from opensubtitles.com → API consumers.');
+  if (!response.ok) throw new SettingError(502, `OpenSubtitles answered HTTP ${response.status}. Try again in a minute.`);
+}
+
 export class OpenSubtitles {
   private db: Db;
   private key: string | null;
@@ -101,6 +114,12 @@ export class OpenSubtitles {
     this.key = key;
     // OpenSubtitles asks for the app's name and version here.
     this.userAgent = `Kino v${version}`;
+  }
+
+  /** Uses another API key from now on; null turns searching off. */
+  setKey(key: string | null): void {
+    this.key = key;
+    this.session = null;
   }
 
   status(): { available: boolean; username: string | null; refused: boolean } {
