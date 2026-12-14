@@ -43,7 +43,15 @@ interface Player {
   setShuffle: (on: boolean) => void;
   cycleRepeat: () => void;
   stop: () => void;
+  /** Adds tracks after the one playing (`next`) or at the end of the queue; starts them when nothing is playing. */
+  enqueue: (tracks: Track[], next: boolean) => void;
+  removeFromQueue: (index: number) => void;
+  /** Pausing at a set time, or at the end of the chapter or track. */
+  sleep: Sleep;
+  setSleep: (sleep: Sleep) => void;
 }
+
+export type Sleep = { until: number } | 'end' | null;
 
 const PlayerContext = createContext<Player | null>(null);
 
@@ -232,6 +240,12 @@ export function AudioPlayerProvider({ userId, children }: { userId: number; chil
 
   const ended = useCallback(() => {
     const current = sourceRef.current;
+    if (current?.kind === 'music' && sleepRef.current === 'end') {
+      // The sleep timer said "end of track": stop here, ready to go on with the next one.
+      setSleepState(null);
+      if (current.index + 1 < current.tracks.length) playIndex(current.index + 1, false);
+      return;
+    }
     if (current?.kind === 'music') {
       if (repeatRef.current === 'one') {
         audio.current!.currentTime = 0;
@@ -241,7 +255,7 @@ export function AudioPlayerProvider({ userId, children }: { userId: number; chil
       if (current.file + 1 < current.book.files.length) playFile(current.file + 1, 0);
       else void api.saveBookProgress(current.book.id, current.book.duration ?? 0, true).catch(() => {});
     }
-  }, [next, playFile]);
+  }, [next, playFile, playIndex]);
 
   const toggle = useCallback(() => {
     const element = audio.current;
@@ -251,6 +265,54 @@ export function AudioPlayerProvider({ userId, children }: { userId: number; chil
   }, []);
 
   const pause = useCallback(() => audio.current?.pause(), []);
+
+  const [sleep, setSleepState] = useState<Sleep>(null);
+  const sleepRef = useRef(sleep);
+  sleepRef.current = sleep;
+  const setSleep = useCallback((value: Sleep) => setSleepState(value), []);
+  // A timed sleep pauses when its time comes.
+  useEffect(() => {
+    if (!sleep || sleep === 'end') return;
+    const timer = window.setInterval(() => {
+      if (Date.now() < sleep.until) return;
+      audio.current?.pause();
+      setSleepState(null);
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [sleep]);
+  /** For "end of chapter": the chapter that was playing when the timer was set. */
+  const sleepChapterEnd = useRef<number | null>(null);
+  useEffect(() => {
+    const current = sourceRef.current;
+    if (sleep !== 'end' || current?.kind !== 'book') {
+      sleepChapterEnd.current = null;
+      return;
+    }
+    const at = (current.book.files[current.file]?.offset ?? 0) + (audio.current?.currentTime ?? 0);
+    sleepChapterEnd.current = current.book.chapters.find(chapter => chapter.start > at + 0.5)?.start ?? current.book.duration ?? null;
+  }, [sleep]);
+
+  const enqueue = useCallback((tracks: Track[], next: boolean) => {
+    const current = sourceRef.current;
+    if (!tracks.length) return;
+    if (current?.kind !== 'music') return playTracks(tracks, 0);
+    const queue = [...current.tracks];
+    queue.splice(next ? current.index + 1 : queue.length, 0, ...tracks);
+    if (unshuffled.current) unshuffled.current = [...unshuffled.current, ...tracks];
+    const updated: Source = { ...current, tracks: queue };
+    sourceRef.current = updated;
+    setSource(updated);
+  }, [playTracks]);
+
+  const removeFromQueue = useCallback((index: number) => {
+    const current = sourceRef.current;
+    if (current?.kind !== 'music' || index === current.index || !current.tracks[index]) return;
+    const removed = current.tracks[index]!;
+    if (unshuffled.current) unshuffled.current = unshuffled.current.filter(track => track !== removed);
+    const updated: Source = { ...current, tracks: current.tracks.filter((_, position) => position !== index), index: index < current.index ? current.index - 1 : current.index };
+    sourceRef.current = updated;
+    setSource(updated);
+  }, []);
 
   const stop = useCallback(() => {
     saveBook(true);
@@ -392,8 +454,8 @@ export function AudioPlayerProvider({ userId, children }: { userId: number; chil
   }, [source, playing, storageKey]);
 
   const player = useMemo<Player>(
-    () => ({ source, playing, position, duration, rate, shuffle, repeat, playTracks, playBook, toggle, pause, next, previous, seek, jump, setRate, setShuffle, cycleRepeat, stop }),
-    [source, playing, position, duration, rate, shuffle, repeat, playTracks, playBook, toggle, pause, next, previous, seek, jump, setRate, setShuffle, cycleRepeat, stop],
+    () => ({ source, playing, position, duration, rate, shuffle, repeat, playTracks, playBook, toggle, pause, next, previous, seek, jump, setRate, setShuffle, cycleRepeat, stop, enqueue, removeFromQueue, sleep, setSleep }),
+    [source, playing, position, duration, rate, shuffle, repeat, playTracks, playBook, toggle, pause, next, previous, seek, jump, setRate, setShuffle, cycleRepeat, stop, enqueue, removeFromQueue, sleep, setSleep],
   );
 
   return (
@@ -410,6 +472,14 @@ export function AudioPlayerProvider({ userId, children }: { userId: number; chil
         onTimeUpdate={event => {
           setTime(event.currentTarget.currentTime);
           saveBook();
+          // "End of chapter" on the sleep timer.
+          const current = sourceRef.current;
+          const end = sleepChapterEnd.current;
+          if (end !== null && current?.kind === 'book' && (current.book.files[current.file]?.offset ?? 0) + event.currentTarget.currentTime >= end - 0.3) {
+            event.currentTarget.pause();
+            sleepChapterEnd.current = null;
+            setSleepState(null);
+          }
         }}
         onLoadedMetadata={event => setFileDuration(Number.isFinite(event.currentTarget.duration) ? event.currentTarget.duration : 0)}
         onEnded={ended}
@@ -467,11 +537,12 @@ export function NowPlayingBar() {
                 ))
               : source.kind === 'music' &&
                 source.tracks.map((entry, index) => (
-                  <li key={`${entry.id}-${index}`}>
+                  <li key={`${entry.id}-${index}`} className="queue-entry">
                     <button className={index === source.index ? 'current' : ''} onClick={() => player.jump(index)}>
                       <span>{entry.title}<small className="muted"> · {entry.artist}</small></span>
                       <span className="muted">{entry.duration ? clockTime(entry.duration) : ''}</span>
                     </button>
+                    {index !== source.index && <button className="icon-button small remove" aria-label={`Remove ${entry.title} from the queue`} onClick={() => player.removeFromQueue(index)}><Icon name="close" size={14} /></button>}
                   </li>
                 ))}
           </ol>
@@ -533,6 +604,7 @@ export function NowPlayingBar() {
             {RATES.map(value => <option key={value} value={value}>{value}×</option>)}
           </select>
         )}
+        <SleepMenu book={!!book} />
         {(book ? book.chapters.length > 1 : true) && (
           <button className={panel ? 'icon-button on' : 'icon-button'} aria-label={book ? 'Chapters' : 'Queue'} aria-expanded={panel} onClick={() => setPanel(!panel)}><Icon name="list" size={18} /></button>
         )}
@@ -540,5 +612,40 @@ export function NowPlayingBar() {
         <button className="icon-button" aria-label="Stop and close the player" onClick={player.stop}><Icon name="close" size={18} /></button>
       </div>
     </div>
+  );
+}
+
+const SLEEP_MINUTES = [5, 15, 30, 45, 60, 90];
+
+/** The sleep timer: pause after a while, or at the end of the chapter (or track). */
+function SleepMenu({ book }: { book: boolean }) {
+  const player = useAudioPlayer();
+  const [, tick] = useState(0);
+  const { sleep } = player;
+  useEffect(() => {
+    if (!sleep || sleep === 'end') return;
+    const timer = window.setInterval(() => tick(value => value + 1), 15_000);
+    return () => window.clearInterval(timer);
+  }, [sleep]);
+  const minutesLeft = sleep && sleep !== 'end' ? Math.max(1, Math.ceil((sleep.until - Date.now()) / 60_000)) : 0;
+  const value = sleep === 'end' ? 'end' : sleep ? 'set' : '';
+  return (
+    <select
+      className={sleep ? 'rate sleep on' : 'rate sleep'}
+      value={value}
+      aria-label="Sleep timer"
+      title="Sleep timer"
+      onChange={event => {
+        const chosen = event.target.value;
+        if (chosen === '') player.setSleep(null);
+        else if (chosen === 'end') player.setSleep('end');
+        else if (chosen !== 'set') player.setSleep({ until: Date.now() + Number(chosen) * 60_000 });
+      }}
+    >
+      <option value="">{sleep ? 'Sleep: off' : '☾ Sleep'}</option>
+      {sleep && sleep !== 'end' && <option value="set">☾ {minutesLeft} min</option>}
+      {SLEEP_MINUTES.map(minutes => <option key={minutes} value={minutes}>{minutes} minutes</option>)}
+      <option value="end">{book ? 'End of chapter' : 'End of track'}</option>
+    </select>
   );
 }
