@@ -15,6 +15,7 @@
   <a href="#install"><img src="https://img.shields.io/badge/docker-ghcr.io%2Fgrantm28%2Fkino-0B0B0C?logo=docker&logoColor=white" alt="Docker image"></a>
   <img src="https://img.shields.io/badge/platforms-amd64%20%7C%20arm64-0B0B0C" alt="amd64 and arm64">
   <img src="https://img.shields.io/badge/metadata-no%20API%20key%20needed-0B0B0C" alt="No API key needed">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-0B0B0C" alt="MIT license"></a>
 </p>
 
 <p align="center">
@@ -464,3 +465,7 @@ The web app is React in `web/src`. Pages are in `pages/` and the custom player i
 ## Roadmap
 
 1. **TV apps** (Android TV, Apple TV, Roku); phones and desktops already install the web app.
+
+## License
+
+Kino is free and open source under the [MIT License](LICENSE): use it, change it and share it, as long as the copyright notice comes along.
