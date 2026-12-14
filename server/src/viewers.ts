@@ -36,6 +36,9 @@ export interface Viewer {
 export function describeClient(userAgent: string | undefined): string {
   const agent = userAgent ?? '';
   if (/KinoTV\//.test(agent)) return 'Kino for Android TV';
+  // The TV app: "KinoApp/0.9.2 (Fire TV)".
+  const app = /KinoApp\/[\w.-]+ \(([\w ]{2,30})\)/.exec(agent);
+  if (app) return `Kino for ${app[1]}`;
   const browser = /Edg\//.test(agent) ? 'Edge'
     : /OPR\//.test(agent) ? 'Opera'
     : /Firefox\//.test(agent) ? 'Firefox'

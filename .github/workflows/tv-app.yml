@@ -1,0 +1,59 @@
+name: TV app
+on:
+  pull_request:
+    paths: ["apps/tv/**", ".github/workflows/tv-app.yml"]
+  push:
+    branches: [main]
+    paths: ["apps/tv/**", ".github/workflows/tv-app.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: tv-app-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/tv
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: apps/tv/package-lock.json
+      - run: npm ci
+      - name: Typecheck
+        run: npx tsc --noEmit
+      - name: Lint
+        run: npx eslint App.tsx src
+  android:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/tv
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: apps/tv/package-lock.json
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+      - run: npm ci
+      - name: Install the Android SDK parts the app builds with
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0" "ndk;27.1.12297006" "cmake;3.22.1" > /dev/null
+      - name: Build
+        working-directory: apps/tv/android
+        run: ./gradlew --no-daemon assembleRelease
+      - name: Name the APK
+        run: cp android/app/build/outputs/apk/release/app-release.apk kino-tv.apk
+      - uses: actions/upload-artifact@v7
+        with:
+          name: kino-tv
+          path: apps/tv/kino-tv.apk

@@ -6,3 +6,5 @@ media
 .git
 .env
 *.log
+apps
+**/node_modules
