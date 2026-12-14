@@ -166,11 +166,18 @@ Images are published to `ghcr.io/grantm28/kino` for **amd64** and **arm64**, suc
          - kino-transcodes:/transcodes
          - /path/to/movies:/media/movies:ro
          - /path/to/tv:/media/tv:ro
+         - /dev/dri:/dev/dri         # Intel/AMD GPU, see below
+       device_cgroup_rules:
+         - "c 226:* rmw"
+       user: root                    # only to join the GPU's group, then it runs as uid 1000
        read_only: true
        tmpfs:
          - /tmp:size=64m
        cap_drop:
          - ALL
+       cap_add:
+         - SETUID
+         - SETGID
        security_opt:
          - no-new-privileges:true
        pids_limit: 512
@@ -179,7 +186,7 @@ Images are published to `ghcr.io/grantm28/kino` for **amd64** and **arm64**, suc
      kino-transcodes:
    ```
 
-   The [`compose.yaml`](compose.yaml) in this repository is the same file with every option explained, including the GPU lines.
+   The `/dev/dri`, `device_cgroup_rules`, `user` and `cap_add` lines turn on Intel Quick Sync and AMD/Intel VA-API with nothing to look up, and do nothing on a machine without a GPU ([details](#gpu-acceleration)). The [`compose.yaml`](compose.yaml) in this repository is the same file with every option explained.
 
 3. Start it:
 
@@ -200,8 +207,10 @@ docker run -d --name kino --restart unless-stopped \
   -v kino-transcodes:/transcodes \
   -v /path/to/movies:/media/movies:ro \
   -v /path/to/tv:/media/tv:ro \
+  -v /dev/dri:/dev/dri --device-cgroup-rule 'c 226:* rmw' --user root \
   --read-only --tmpfs /tmp:size=64m \
-  --cap-drop ALL --security-opt no-new-privileges:true --pids-limit 512 \
+  --cap-drop ALL --cap-add SETUID --cap-add SETGID \
+  --security-opt no-new-privileges:true --pids-limit 512 \
   ghcr.io/grantm28/kino:latest
 ```
 
@@ -219,6 +228,7 @@ Any container manager works. Use these settings:
 | Volume: temporary files | a folder or volume → `/transcodes` |
 | Volume: media | each media folder → under `/media`, read-only |
 | Restart policy | unless stopped |
+| GPU (Intel/AMD) | device or path `/dev/dri`; run as `root` with the `SETUID` and `SETGID` capabilities, see [GPU acceleration](#gpu-acceleration) |
 
 - **Portainer:** *Stacks → Add stack* and paste the Compose file above.
 - **Unraid:** *Docker → Add Container*, fill in the settings above, and map media from `/mnt/user/...`. Make the settings folder writable first: `mkdir -p /mnt/user/appdata/kino && chown 1000:1000 /mnt/user/appdata/kino`.
@@ -293,9 +303,9 @@ Kino scans the folders and looks everything up. A few hundred titles take a few 
 
 ### GPU acceleration
 
-The image ships Jellyfin's ffmpeg build, so there is nothing else to install. Give the container your GPU:
+The image ships Jellyfin's ffmpeg build, so there is nothing else to install.
 
-- **Intel or AMD:** add `devices: ["/dev/dri:/dev/dri"]` and `group_add: ["<render group id>"]` to the service. Get the id with `getent group render | cut -d: -f3`.
+- **Intel or AMD** (including the graphics built into most Intel CPUs, for Quick Sync): the compose file and `docker run` command above already do it. `/dev/dri` and the `c 226:* rmw` rule give the container the GPU's device files, and work as a plain empty folder on a machine without one. Starting as `root` with `SETUID`/`SETGID` lets Kino join the group that owns those files, whatever its id is on your host, before it drops to uid 1000 for good. Prefer to keep it non-root from the start? Leave out `user` and `cap_add`, and add `group_add: ["<id>"]` with the id from `stat -c %g /dev/dri/renderD128`.
 - **NVIDIA:** install the [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html), then add `runtime: nvidia` and the environment variables `NVIDIA_VISIBLE_DEVICES=all` and `NVIDIA_DRIVER_CAPABILITIES=compute,video,utility`.
 
 **Settings → Activity** shows which encoder Kino picked and what is being converted right now.

@@ -470,7 +470,7 @@ export interface SecurityEvent {
 
 export interface Activity {
   transcoding: { id: string; username: string; itemId: number; title: string; quality: string; reasons: string[]; position: number; startedAt: number; paused: boolean }[];
-  encoder: { ffmpeg: boolean; version: string | null; encoder: string | null; hardware: boolean; toneMapping?: string | null } | null;
+  encoder: { ffmpeg: boolean; version: string | null; encoder: string | null; hardware: boolean; toneMapping?: string | null; gpuNote?: string | null } | null;
   libraryRoots: string[];
   metadataSources?: { name: string; label: string; kinds: string[] }[];
 }

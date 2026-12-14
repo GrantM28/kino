@@ -29,21 +29,27 @@ services:
       - kino-transcodes:/transcodes # temporary conversion files
       - /path/to/movies:/media/movies:ro
       - /path/to/tv:/media/tv:ro
+      # Intel / AMD GPU (Quick Sync or VA-API). On a machine without one this is just an empty folder.
+      - /dev/dri:/dev/dri
+    # Lets the container open the GPU's device files (DRM devices are major number 226).
+    device_cgroup_rules:
+      - "c 226:* rmw"
+    # Starts as root only so the entrypoint can join the group that owns /dev/dri, whatever its id
+    # is on this host; it then runs as uid 1000 for good. To stay non-root from the start instead,
+    # remove this and the cap_add lines, and add the group with group_add: ["<stat -c %g /dev/dri/renderD128>"].
+    user: root
     # ---- Hardening: the container can't gain privileges or write outside its volumes.
     read_only: true
     tmpfs:
       - /tmp:size=64m
     cap_drop:
       - ALL
+    cap_add:
+      - SETUID   # only used to drop from root to uid 1000 at start
+      - SETGID
     security_opt:
       - no-new-privileges:true
     pids_limit: 512
-    # ---- Intel / AMD GPU (Quick Sync or VA-API): uncomment, and set the render group id
-    # from `getent group render | cut -d: -f3` on the host.
-    # devices:
-    #   - /dev/dri:/dev/dri
-    # group_add:
-    #   - "109"
     # ---- NVIDIA GPU: needs the NVIDIA Container Toolkit on the host. Uncomment this and
     # the two NVIDIA lines under environment:
     # runtime: nvidia

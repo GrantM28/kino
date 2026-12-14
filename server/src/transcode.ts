@@ -77,6 +77,29 @@ export interface EncoderInfo {
   hardware: boolean;
   /** Null when this ffmpeg has no working tone mapping; HDR then converts with washed-out color. */
   toneMapping: ToneMapper | null;
+  /** Why the GPU isn't used, when Kino can tell: shown in Settings → Server. */
+  gpuNote?: string | null;
+}
+
+/**
+ * Explains a missing GPU when the cause is visible from inside: the render
+ * device is there but this user may not open it (its group wasn't given to the
+ * container), or, in Docker, there's no device at all.
+ */
+export function gpuNote(device: string, inDocker: boolean): string | null {
+  let stat: fs.Stats;
+  try {
+    stat = fs.statSync(device);
+  } catch {
+    // An empty /dev/dri means the host has no GPU (or no driver), which is nothing to fix here.
+    return inDocker && !fs.existsSync(path.dirname(device)) ? 'The container has no GPU. Give it /dev/dri as shown in the GPU section of the README to use Intel Quick Sync or VA-API.' : null;
+  }
+  try {
+    fs.accessSync(device, fs.constants.R_OK | fs.constants.W_OK);
+    return null;
+  } catch {
+    return `Kino can see ${device} but isn't allowed to open it. It belongs to group ${stat.gid}: use the GPU lines from the README's compose file, or add group ${stat.gid} with group_add.`;
+  }
 }
 
 /**
@@ -359,7 +382,9 @@ export class Transcoder {
       }
       if (wanted !== 'auto') console.warn(`[transcode] ${encoder} was requested but a test encode failed; using the CPU (x264) instead.`);
     }
-    return { ffmpeg: true, version: versionLine, encoder: encoders.includes('libx264') ? 'libx264' : null, hardware: false, toneMapping: await this.detectToneMapping(encoders.includes('libx264') ? 'libx264' : null) };
+    const note = wanted === 'none' || wanted === 'nvenc' ? null : gpuNote(this.config.renderDevice, fs.existsSync('/.dockerenv'));
+    if (note) console.warn(`[transcode] ${note}`);
+    return { ffmpeg: true, version: versionLine, encoder: encoders.includes('libx264') ? 'libx264' : null, hardware: false, toneMapping: await this.detectToneMapping(encoders.includes('libx264') ? 'libx264' : null), gpuNote: note };
   }
 
   /**

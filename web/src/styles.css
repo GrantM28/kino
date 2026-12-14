@@ -220,7 +220,7 @@ label input, label select { width: 100%; color: var(--text); font-weight: 400; f
 .menu-hint { padding: 6px 12px 10px; font-size: 0.8rem; color: var(--muted); max-width: 230px; }
 .menu a:hover, .menu button:hover { background: var(--surface-2); color: var(--text); }
 
-.page { padding: calc(var(--nav-height) + 24px) 4vw 64px; max-width: 1920px; margin: 0 auto; animation: fade 0.2s; }
+.page { padding: calc(var(--nav-height) + 24px) 4vw 64px; animation: fade 0.2s; }
 .page-header { display: flex; align-items: baseline; gap: 14px; margin-bottom: 24px; flex-wrap: wrap; padding-bottom: 14px; border-bottom: 1px solid var(--line); }
 .page-header h1 { font-size: 2rem; }
 
