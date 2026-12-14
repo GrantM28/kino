@@ -6,6 +6,7 @@
 import {
   adminCount, createUser, deleteUser, getUser, listUsers, passwordProblem, revokeSessions, saveTwoFactor, setAdmin, setPassword, setRestrictions, usernameProblem,
 } from '../auth.ts';
+import packageInfo from '../../../package.json' with { type: 'json' };
 import { RATING_LIMITS } from '../access.ts';
 import type { Context } from '../context.ts';
 import { HttpError, readJson, sendJson } from '../http.ts';
@@ -108,6 +109,77 @@ export function adminRoutes(ctx: Context): void {
   router.add('GET', '/api/admin/activity', (req, res) => {
     ctx.requireAdmin(req);
     sendJson(res, 200, { transcoding: ctx.transcoder.activity(), encoder: ctx.transcoder.describe(), libraryRoots: ctx.config.libraryRoots, metadataSources: ctx.metadata.sources() });
+  });
+
+  // Everything the dashboard shows in one request, polled every few seconds while it is open.
+  router.add('GET', '/api/admin/dashboard', (req, res) => {
+    ctx.requireAdmin(req);
+    const now = Date.now();
+    const converting = ctx.transcoder.activity();
+    // The player saves its place every 10 seconds, so anything saved lately is playing now.
+    const playing = (db.prepare(
+      `SELECT p.user_id, u.username, p.item_id, p.position, p.duration, p.updated_at, i.kind, i.title, i.season, i.episode, s.title AS show_title
+       FROM progress p JOIN users u ON u.id = p.user_id JOIN items i ON i.id = p.item_id LEFT JOIN items s ON s.id = i.parent_id
+       WHERE p.updated_at > ? AND p.watched = 0 ORDER BY p.updated_at DESC LIMIT 50`,
+    ).all(now - 45_000) as { username: string; item_id: number; position: number; duration: number | null; updated_at: number; kind: string; title: string; season: number | null; episode: number | null; show_title: string | null }[]).map(row => {
+      const session = converting.find(one => one.itemId === row.item_id && one.username === row.username);
+      return {
+        username: row.username,
+        itemId: row.item_id,
+        title: row.kind === 'episode' && row.show_title ? `${row.show_title} · S${String(row.season ?? 0).padStart(2, '0')}E${String(row.episode ?? 0).padStart(2, '0')} · ${row.title}` : row.title,
+        position: row.position,
+        duration: row.duration,
+        method: session ? (session.quality.startsWith('Original') ? 'remux' : 'convert') : 'direct',
+        quality: session?.quality ?? null,
+        reasons: session?.reasons ?? [],
+      };
+    });
+    const libraryStats = (db.prepare(
+      `SELECT l.id, l.name, l.kind, l.last_scan_at,
+         (SELECT COUNT(*) FROM items i WHERE i.library_id = l.id AND i.kind IN ('movie', 'show')) AS titles,
+         (SELECT COUNT(*) FROM items i WHERE i.library_id = l.id AND i.kind = 'episode') AS episodes,
+         (SELECT COALESCE(SUM(size), 0) FROM items i WHERE i.library_id = l.id AND i.kind != 'show') AS bytes,
+         (SELECT COALESCE(SUM(duration), 0) FROM items i WHERE i.library_id = l.id AND i.kind != 'show') AS seconds,
+         (SELECT COUNT(*) FROM items i WHERE i.library_id = l.id AND i.kind IN ('movie', 'show') AND i.metadata_checked_at IS NULL) AS waiting,
+         (SELECT COUNT(*) FROM items i WHERE i.library_id = l.id AND i.kind IN ('movie', 'show') AND i.metadata_checked_at IS NOT NULL AND i.metadata_source IS NULL) AS unmatched,
+         (SELECT COUNT(*) FROM items i WHERE i.library_id = l.id AND i.kind IN ('movie', 'show') AND i.poster IS NULL) AS no_poster
+       FROM libraries l ORDER BY l.name`,
+    ).all() as { id: number; name: string; kind: string; last_scan_at: number | null; titles: number; episodes: number; bytes: number; seconds: number; waiting: number; unmatched: number; no_poster: number }[]);
+    const views = new Map(libraries.list().map(view => [view.id, view]));
+    const users = db.prepare(
+      `SELECT u.id, u.username, u.is_admin, u.totp_secret IS NOT NULL AS two_factor,
+         (SELECT MAX(last_seen_at) FROM sessions s WHERE s.user_id = u.id) AS last_seen,
+         (SELECT COUNT(*) FROM progress p WHERE p.user_id = u.id AND p.watched = 1) AS watched
+       FROM users u ORDER BY last_seen DESC NULLS LAST, u.username`,
+    ).all() as { id: number; username: string; is_admin: number; two_factor: number; last_seen: number | null; watched: number }[];
+    const memory = process.memoryUsage();
+    sendJson(res, 200, {
+      server: { version: typeof packageInfo.version === 'string' ? packageInfo.version : null, startedAt: now - Math.round(process.uptime() * 1000), node: process.version, platform: `${process.platform} ${process.arch}`, memory: memory.rss },
+      activity: {
+        ...libraries.activity(),
+        intros: ctx.markers.activity(),
+        thumbnails: ctx.trickplay.activity(),
+        conversions: converting.length,
+      },
+      playing,
+      libraries: libraryStats.map(row => ({
+        id: row.id,
+        name: row.name,
+        kind: row.kind,
+        titles: row.titles,
+        episodes: row.episodes,
+        bytes: row.bytes,
+        hours: Math.round(row.seconds / 3600),
+        waitingForLookup: row.waiting,
+        unmatched: row.unmatched,
+        missingPosters: row.no_poster,
+        lastScanAt: row.last_scan_at,
+        busy: views.get(row.id)?.scanning ?? false,
+        lastResult: views.get(row.id)?.lastResult ?? null,
+      })),
+      users: users.map(user => ({ id: user.id, username: user.username, isAdmin: !!user.is_admin, twoFactor: !!user.two_factor, lastSeenAt: user.last_seen, watched: user.watched })),
+      events: listEvents(db).slice(0, 8),
+    });
   });
 
   // ---- Libraries --------------------------------------------------------------

@@ -45,6 +45,8 @@ test('a library queued during slow lookups is scanned at once, then the lookups 
 
   libraries.scan(movies);
   while (!events.includes(`lookup ${movies}`)) await new Promise(resolve => setTimeout(resolve, 5));
+  const busy = libraries.activity();
+  assert.deepEqual([busy.task?.library, busy.task?.phase], ['Movies', 'lookup'], 'the dashboard sees the lookups');
   libraries.scan(tv);
   while (!(db.prepare("SELECT COUNT(*) AS n FROM items WHERE kind = 'episode'").get() as { n: number }).n) await new Promise(resolve => setTimeout(resolve, 5));
   assert.ok(events.includes(`lookup ${movies} paused`), 'the movie lookups stepped aside for the TV scan');

@@ -27,6 +27,19 @@ const MAX_FOLDERS = 1000;
 // System and NAS housekeeping folders nobody keeps media in.
 const SKIPPED_FOLDERS = /^(\.|@|\$|#recycle$|lost\+found$|proc$|sys$|dev$|System Volume Information$)/i;
 
+/** What the scan queue is doing now, for the admin dashboard. */
+export interface LibraryTask {
+  libraryId: number;
+  library: string;
+  /** Reading the library's folders and files, or looking up artwork and details. */
+  phase: 'scan' | 'lookup';
+  done: number;
+  total: number;
+  /** The file or title being handled. */
+  current: string | null;
+  startedAt: number;
+}
+
 export interface LibraryView extends Library {
   itemCount: number;
   scanning: boolean;
@@ -40,6 +53,7 @@ export class LibraryManager {
   private queue: number[] = [];
   /** Libraries scanned whose titles still need looking up. */
   private lookups: number[] = [];
+  private task: LibraryTask | null = null;
   private running: number | null = null;
   private results = new Map<number, ScanResult & { error?: string }>();
   private idleWaiters: (() => void)[] = [];
@@ -167,6 +181,17 @@ export class LibraryManager {
     this.retries.clear();
   }
 
+  /** The task running now and what waits behind it. */
+  activity(): { task: LibraryTask | null; waitingScans: string[]; waitingLookups: string[]; retrying: string[] } {
+    const name = (id: number) => this.get(id)?.name ?? `Library ${id}`;
+    return {
+      task: this.task ? { ...this.task } : null,
+      waitingScans: this.queue.map(name),
+      waitingLookups: this.lookups.filter(id => !(this.task?.phase === 'lookup' && this.task.libraryId === id)).map(name),
+      retrying: [...this.retries.keys()].map(name),
+    };
+  }
+
   /** Resolves when no scan is running or queued; used by tests and shutdown. */
   idle(): Promise<void> {
     if (this.running === null && this.queue.length === 0 && this.lookups.length === 0) return Promise.resolve();
@@ -182,8 +207,9 @@ export class LibraryManager {
         if (!library) continue;
         this.running = id;
         const started = Date.now();
+        this.task = { libraryId: id, library: library.name, phase: 'scan', done: 0, total: 0, current: null, startedAt: started };
         try {
-          const result = await scanLibrary(this.db, library, this.ffprobePath);
+          const result = await scanLibrary(this.db, library, this.ffprobePath, (done, total, current) => Object.assign(this.task!, { done, total, current }));
           this.results.set(id, result);
           console.log(`[scan] ${library.name}: ${result.added} added, ${result.updated} updated, ${result.removed} removed, ${result.skipped.length} skipped in ${Date.now() - started} ms`);
           if (!this.lookups.includes(id)) this.lookups.push(id);
@@ -192,6 +218,7 @@ export class LibraryManager {
           console.warn(`[scan] ${library.name}: ${(error as Error).message}`);
         } finally {
           this.running = null;
+          this.task = null;
         }
         continue;
       }
@@ -202,9 +229,14 @@ export class LibraryManager {
         continue;
       }
       this.running = id;
+      this.task = { libraryId: id, library: library.name, phase: 'lookup', done: 0, total: 0, current: null, startedAt: Date.now() };
       try {
         // A waiting scan goes first; these lookups carry on after it.
-        const { deferred, stopped } = await this.metadata.refreshPending(id, () => this.queue.length > 0);
+        const { deferred, stopped } = await this.metadata.refreshPending(
+          id,
+          () => this.queue.length > 0,
+          (done, total, current) => Object.assign(this.task!, { done, total, current }),
+        );
         if (stopped) continue;
         this.lookups.shift();
         if (library.kind === 'shows') this.onScanned(id);
@@ -222,6 +254,7 @@ export class LibraryManager {
         console.warn(`[metadata] ${library.name}: ${(error as Error).message}`);
       } finally {
         this.running = null;
+        this.task = null;
       }
     }
     for (const resolve of this.idleWaiters.splice(0)) resolve();

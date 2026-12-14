@@ -103,6 +103,8 @@ export class MarkerService {
   private enabled: boolean;
   private queue: string[] = [];
   private running = false;
+  /** The season being listened to now, as `showId:season`. */
+  private current: string | null = null;
   private stopped = false;
   private idleWaiters: (() => void)[] = [];
 
@@ -110,6 +112,17 @@ export class MarkerService {
     this.db = db;
     this.ffmpegPath = ffmpegPath;
     this.enabled = enabled;
+  }
+
+  /** What intro detection is doing, for the admin dashboard. */
+  activity(): { enabled: boolean; current: { show: string; season: number } | null; queued: number } {
+    let current = null;
+    if (this.current) {
+      const [showId, season] = this.current.split(':').map(Number) as [number, number];
+      const row = this.db.prepare('SELECT title FROM items WHERE id = ?').get(showId) as { title: string } | undefined;
+      current = { show: row?.title ?? 'A show', season };
+    }
+    return { enabled: this.enabled, current, queued: this.queue.length };
   }
 
   /** The intro and credits found for an episode. */
@@ -151,11 +164,14 @@ export class MarkerService {
     if (this.running) return;
     this.running = true;
     while (this.queue.length && !this.stopped) {
-      const [showId, season] = this.queue.shift()!.split(':').map(Number) as [number, number];
+      this.current = this.queue.shift()!;
+      const [showId, season] = this.current.split(':').map(Number) as [number, number];
       try {
         await this.analyze(showId, season);
       } catch (error) {
         console.warn(`[markers] show ${showId} season ${season}: ${(error as Error).message}`);
+      } finally {
+        this.current = null;
       }
     }
     this.running = false;
