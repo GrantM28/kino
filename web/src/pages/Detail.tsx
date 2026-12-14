@@ -299,12 +299,14 @@ export function DetailPage({ id, user }: { id: number; user: User }) {
                     <div className="muted small">{runtime(episode.duration)}</div>
                     {episode.overview && <p className="small">{episode.overview}</p>}
                   </div>
-                  <button className="icon-button" onClick={() => setInfoFor({ id: episode.id, title: `${episodeCode(episode)} ${episode.title}` })} aria-label={`Media info for ${episode.title}`} title="Media info">
-                    <Icon name="info" size={18} />
-                  </button>
-                  <button className="icon-button" onClick={() => toggleWatched(episode, !episode.progress?.watched)} aria-label={episode.progress?.watched ? 'Mark unwatched' : 'Mark watched'} title={episode.progress?.watched ? 'Mark unwatched' : 'Mark watched'}>
-                    <Icon name={episode.progress?.watched ? 'close' : 'check'} size={18} />
-                  </button>
+                  <div className="episode-actions">
+                    <button className="icon-button" onClick={() => setInfoFor({ id: episode.id, title: `${episodeCode(episode)} ${episode.title}` })} aria-label={`Media info for ${episode.title}`} title="Media info">
+                      <Icon name="info" size={18} />
+                    </button>
+                    <button className="icon-button" onClick={() => toggleWatched(episode, !episode.progress?.watched)} aria-label={episode.progress?.watched ? 'Mark unwatched' : 'Mark watched'} title={episode.progress?.watched ? 'Mark unwatched' : 'Mark watched'}>
+                      <Icon name={episode.progress?.watched ? 'close' : 'check'} size={18} />
+                    </button>
+                  </div>
                 </li>
               );
             })}
