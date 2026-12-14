@@ -338,6 +338,7 @@ export function ConversionSettings() {
         ) : (
           <>
             <Row label="Encoder"><span className="mono">{encoder ? encoder.encoder ?? 'none' : 'checking…'}</span>{encoder && <span className={encoder.hardware ? 'pill good' : 'pill'}>{encoder.hardware ? 'GPU' : 'CPU'}</span>}</Row>
+            {encoder?.gpuNote && <p className="notice">{encoder.gpuNote}</p>}
             <Row label="HDR tone mapping" note="Converted HDR video is mapped to SDR so it doesn't look washed out."><span className="mono">{encoder ? (encoder.toneMapping ? TONE_MAPPERS[encoder.toneMapping] ?? encoder.toneMapping : 'unavailable') : '—'}</span></Row>
             <Row label="ffmpeg"><span className="mono">{encoder?.version ?? '—'}</span></Row>
           </>

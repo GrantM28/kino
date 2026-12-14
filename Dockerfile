@@ -54,12 +54,20 @@ COPY --from=test /tested /tmp/.tested
 COPY --from=build --chown=root:root /app/package.json ./
 COPY --from=build --chown=root:root /app/server/src ./server/src
 COPY --from=build --chown=root:root /app/web/dist ./web/dist
+COPY --chown=root:root --chmod=755 docker/entrypoint.sh /app/docker/entrypoint.sh
 RUN mkdir -p /config /transcodes /media && chown node:node /config /transcodes
-# Application files stay owned by root and read-only to the service user.
+# Check the entrypoint: started as root, it must end up as uid 1000 in the GPU device's group.
+RUN set -eux; \
+    mkdir /tmp/dri; touch /tmp/dri/renderD128; chgrp 44 /tmp/dri/renderD128; \
+    KINO_DRI_DIR=/tmp/dri /app/docker/entrypoint.sh sh -c 'test "$(id -u)" = 1000 && id -G | tr " " "\n" | grep -qx 44'; \
+    rm -rf /tmp/dri
+# Application files stay owned by root and read-only to the service user. The
+# image runs as uid 1000; compose.yaml starts it as root instead so the
+# entrypoint can join the GPU's group before dropping to uid 1000.
 USER node
 VOLUME ["/config", "/transcodes"]
 EXPOSE 8092
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
   CMD node -e "fetch('http://127.0.0.1:'+process.env.PORT+'/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
-ENTRYPOINT ["/usr/bin/tini", "--"]
+ENTRYPOINT ["/usr/bin/tini", "--", "/app/docker/entrypoint.sh"]
 CMD ["node", "server/src/main.ts"]
