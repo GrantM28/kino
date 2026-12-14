@@ -20,10 +20,15 @@ import { type MediaInfo, probe } from './probe.ts';
 import { syncSidecars } from './subtitles.ts';
 import { isTrailerFile, syncTrailers } from './trailers.ts';
 
+export type LibraryKind = 'movies' | 'shows' | 'music' | 'audiobooks';
+
+/** Libraries of audio rather than video, scanned and played by audio.ts. */
+export const isAudioLibrary = (kind: LibraryKind): boolean => kind === 'music' || kind === 'audiobooks';
+
 export interface Library {
   id: number;
   name: string;
-  kind: 'movies' | 'shows';
+  kind: LibraryKind;
   path: string;
   last_scan_at: number | null;
 }
