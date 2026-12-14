@@ -3,6 +3,10 @@ import path from 'node:path';
 import { canSeeLibrary } from '../access.ts';
 import type { User } from '../auth.ts';
 import { convertedAudio, playsNatively } from '../audio.ts';
+import { applyMatch, AudioEditError, type AudioKind, cleanAudioEdits, EDITABLE, fetchPreview, forgetAudioEdits, readAudioEdits, saveAudioEdits, searchAudio as searchAudioSources, searchTitle, storeCover } from '../audio-metadata.ts';
+import { imageExtension } from '../metadata.ts';
+import { NetworkError } from '../providers/types.ts';
+import { logEvent } from '../security.ts';
 import type { Context } from '../context.ts';
 import { HttpError, readJson, sendFile, sendJson } from '../http.ts';
 import { artistTracks, audioOwner, bookLibrary, continueListening, getAlbum, getArtist, getBook, musicLibrary, recentAlbums, saveBookProgress, searchAudio } from '../listening.ts';
@@ -110,5 +114,121 @@ export function audioRoutes(ctx: Context): void {
     // A cover is as private as its library.
     visible(user, audioOwner(db, `${name[1] as 'album' | 'artist' | 'book'}s`, Number(name[2])));
     await sendFile(req, res, path.join(libraries.audio.artDir, params.name!), 'private, max-age=31536000, immutable');
+  });
+
+  // ---- Fix match and editing (admins) ----------------------------------------
+
+  const MAX_UPLOAD = 15 * 1024 * 1024;
+  const viaEdit = async <T>(run: () => Promise<T> | T): Promise<T> => {
+    try {
+      return await run();
+    } catch (error) {
+      if (error instanceof AudioEditError) throw new HttpError(400, error.message);
+      if (error instanceof NetworkError) throw new HttpError(502, `The lookup service didn't answer: ${error.message}`);
+      throw error;
+    }
+  };
+
+  for (const kind of ['album', 'book'] as AudioKind[]) {
+    const table = kind === 'album' ? 'albums' : 'books';
+    const target = (user: User, raw: string | undefined) => {
+      const id = ctx.idParam(raw);
+      visible(user, audioOwner(db, table, id));
+      return id;
+    };
+    /** What the editor shows: the values now, which were set here, and what to search for. */
+    const editorView = (id: number) => {
+      const row = kind === 'album'
+        ? db.prepare('SELECT a.title, r.name AS byline, a.year, a.genres, a.cover FROM albums a JOIN artists r ON r.id = a.artist_id WHERE a.id = ?').get(id) as { title: string; byline: string; year: number | null; genres: string | null; cover: string | null }
+        : db.prepare('SELECT title, author AS byline, narrator, year, overview, genres, cover FROM books WHERE id = ?').get(id) as { title: string; byline: string | null; narrator: string | null; year: number | null; overview: string | null; genres: string | null; cover: string | null };
+      const edits = readAudioEdits(db, kind, id);
+      return {
+        kind,
+        fields: {
+          title: row.title,
+          author: row.byline,
+          narrator: 'narrator' in row ? row.narrator : null,
+          year: row.year,
+          overview: 'overview' in row ? row.overview : null,
+          genres: row.genres ? (JSON.parse(row.genres) as string[]) : [],
+        },
+        cover: row.cover ? `/api/audio-art/${row.cover}` : null,
+        editable: EDITABLE[kind],
+        edited: Object.keys(edits).filter(key => key !== 'match'),
+        match: edits.match ?? null,
+      };
+    };
+
+    router.add('GET', `/api/${table}/:id/edit`, (req, res, params) => {
+      const { user } = ctx.requireAdmin(req);
+      sendJson(res, 200, editorView(target(user, params.id)));
+    });
+
+    router.add('PUT', `/api/${table}/:id/edit`, async (req, res, params) => {
+      const { user } = ctx.requireAdmin(req);
+      const id = target(user, params.id);
+      const changes = await viaEdit(async () => cleanAudioEdits(kind, await readJson(req)));
+      saveAudioEdits(db, kind, id, changes);
+      logEvent(db, 'metadata_edited', { userId: user.id, username: user.username, ip: ctx.ip(req), detail: `${kind} ${id}: ${Object.keys(changes).join(', ')}` });
+      sendJson(res, 200, editorView(id));
+    });
+
+    // Back to the files: forgets every edit and the match, and reads the files again.
+    router.add('DELETE', `/api/${table}/:id/edit`, (req, res, params) => {
+      const { user } = ctx.requireAdmin(req);
+      const id = target(user, params.id);
+      forgetAudioEdits(db, kind, id);
+      libraries.scan(audioOwner(db, table, id)!);
+      sendJson(res, 200, editorView(id));
+    });
+
+    router.add('GET', `/api/${table}/:id/match`, async (req, res, params) => {
+      const { user } = ctx.requireAdmin(req);
+      const id = target(user, params.id);
+      const view = editorView(id);
+      const query = new URL(req.url ?? '/', 'http://kino').searchParams;
+      const title = (query.get('title') ?? searchTitle(view.fields.title)).trim().slice(0, 200);
+      const byline = (query.get('by') ?? view.fields.author ?? '').trim().slice(0, 200);
+      if (!title) throw new HttpError(400, 'Enter a title to search for.');
+      sendJson(res, 200, { title, by: byline, results: await viaEdit(() => searchAudioSources(kind, title, byline)) });
+    });
+
+    router.add('POST', `/api/${table}/:id/match`, async (req, res, params) => {
+      const { user } = ctx.requireAdmin(req);
+      const id = target(user, params.id);
+      const body = await readJson(req);
+      if (typeof body.source !== 'string' || typeof body.id !== 'string' || body.id.length > 64) throw new HttpError(400, 'Choose a result from the list.');
+      await viaEdit(() => applyMatch(db, libraries.audio, kind, id, body.source as never, body.id as string));
+      logEvent(db, 'metadata_edited', { userId: user.id, username: user.username, ip: ctx.ip(req), detail: `${kind} ${id}: matched to ${body.source} ${body.id}` });
+      sendJson(res, 200, editorView(id));
+    });
+
+    router.add('PUT', `/api/${table}/:id/cover`, async (req, res, params) => {
+      const { user } = ctx.requireAdmin(req);
+      const id = target(user, params.id);
+      const body = await readJson(req, Math.ceil(MAX_UPLOAD * 1.4) + 4096);
+      if (typeof body.data !== 'string' || !/^[A-Za-z0-9+/]*={0,2}$/.test(body.data)) throw new HttpError(400, 'Send the image as base64.');
+      if (!libraries.audio.ffmpegPath) throw new HttpError(503, 'Covers need ffmpeg.');
+      const name = await viaEdit(() => storeCover(libraries.audio.ffmpegPath!, libraries.audio.artDir, kind, id, Buffer.from(body.data as string, 'base64')));
+      saveAudioEdits(db, kind, id, { cover: name });
+      sendJson(res, 200, editorView(id));
+    });
+  }
+
+  // A search result's cover or an artwork choice, fetched by Kino: the page itself only loads images from Kino.
+  router.add('GET', '/api/image-preview', async (req, res) => {
+    ctx.requireAdmin(req);
+    const url = new URL(req.url ?? '/', 'http://kino').searchParams.get('url') ?? '';
+    if (url.length > 500) throw new HttpError(404, 'Not found.');
+    const bytes = await fetchPreview(url).catch(() => null);
+    const extension = bytes && imageExtension(bytes);
+    if (!bytes || !extension) throw new HttpError(404, 'Not found.');
+    res.writeHead(200, {
+      'Content-Type': extension === '.jpg' ? 'image/jpeg' : extension === '.png' ? 'image/png' : 'image/webp',
+      'Content-Length': bytes.length,
+      'Cache-Control': 'private, max-age=86400',
+      'X-Content-Type-Options': 'nosniff',
+    });
+    res.end(bytes);
   });
 }

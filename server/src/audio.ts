@@ -24,6 +24,7 @@ import { execFile, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { applyAudioEdits, applyLibraryEdits } from './audio-metadata.ts';
 import type { Db } from './db.ts';
 import { sortTitle } from './parse.ts';
 import type { Library, ScanResult } from './scanner.ts';
@@ -308,6 +309,8 @@ async function scanMusic(db: Db, library: Library, options: AudioScanOptions): P
   // An album is as new as its newest track; an artist as their newest album.
   db.prepare('UPDATE albums SET added_at = (SELECT MAX(t.added_at) FROM tracks t WHERE t.album_id = albums.id) WHERE library_id = ?').run(library.id);
   db.prepare('UPDATE artists SET added_at = (SELECT MAX(a.added_at) FROM albums a WHERE a.artist_id = artists.id) WHERE library_id = ?').run(library.id);
+  // What an admin set by hand or by Fix match wins over the tags.
+  applyLibraryEdits(db, 'album', library.id);
 
   if (options.ffmpegPath) {
     const albums = db.prepare('SELECT a.id, a.title, a.folder, (SELECT t.path FROM tracks t WHERE t.album_id = a.id ORDER BY t.disc, t.track, t.path LIMIT 1) AS first FROM albums a WHERE a.library_id = ? AND a.cover IS NULL').all(library.id) as { id: number; title: string; folder: string; first: string }[];
@@ -434,6 +437,8 @@ async function scanAudiobooks(db: Db, library: Library, options: AudioScanOption
       db.prepare('UPDATE books SET title = :title, sort_title = :sort, author = :author, narrator = :narrator, year = :year, overview = :overview, genres = :genres, duration = :duration, added_at = :added, cover = NULL WHERE id = :id').run({ ...values, id: bookId });
       db.prepare('DELETE FROM book_files WHERE book_id = ?').run(bookId);
       db.prepare('DELETE FROM book_chapters WHERE book_id = ?').run(bookId);
+      // What an admin set by hand or by Fix match wins over the tags, its cover included.
+      applyAudioEdits(db, 'book', bookId);
       result.updated++;
     } else {
       // A file moved between books leaves its old book first.
@@ -490,7 +495,7 @@ async function saveCover(options: AudioScanOptions, base: string, picture: strin
 }
 
 /** The first picture in `input` (an image, or an audio file's cover art), scaled and re-encoded as JPEG. */
-function extractImage(ffmpegPath: string, input: string, out: string): Promise<boolean> {
+export function extractImage(ffmpegPath: string, input: string, out: string): Promise<boolean> {
   return new Promise(resolve => {
     const child = spawn(
       ffmpegPath,

@@ -92,9 +92,9 @@ export function App() {
   else if (path.startsWith('/collection/')) page = <CollectionPage key={path} id={id('/collection/')} />;
   else if (path === '/collections') page = <CollectionsPage />;
   else if (path.startsWith('/person/')) page = <PersonPage key={path} id={id('/person/')} />;
-  else if (path.startsWith('/album/')) page = <AlbumPage key={path} id={id('/album/')} />;
+  else if (path.startsWith('/album/')) page = <AlbumPage key={path} id={id('/album/')} isAdmin={user.isAdmin} />;
   else if (path.startsWith('/artist/')) page = <ArtistPage key={path} id={id('/artist/')} />;
-  else if (path.startsWith('/book/')) page = <BookPage key={path} id={id('/book/')} />;
+  else if (path.startsWith('/book/')) page = <BookPage key={path} id={id('/book/')} isAdmin={user.isAdmin} />;
   else if (path.startsWith('/item/')) page = <DetailPage key={path} id={id('/item/')} user={user} />;
   else if (path === '/search') page = <SearchPage key={location} />;
   else if (path.startsWith('/settings')) page = <SettingsPage user={user} tab={path.split('/')[2] ?? ''} metadataEnabled={status.metadataEnabled} onUserChanged={updated => setStatus({ ...status, user: updated })} />;

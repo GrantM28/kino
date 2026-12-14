@@ -6,6 +6,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ago, api, type Album, type Artist, type Library, runtime, type Track } from '../api';
 import { useAudioPlayer } from '../components/AudioPlayer';
+import { AudioMenu } from '../components/AudioMenu';
 import { Row } from '../components/Cards';
 import { Icon } from '../components/Icon';
 import { Link, navigate, usePath } from '../router';
@@ -116,12 +117,13 @@ function TrackList({ tracks, onPlay, showAlbum, albumArtist }: { tracks: Track[]
   );
 }
 
-export function AlbumPage({ id }: { id: number }) {
+export function AlbumPage({ id, isAdmin }: { id: number; isAdmin: boolean }) {
   const [data, setData] = useState<Awaited<ReturnType<typeof api.album>> | null>(null);
   const [error, setError] = useState('');
   const player = useAudioPlayer();
+  const load = () => api.album(id).then(setData, caught => setError((caught as Error).message));
   useEffect(() => {
-    api.album(id).then(setData, caught => setError((caught as Error).message));
+    void load();
   }, [id]);
   if (error) return <p className="error">{error}</p>;
   if (!data) return <div className="spinner" />;
@@ -144,6 +146,7 @@ export function AlbumPage({ id }: { id: number }) {
             <button className="primary" onClick={() => player.playTracks(tracks, 0)}><Icon name="play" size={18} /> Play</button>
             <button onClick={() => player.playTracks(tracks, 0, { shuffle: true })}><Icon name="shuffle" size={16} /> Shuffle</button>
             {player.source?.kind === 'music' && <button onClick={() => player.enqueue(tracks, false)}><Icon name="plus" size={16} /> Add to queue</button>}
+            {isAdmin && <AudioMenu kind="album" id={album.id} title={album.title} by={album.artist.name} onChanged={() => void load()} />}
           </div>
         </div>
       </header>

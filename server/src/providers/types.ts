@@ -170,11 +170,14 @@ function limiterFor(host: string): string {
   return /(^|\.)(wikidata|wikipedia|wikimedia)\.org$/.test(host) ? 'wikimedia' : host;
 }
 
+/** Services that ask for more room than the usual gap: MusicBrainz allows one request a second. */
+const HOST_GAPS: Record<string, number> = { 'musicbrainz.org': 1100 };
+
 async function waitForSlot(host: string): Promise<void> {
   const key = limiterFor(host);
   const now = Date.now();
   const at = Math.max(now, nextSlot.get(key) ?? 0);
-  nextSlot.set(key, at + retryTiming.gapMs);
+  nextSlot.set(key, at + (retryTiming.gapMs ? Math.max(retryTiming.gapMs, HOST_GAPS[key] ?? 0) : 0));
   if (at > now) await new Promise(resolve => setTimeout(resolve, at - now));
 }
 

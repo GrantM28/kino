@@ -39,7 +39,7 @@ import { rankCandidates, type RankedCandidate } from './matching.ts';
 const POSTER_NAMES = ['poster', 'folder', 'cover'];
 const BACKDROP_NAMES = ['fanart', 'backdrop', 'background'];
 const IMAGE_EXTENSIONS = ['.jpg', '.jpeg', '.png', '.webp'];
-const IMAGE_HOSTS = new Set(['image.tmdb.org', 'static.tvmaze.com', 'upload.wikimedia.org', 'thumb.wikimedia.org', 'commons.wikimedia.org']);
+export const IMAGE_HOSTS = new Set(['image.tmdb.org', 'static.tvmaze.com', 'upload.wikimedia.org', 'thumb.wikimedia.org', 'commons.wikimedia.org']);
 const IMAGE_TYPES: Record<string, string> = { 'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '.webp' };
 const MAX_IMAGE_BYTES = 15 * 1024 * 1024;
 
