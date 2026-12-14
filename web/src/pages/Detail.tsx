@@ -5,7 +5,7 @@
  */
 import { type FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { api, clock, episodeCode, qualityClass, type Item, type ItemDetail, type MatchCandidate, runtime, type User } from '../api';
+import { addedLabel, api, clock, episodeCode, qualityClass, type Item, type ItemDetail, type MatchCandidate, runtime, type User } from '../api';
 import { PosterCard, Row } from '../components/Cards';
 import { Icon } from '../components/Icon';
 import { MediaInfoDialog } from '../components/MediaInfo';
@@ -216,6 +216,7 @@ export function DetailPage({ id, user }: { id: number; user: User }) {
           <div className="meta">
             {item.kind === 'episode' && <span>{episodeCode(item)}</span>}
             {item.year && <span>{item.year}</span>}
+            {item.addedAt > 0 && <span title={new Date(item.addedAt).toLocaleString()}>{addedLabel(item)}</span>}
             {item.duration && <span>{runtime(item.duration)}</span>}
             {item.contentRating && <span className="tech">{item.contentRating}</span>}
             {item.rating && <span className="rating" title="Audience rating"><Icon name="star" size={14} /> {item.rating.toFixed(1)}</span>}

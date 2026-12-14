@@ -572,6 +572,20 @@ export const api = {
 };
 
 /** Formats seconds as `1h 42m` or `42m`. */
+/** A past moment in words: "today", "yesterday", "3 days ago", "2 weeks ago", then a date. */
+export function ago(ms: number, now = Date.now()): string {
+  const startOfDay = (time: number) => new Date(time).setHours(0, 0, 0, 0);
+  const days = Math.round((startOfDay(now) - startOfDay(ms)) / 86_400_000);
+  if (days <= 0) return 'today';
+  if (days === 1) return 'yesterday';
+  if (days < 7) return `${days} days ago`;
+  if (days < 28) return `${Math.floor(days / 7)} week${days < 14 ? '' : 's'} ago`;
+  return new Date(ms).toLocaleDateString(undefined, { day: 'numeric', month: 'short', ...(new Date(ms).getFullYear() === new Date(now).getFullYear() ? {} : { year: 'numeric' }) });
+}
+
+/** When a title arrived: a movie's or episode's file, or a show's newest episode. */
+export const addedLabel = (item: Item) => `${item.kind === 'show' ? 'Updated' : 'Added'} ${ago(item.addedAt)}`;
+
 export function runtime(seconds: number | null): string {
   if (!seconds) return '';
   const minutes = Math.round(seconds / 60);

@@ -42,6 +42,25 @@ interface FoundFile {
   relative: string[];
   size: number;
   mtime: number;
+  /** When the file arrived in the library folder, from the file itself (see {@link fileAddedAt}). */
+  addedAt: number;
+}
+
+/** Before this, a file date is a broken or missing timestamp, not a real one (1 Jan 1990). */
+const EARLIEST_DATE = 631_152_000_000;
+
+/**
+ * When a file was added to the library, from its timestamps on disk rather
+ * than from when Kino first scanned it, so a library scanned all at once still
+ * has a true "recently added" order. Its creation time where the file system
+ * keeps one (ext4, ZFS, Btrfs, NTFS, APFS), since a copy that preserves the
+ * old modification date is still new to the library; otherwise its
+ * modification time, which is when a download or copy finished. Never in the future.
+ */
+export function fileAddedAt(stat: { birthtimeMs: number; mtimeMs: number }, now = Date.now()): number {
+  const created = stat.birthtimeMs > EARLIEST_DATE ? stat.birthtimeMs : null;
+  const modified = stat.mtimeMs > EARLIEST_DATE ? stat.mtimeMs : null;
+  return Math.floor(Math.min(created ?? modified ?? now, now));
 }
 
 /** Every video under `root`, plus the file names in each folder that held one (for finding subtitles). */
@@ -64,7 +83,7 @@ async function walk(root: string): Promise<{ files: FoundFile[]; folders: Map<st
       } else if (entry.isFile() && VIDEO_EXTENSIONS.has(path.extname(entry.name).toLowerCase()) && !/\bsample\b/i.test(entry.name) && !isTrailerFile(entry.name)) {
         const stat = await fs.stat(full);
         folders.set(dir, names);
-        found.push({ file: full, relative: [...parts, entry.name], size: stat.size, mtime: Math.floor(stat.mtimeMs) });
+        found.push({ file: full, relative: [...parts, entry.name], size: stat.size, mtime: Math.floor(stat.mtimeMs), addedAt: fileAddedAt(stat) });
       }
     }
   }
@@ -82,6 +101,7 @@ interface ExistingRow {
   path: string;
   size: number | null;
   mtime: number | null;
+  added_at: number;
 }
 
 /** A movie's title and year from its folder (`Title (Year)/`), else its file name. */
@@ -134,11 +154,12 @@ export async function scanLibrary(db: Db, library: Library, ffprobePath: string,
   const { files, folders } = await walk(library.path);
   const sidecars = (id: number, file: string) => syncSidecars(db, id, file, folders.get(path.dirname(file)) ?? []);
   const existing = new Map(
-    (db.prepare("SELECT id, path, size, mtime FROM items WHERE library_id = ? AND kind != 'show'").all(library.id) as unknown as ExistingRow[]).map(row => [row.path, row]),
+    (db.prepare("SELECT id, path, size, mtime, added_at FROM items WHERE library_id = ? AND kind != 'show'").all(library.id) as unknown as ExistingRow[]).map(row => [row.path, row]),
   );
   const result: ScanResult = { added: 0, updated: 0, removed: 0, skipped: [] };
   const seen = new Set<string>();
   const now = Date.now();
+  const setAddedAt = db.prepare('UPDATE items SET added_at = ? WHERE id = ?');
 
   onProgress(0, files.length, null);
   let handled = 0;
@@ -147,6 +168,8 @@ export async function scanLibrary(db: Db, library: Library, ffprobePath: string,
     seen.add(found.file);
     const previous = existing.get(found.file);
     if (previous && previous.size === found.size && previous.mtime === found.mtime) {
+      // Titles from before Kino read file dates (or whose file date changed) get the file's date.
+      if (previous.added_at !== found.addedAt) setAddedAt.run(found.addedAt, previous.id);
       sidecars(previous.id, found.file);
       continue;
     }
@@ -155,13 +178,14 @@ export async function scanLibrary(db: Db, library: Library, ffprobePath: string,
       const parsed = movieName(found);
       const info = await probe(ffprobePath, found.file);
       if (previous) {
-        db.prepare('UPDATE items SET size = ?, mtime = ?, duration = ?, container = ?, media_info = ? WHERE id = ?').run(found.size, found.mtime, ...probed(info), previous.id);
+        // A replaced file (an upgrade, say) counts as newly added.
+        db.prepare('UPDATE items SET size = ?, mtime = ?, duration = ?, container = ?, media_info = ?, added_at = ? WHERE id = ?').run(found.size, found.mtime, ...probed(info), found.addedAt, previous.id);
         sidecars(previous.id, found.file);
         result.updated++;
       } else {
         const inserted = db.prepare(
           "INSERT INTO items (library_id, kind, title, sort_title, year, path, folder, size, mtime, duration, container, media_info, added_at) VALUES (?, 'movie', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        ).run(library.id, parsed.title, sortTitle(parsed.title), parsed.year, found.file, path.dirname(found.file), found.size, found.mtime, ...probed(info), now);
+        ).run(library.id, parsed.title, sortTitle(parsed.title), parsed.year, found.file, path.dirname(found.file), found.size, found.mtime, ...probed(info), found.addedAt);
         sidecars(Number(inserted.lastInsertRowid), found.file);
         result.added++;
       }
@@ -184,15 +208,15 @@ export async function scanLibrary(db: Db, library: Library, ffprobePath: string,
     const title = episode.title ?? `Episode ${episode.episode}`;
     const info = await probe(ffprobePath, found.file);
     if (previous) {
-      db.prepare('UPDATE items SET parent_id = ?, season = ?, episode = ?, size = ?, mtime = ?, duration = ?, container = ?, media_info = ? WHERE id = ?').run(
-        showId, season, episode.episode, found.size, found.mtime, ...probed(info), previous.id,
+      db.prepare('UPDATE items SET parent_id = ?, season = ?, episode = ?, size = ?, mtime = ?, duration = ?, container = ?, media_info = ?, added_at = ? WHERE id = ?').run(
+        showId, season, episode.episode, found.size, found.mtime, ...probed(info), found.addedAt, previous.id,
       );
       sidecars(previous.id, found.file);
       result.updated++;
     } else {
       const inserted = db.prepare(
         "INSERT INTO items (library_id, kind, parent_id, title, sort_title, season, episode, path, folder, size, mtime, duration, container, media_info, added_at) VALUES (?, 'episode', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-      ).run(library.id, showId, title, sortTitle(title), season, episode.episode, found.file, path.dirname(found.file), found.size, found.mtime, ...probed(info), now);
+      ).run(library.id, showId, title, sortTitle(title), season, episode.episode, found.file, path.dirname(found.file), found.size, found.mtime, ...probed(info), found.addedAt);
       sidecars(Number(inserted.lastInsertRowid), found.file);
       result.added++;
     }
@@ -206,6 +230,10 @@ export async function scanLibrary(db: Db, library: Library, ffprobePath: string,
       }
     }
     if (library.kind === 'shows') {
+      // A show is as new as its newest episode.
+      db.prepare(
+        "UPDATE items SET added_at = (SELECT MAX(e.added_at) FROM items e WHERE e.parent_id = items.id) WHERE library_id = ? AND kind = 'show' AND EXISTS (SELECT 1 FROM items e WHERE e.parent_id = items.id)",
+      ).run(library.id);
       result.removed += Number(
         db.prepare("DELETE FROM items WHERE library_id = ? AND kind = 'show' AND NOT EXISTS (SELECT 1 FROM items e WHERE e.parent_id = items.id)").run(library.id).changes,
       );
