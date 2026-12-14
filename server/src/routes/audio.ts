@@ -187,7 +187,7 @@ export function audioRoutes(ctx: Context): void {
       const id = target(user, params.id);
       const view = editorView(id);
       const query = new URL(req.url ?? '/', 'http://kino').searchParams;
-      const title = (query.get('title') ?? searchTitle(view.fields.title)).trim().slice(0, 200);
+      const title = (query.get('title') ?? (kind === 'book' ? searchTitle(view.fields.title, view.fields.author ?? null) : view.fields.title)).trim().slice(0, 200);
       const byline = (query.get('by') ?? view.fields.author ?? '').trim().slice(0, 200);
       if (!title) throw new HttpError(400, 'Enter a title to search for.');
       sendJson(res, 200, { title, by: byline, results: await viaEdit(() => searchAudioSources(kind, title, byline)) });
