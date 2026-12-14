@@ -51,7 +51,7 @@ export function BookLibrary({ library }: { library: Library }) {
         <h1>{library.name}</h1>
         {data && <span className="muted">{data.books.length.toLocaleString()} books</span>}
       </div>
-      {library.scanning && <p className="muted">Scanning this library… new books will appear when you reload.</p>}
+      {library.scanning && <p className="muted scan-note">Scanning this library… new books will appear when you reload.</p>}
       {error ? <p className="error">{error}</p> : !data ? <div className="spinner" /> : !data.books.length ? <p className="muted">No audiobooks found in this folder yet.</p> : (
         <>
           {!needle && (

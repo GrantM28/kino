@@ -1004,3 +1004,4 @@ button.guide-channel:hover { background: var(--surface-3); }
 }
 .channel-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 6px 18px; margin-top: 10px; }
 .channel-list .check { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.scan-note { margin: 0 0 18px; }

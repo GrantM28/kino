@@ -65,9 +65,10 @@ function libraryScope(user: User, alias: string): string {
 }
 
 const art = (name: string | null) => (name ? `/api/audio-art/${encodeURIComponent(name)}` : null);
+/** Genres as stored, leaving out ones that say nothing ("Audiobook" on an audiobook). */
 const genres = (value: string | null): string[] => {
   try {
-    return value ? (JSON.parse(value) as string[]) : [];
+    return value ? (JSON.parse(value) as string[]).filter(genre => !/^(audio ?books?|spoken( word)?|other|unknown)$/i.test(genre.trim())) : [];
   } catch {
     return [];
   }
@@ -203,9 +204,9 @@ export function saveBookProgress(db: Db, userId: number, bookId: number, positio
 export function searchAudio(db: Db, user: User, query: string): { albums: AlbumView[]; artists: ArtistView[]; books: BookView[] } {
   const like = `%${query.replace(/[%_\\]/g, match => `\\${match}`)}%`;
   const albums = (db.prepare(`${ALBUM_SELECT} WHERE (a.title LIKE :like ESCAPE '\\' OR r.name LIKE :like ESCAPE '\\')${libraryScope(user, 'a')} ORDER BY a.sort_title LIMIT 24`).all({ like }) as unknown as AlbumRow[]).map(albumView);
-  const artists = (db.prepare(`SELECT r.id, r.name, r.image, (SELECT COUNT(*) FROM albums a WHERE a.artist_id = r.id) AS album_count FROM artists r WHERE r.name LIKE :like ESCAPE '\\'${libraryScope(user, 'r')} ORDER BY r.sort_name LIMIT 12`).all({ like }) as {
-    id: number; name: string; image: string | null; album_count: number;
-  }[]).map(row => ({ id: row.id, name: row.name, image: art(row.image), albumCount: row.album_count }));
+  const artists = (db.prepare(`SELECT r.id, r.name, r.image, (SELECT a.cover FROM albums a WHERE a.artist_id = r.id AND a.cover != '' ORDER BY a.added_at DESC LIMIT 1) AS cover, (SELECT COUNT(*) FROM albums a WHERE a.artist_id = r.id) AS album_count FROM artists r WHERE r.name LIKE :like ESCAPE '\\'${libraryScope(user, 'r')} ORDER BY r.sort_name LIMIT 12`).all({ like }) as {
+    id: number; name: string; image: string | null; cover: string | null; album_count: number;
+  }[]).map(row => ({ id: row.id, name: row.name, image: art(row.image || row.cover), albumCount: row.album_count }));
   const books = (db.prepare(`${BOOK_SELECT} WHERE (b.title LIKE :like ESCAPE '\\' OR b.author LIKE :like ESCAPE '\\' OR b.narrator LIKE :like ESCAPE '\\')${libraryScope(user, 'b')} ORDER BY b.sort_title LIMIT 24`).all({ user: user.id, like }) as unknown as BookRow[]).map(bookView);
   return { albums, artists, books };
 }

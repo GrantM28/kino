@@ -89,12 +89,12 @@ function Activity({ data }: { data: Dashboard }) {
       {task && (
         <div className="dash-task">
           <div className="dash-task-head">
-            <strong>{task.phase === 'scan' ? `Scanning ${task.library}` : `Finding artwork and details for ${task.library}`}</strong>
+            <strong>{task.phase === 'scan' ? `Scanning ${task.library}` : task.phase === 'covers' ? `Finding album covers in ${task.library}` : `Finding artwork and details for ${task.library}`}</strong>
             <span className="mono">{task.total ? `${count(task.done)} / ${count(task.total)}` : 'starting…'}</span>
           </div>
           <Progress done={task.done} total={task.total} />
           <div className="muted small dash-task-meta">
-            {task.current && <span className="dash-current" title={task.current}>{task.phase === 'scan' ? 'Reading' : 'Looking up'} {task.current}</span>}
+            {task.current && <span className="dash-current" title={task.current}>{task.phase === 'scan' ? 'Reading' : task.phase === 'covers' ? 'Cover for' : 'Looking up'} {task.current}</span>}
             <span>
               {eta ? `${eta.perMinute >= 10 ? Math.round(eta.perMinute) : eta.perMinute.toFixed(1)} a minute · about ${duration(eta.remainingMs)} left` : `Running for ${duration(Date.now() - task.startedAt)}`}
             </span>
