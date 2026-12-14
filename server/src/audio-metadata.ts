@@ -159,19 +159,66 @@ async function searchSource(source: AudioSource, title: string, byline: string):
 /** Edition labels taggers add to titles, which no catalog has in its title: "(Unabridged)", "[Dramatized Adaptation]". */
 const EDITION = /\s*[([](?:(?:un)?abridged(?: edition)?|dramati[sz]ed(?: adaptation)?|retail|audio ?book|audible (?:original|edition)|digital audio)[)\]]/gi;
 
-/** The title to search for: edition labels dropped. */
-export function searchTitle(title: string): string {
-  return title.replace(EDITION, '').replace(/\s{2,}/g, ' ').trim() || title.trim();
+/** A book's place in its series, as file names put it: "Book 1", "bk 1", "#6", "Vol. 2", "06". */
+const NUMBERING = /^(?:(?:book|bk|vol(?:ume)?|no)\.?\s*|#)?\d{1,3}(?:\.\d)?$/i;
+/** The same, after a series name: "Throne of Glass 06", "Empyrean, Book 1", "Lightlark Saga #1". */
+const SERIES_NUMBER = /^[^\d]+?[\s,]+(?:(?:book|bk|vol(?:ume)?|no)\.?\s*|#)?\d{1,3}(?:\.\d)?$/i;
+const TRAILING_NUMBER = /[\s,]+(?:(?:book|bk|vol(?:ume)?|no)\.?\s*|#)\d{1,3}(?:\.\d)?$/i;
+/** Series tags in brackets, "[Throne of Glass 06]", or parentheses with a number, "(Empyrean, #1)". */
+const SERIES_TAG = /\s*(?:\[[^\]]*\]|\([^)]*(?:#|\d)[^)]*\))\s*/g;
+
+function escapeRegExp(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/**
+ * The title to search for. File names often carry more than the title, which
+ * no catalog would match: edition labels, series tags, the book's number and
+ * the author's name. "Sarah J. Maas [Throne of Glass 06] Tower of Dawn" searches
+ * for "Tower of Dawn", and "Fourth Wing - Empyrean - Book 1" for "Fourth Wing".
+ */
+export function searchTitle(title: string, author: string | null = null): string {
+  let text = title.replace(EDITION, ' ').replace(SERIES_TAG, ' ').replace(/[_]+/g, ' ').replace(/\s{2,}/g, ' ').trim();
+  const name = author?.trim();
+  if (name && name.length > 2) {
+    const pattern = escapeRegExp(name).replace(/\\\.\s*/g, '\\.?\\s*').replace(/\s+/g, '\\s+');
+    text = text.replace(new RegExp(`^${pattern}\\s*[-–:,.]?\\s*`, 'i'), '').replace(new RegExp(`\\s*[-–:,]?\\s*(?:by\\s+)?${pattern}$`, 'i'), '').trim();
+  }
+  // "Fourth Wing - Empyrean - Book 1": keep the parts that aren't a number or a series and its number.
+  const parts = text.split(/\s+[-–]\s+/).map(part => part.trim()).filter(Boolean);
+  const kept = parts.filter(part => !NUMBERING.test(part) && !SERIES_NUMBER.test(part));
+  const numbered = kept.length < parts.length;
+  text = (numbered ? kept[0] ?? parts[0] : parts.join(' - ')) ?? '';
+  text = text.replace(TRAILING_NUMBER, '').replace(/^\d{1,3}\s*[-.]\s+/, '').replace(/\s{2,}/g, ' ').trim();
+  return text || title.replace(EDITION, '').trim() || title.trim();
+}
+
+function plain(text: string): string {
+  return text.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+}
+
+/**
+ * A source's results with those named what was searched for first, keeping the
+ * source's order otherwise: Audible ranks a whole series for "Throne of Glass",
+ * and the book of that name should lead.
+ */
+export function byTitle<T extends { title: string }>(results: T[], title: string): T[] {
+  const wanted = plain(title);
+  const rank = (result: T) => {
+    const name = plain(result.title);
+    return name === wanted ? 0 : name.startsWith(`${wanted} `) ? 1 : 2;
+  };
+  return results.map((result, index) => ({ result, index, rank: rank(result) })).sort((a, b) => a.rank - b.rank || a.index - b.index).map(entry => entry.result);
 }
 
 /** Every source's results, interleaved so the best of each come first. */
 export async function searchAudio(kind: AudioKind, rawTitle: string, byline: string): Promise<AudioCandidate[]> {
-  const title = searchTitle(rawTitle);
+  const title = kind === 'book' ? searchTitle(rawTitle, byline) : rawTitle.replace(EDITION, ' ').replace(/\s{2,}/g, ' ').trim() || rawTitle.trim();
   const lists: AudioCandidate[][] = [];
   const failures: string[] = [];
   for (const source of SOURCES[kind]) {
     try {
-      lists.push(await searchSource(source, title, byline));
+      lists.push(byTitle(await searchSource(source, title, byline), title));
     } catch (error) {
       failures.push(`${LABELS[source]}: ${(error as Error).message}`);
     }

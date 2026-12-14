@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
-import { applyLibraryEdits, cleanAudioEdits, searchTitle } from '../src/audio-metadata.ts';
+import { applyLibraryEdits, byTitle, cleanAudioEdits, searchTitle } from '../src/audio-metadata.ts';
 import { retryTiming } from '../src/providers/types.ts';
 import { ARTWORK_ENV, type Client, hasFfmpeg, startServer, TEST_PNG, type TestServer } from './helpers.ts';
 
@@ -165,4 +165,22 @@ test("edition labels are left out of what is searched for", () => {
   assert.equal(searchTitle('Dune [Dramatized Adaptation]'), 'Dune');
   assert.equal(searchTitle('The Abridged Life (Abridged Edition)'), 'The Abridged Life');
   assert.equal(searchTitle('(Unabridged)'), '(Unabridged)');
+});
+
+test('book searches leave out the author, series tags and the book number that file names carry', () => {
+  assert.equal(searchTitle('Sarah J. Maas [Throne of Glass 06] Tower of Dawn', 'Sarah J. Maas'), 'Tower of Dawn');
+  assert.equal(searchTitle('Throne of Glass bk 1', 'Sarah J. Maas'), 'Throne of Glass');
+  assert.equal(searchTitle('Fourth Wing - Empyrean - Book 1', 'Rebecca Yarros'), 'Fourth Wing');
+  assert.equal(searchTitle('Empyrean 01 - Fourth Wing', 'Rebecca Yarros'), 'Fourth Wing');
+  assert.equal(searchTitle('Rebecca Yarros - Iron Flame (Unabridged)', 'Rebecca Yarros'), 'Iron Flame');
+  assert.equal(searchTitle('Iron Flame (The Empyrean, #2)', 'Rebecca Yarros'), 'Iron Flame');
+  assert.equal(searchTitle('Lightlark', 'Alex Aster'), 'Lightlark');
+  assert.equal(searchTitle('Catch-22', 'Joseph Heller'), 'Catch-22', 'a number that is part of the title stays');
+  assert.equal(searchTitle('1984', 'George Orwell'), '1984', 'and a title that is only a number');
+  assert.equal(searchTitle('The Lord of the Rings - The Two Towers'), 'The Lord of the Rings - The Two Towers', 'a dash alone keeps every part');
+});
+
+test('a result named what was searched for comes first, otherwise the source keeps its order', () => {
+  const results = [{ title: 'Empire of Storms' }, { title: 'Queen of Shadows' }, { title: 'Throne of Glass: Throne of Glass, Book 1' }, { title: 'Throne of Glass' }];
+  assert.deepEqual(byTitle(results, 'Throne of Glass').map(result => result.title), ['Throne of Glass', 'Throne of Glass: Throne of Glass, Book 1', 'Empire of Storms', 'Queen of Shadows']);
 });
