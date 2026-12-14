@@ -22,7 +22,7 @@ export interface ParsedEpisode {
 }
 
 // Release-name tokens; everything from the first one on is noise, not title.
-const NOISE = /\b(2160p|1080p|720p|576p|480p|4k|uhd|hdr10?|dv|bluray|blu-ray|bdrip|brrip|web-?dl|webrip|web|hdtv|dvdrip|remux|x264|x265|h\.?264|h\.?265|hevc|av1|aac|ac3|dts|atmos|10bit|proper|repack|extended|unrated|imax)\b/i;
+const NOISE = /\b(2160p|1080p|720p|576p|480p|4k|uhd|hdr10?|dv|bluray|blu-ray|bdrip|brrip|web-?dl|webrip|web|hdtv|dvdrip|remux|x264|x265|h\.?264|h\.?265|hevc|av1|aac|ac3|dts|atmos|10bit|proper|repack|extended|unrated|imax|remastered|uncut|criterion|regraded|hdrip|dvdscr|xvid|divx|multi|vff|vfq|vfi|vostfr|truefrench)\b/i;
 
 /**
  * A name with its separators turned into spaces. Release names
@@ -44,8 +44,13 @@ export function parseTitle(name: string): ParsedTitle {
   let text = cleanName(name);
   const noise = text.search(NOISE);
   if (noise > 0) text = text.slice(0, noise);
-  const yearMatch = /^(.*?)[\s(\[-]*((?:19|20)\d{2})[)\]]?\s*$/.exec(text.trim()) ?? /^(.*?)\s*\(((?:19|20)\d{2})\)/.exec(text);
-  if (yearMatch && yearMatch[1]!.trim()) {
+  const yearMatch =
+    /^(.*?)[\s(\[-]*((?:19|20)\d{2})[)\]]?\s*$/.exec(text.trim()) ??
+    /^(.*?)\s*\(((?:19|20)\d{2})\)/.exec(text) ??
+    // A year followed by a few short upper-case codes: `John Wick 2014 KK650`, `Looper 2012 ITA-ENG-SPA`, `Heat 1995 DC`.
+    /^(.*?)\s((?:19|20)\d{2})(?:\s+[A-Z0-9][A-Z0-9-]+){1,3}$/.exec(text.trim());
+  // A number past next year is part of the title (`Blade Runner 2049`), not a release year.
+  if (yearMatch && yearMatch[1]!.trim() && Number(yearMatch[2]) <= new Date().getFullYear() + 1) {
     return { title: yearMatch[1]!.replace(/[\s(-]+$/, '').trim(), year: Number(yearMatch[2]) };
   }
   return { title: text.replace(/[\s(-]+$/, '').trim() || cleanName(name), year: null };

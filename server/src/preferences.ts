@@ -21,6 +21,8 @@ export interface Preferences {
   showHero: boolean;
   autoplayNext: boolean;
   subtitleLanguage: string;
+  /** The audio language to pick when a file has several; '' plays the file's default track. */
+  audioLanguage: string;
   subtitleSize: 'small' | 'medium' | 'large' | 'xlarge';
   subtitleColor: 'white' | 'yellow' | 'cyan' | 'green';
   /** Behind the text: nothing but an outline, a translucent box, or a solid one. */
@@ -42,6 +44,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   showHero: true,
   autoplayNext: true,
   subtitleLanguage: '',
+  audioLanguage: '',
   subtitleSize: 'medium',
   subtitleColor: 'white',
   subtitleBackground: 'translucent',
@@ -75,6 +78,7 @@ export function cleanPreferences(input: Record<string, unknown>, base: Preferenc
   }
   if (typeof input.showHero === 'boolean') result.showHero = input.showHero;
   if (typeof input.autoplayNext === 'boolean') result.autoplayNext = input.autoplayNext;
+  if (typeof input.audioLanguage === 'string' && /^([a-z]{2,3}(-[A-Z]{2})?)?$/.test(input.audioLanguage)) result.audioLanguage = input.audioLanguage;
   if (typeof input.subtitleLanguage === 'string' && /^([a-z]{2,3}(-[A-Z]{2})?)?$/.test(input.subtitleLanguage)) result.subtitleLanguage = input.subtitleLanguage;
   if (oneOf(input.subtitleSize, ['small', 'medium', 'large', 'xlarge'] as const)) result.subtitleSize = input.subtitleSize;
   if (oneOf(input.subtitleColor, ['white', 'yellow', 'cyan', 'green'] as const)) result.subtitleColor = input.subtitleColor;

@@ -15,6 +15,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   showHero: true,
   autoplayNext: true,
   subtitleLanguage: '',
+  audioLanguage: '',
   subtitleSize: 'medium',
   subtitleColor: 'white',
   subtitleBackground: 'translucent',

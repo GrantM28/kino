@@ -135,7 +135,12 @@ export class MetadataService {
   }
 
   /** Looks up every movie and show not checked yet; returns how many were put off by a source being unreachable or busy. */
-  async refreshPending(libraryId?: number): Promise<number> {
+  /**
+   * Looks up every title not yet checked. Returns how many a busy or
+   * unreachable source turned away, and whether it stopped early because
+   * `stopEarly` said something more urgent (a scan) is waiting.
+   */
+  async refreshPending(libraryId?: number, stopEarly: () => boolean = () => false): Promise<{ deferred: number; stopped: boolean }> {
     await fs.mkdir(this.imageDir, { recursive: true });
     const rows = this.db
       .prepare(
@@ -146,6 +151,7 @@ export class MetadataService {
       .all(...(libraryId ? [libraryId] : [])) as unknown as PendingItem[];
     let deferred = 0;
     for (const item of rows) {
+      if (stopEarly()) return { deferred, stopped: true };
       try {
         await this.refreshItem(item);
         this.markChecked(item.id);
@@ -160,7 +166,7 @@ export class MetadataService {
         }
       }
     }
-    return deferred;
+    return { deferred, stopped: false };
   }
 
   private markChecked(id: number): void {

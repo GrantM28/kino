@@ -288,7 +288,7 @@ label input, label select { width: 100%; color: var(--text); font-weight: 400; f
 .dot.active { background: var(--accent); }
 .hero-spacer { height: 4px; }
 
-.rows { display: grid; gap: 40px; }
+.rows { display: grid; gap: 40px; grid-template-columns: minmax(0, 1fr); }
 .row h2 { font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.14em; margin-bottom: 14px; color: var(--text-soft); display: flex; align-items: center; gap: 12px; }
 .row h2::after { content: ''; flex: 1; height: 1px; background: var(--line); }
 .row-link { order: 2; font-size: 0.72rem; letter-spacing: 0.12em; color: var(--text); white-space: nowrap; }
@@ -658,6 +658,17 @@ details summary { cursor: pointer; color: var(--muted); }
 .collection-card:hover .collection-stack > :last-child, .collection-card:focus-visible .collection-stack > :last-child { outline: 2px solid var(--accent); }
 .collection-card:focus-visible { outline: none; }
 .collection-grid { padding-top: 16px; }
+
+/* Media info panel on title pages */
+.modal.media-info { width: min(720px, 100%); }
+.media-info section { display: grid; gap: 8px; }
+.media-info h3 { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.14em; color: var(--text-soft); }
+.info-list { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 16px; margin: 0; font-size: 0.9rem; }
+.info-list dt { color: var(--text-soft); }
+.info-list dd { margin: 0; overflow-wrap: anywhere; }
+.track-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; font-size: 0.9rem; }
+.track-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+.track-list .mono { flex-basis: 100%; overflow-wrap: anywhere; }
 
 /* OpenSubtitles search in the player */
 .subtitle-search { width: min(440px, calc(100vw - 32px)); }

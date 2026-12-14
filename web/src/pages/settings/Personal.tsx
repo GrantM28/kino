@@ -135,6 +135,11 @@ export function PlaybackSettings() {
       <Row label="Autoplay next episode" note="Ten-second countdown when the credits start, or at the end of an episode.">
         <Switch label="Autoplay next episode" checked={preferences.autoplayNext} onChange={autoplayNext => set({ autoplayNext })} />
       </Row>
+      <Row label="Audio language" note="Used when a file has several audio tracks. Choosing one in the player sets this too." htmlFor="audio-language">
+        <select id="audio-language" value={preferences.audioLanguage} onChange={event => set({ audioLanguage: event.target.value })}>
+          {languages.map(code => <option key={code} value={code}>{code ? names.of(code) : "The file's default"}</option>)}
+        </select>
+      </Row>
       <Row label="Subtitles" note="On when a track in this language exists. Forced subtitles always show." htmlFor="subtitle-language">
         <select id="subtitle-language" value={preferences.subtitleLanguage} onChange={event => set({ subtitleLanguage: event.target.value })}>
           {languages.map(code => <option key={code} value={code}>{code ? names.of(code) : 'Off'}</option>)}

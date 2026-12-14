@@ -3,7 +3,10 @@
  *
  * Scans run one at a time through a queue, whether started from the web UI,
  * by a new library, or by the periodic timer, so two scans never race on the
- * same rows. Metadata lookups follow each scan.
+ * same rows. Metadata lookups follow, one library at a time, and step aside
+ * for any scan that is waiting: reading folders takes seconds, while looking
+ * up a large library can take hours, and every library's titles should show
+ * up long before then.
  */
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -35,6 +38,8 @@ export class LibraryManager {
   private metadata: MetadataService;
   private ffprobePath: string;
   private queue: number[] = [];
+  /** Libraries scanned whose titles still need looking up. */
+  private lookups: number[] = [];
   private running: number | null = null;
   private results = new Map<number, ScanResult & { error?: string }>();
   private idleWaiters: (() => void)[] = [];
@@ -60,7 +65,7 @@ export class LibraryManager {
     return rows.map(({ item_count, ...library }) => ({
       ...library,
       itemCount: item_count,
-      scanning: this.running === library.id || this.queue.includes(library.id),
+      scanning: this.running === library.id || this.queue.includes(library.id) || this.lookups.includes(library.id),
       lastResult: this.results.get(library.id) ?? null,
     }));
   }
@@ -137,6 +142,7 @@ export class LibraryManager {
 
   remove(id: number): void {
     this.queue = this.queue.filter(queued => queued !== id);
+    this.lookups = this.lookups.filter(queued => queued !== id);
     this.db.prepare('DELETE FROM libraries WHERE id = ?').run(id);
     this.results.delete(id);
   }
@@ -144,7 +150,8 @@ export class LibraryManager {
   /** Queues a scan of one library, or of all of them. */
   scan(id?: number): void {
     const ids = id ? [id] : (this.db.prepare('SELECT id FROM libraries').all() as { id: number }[]).map(row => row.id);
-    for (const libraryId of ids) if (!this.queue.includes(libraryId) && this.running !== libraryId) this.queue.push(libraryId);
+    // A library whose titles are being looked up can still be rescanned; the lookups pause for it.
+    for (const libraryId of ids) if (!this.queue.includes(libraryId)) this.queue.push(libraryId);
     void this.drain();
   }
 
@@ -162,23 +169,44 @@ export class LibraryManager {
 
   /** Resolves when no scan is running or queued; used by tests and shutdown. */
   idle(): Promise<void> {
-    if (this.running === null && this.queue.length === 0) return Promise.resolve();
+    if (this.running === null && this.queue.length === 0 && this.lookups.length === 0) return Promise.resolve();
     return new Promise(resolve => this.idleWaiters.push(resolve));
   }
 
   private async drain(): Promise<void> {
     if (this.running !== null) return;
-    while (this.queue.length) {
-      const id = this.queue.shift()!;
+    while (this.queue.length || this.lookups.length) {
+      if (this.queue.length) {
+        const id = this.queue.shift()!;
+        const library = this.get(id);
+        if (!library) continue;
+        this.running = id;
+        const started = Date.now();
+        try {
+          const result = await scanLibrary(this.db, library, this.ffprobePath);
+          this.results.set(id, result);
+          console.log(`[scan] ${library.name}: ${result.added} added, ${result.updated} updated, ${result.removed} removed, ${result.skipped.length} skipped in ${Date.now() - started} ms`);
+          if (!this.lookups.includes(id)) this.lookups.push(id);
+        } catch (error) {
+          this.results.set(id, { added: 0, updated: 0, removed: 0, skipped: [], error: (error as Error).message });
+          console.warn(`[scan] ${library.name}: ${(error as Error).message}`);
+        } finally {
+          this.running = null;
+        }
+        continue;
+      }
+      const id = this.lookups[0]!;
       const library = this.get(id);
-      if (!library) continue;
+      if (!library) {
+        this.lookups.shift();
+        continue;
+      }
       this.running = id;
-      const started = Date.now();
       try {
-        const result = await scanLibrary(this.db, library, this.ffprobePath);
-        this.results.set(id, result);
-        console.log(`[scan] ${library.name}: ${result.added} added, ${result.updated} updated, ${result.removed} removed, ${result.skipped.length} skipped in ${Date.now() - started} ms`);
-        const deferred = await this.metadata.refreshPending(id);
+        // A waiting scan goes first; these lookups carry on after it.
+        const { deferred, stopped } = await this.metadata.refreshPending(id, () => this.queue.length > 0);
+        if (stopped) continue;
+        this.lookups.shift();
         if (library.kind === 'shows') this.onScanned(id);
         // A rate limit should not cost an hour: try those titles again in a few minutes.
         if (deferred && !this.retries.has(id)) {
@@ -190,8 +218,8 @@ export class LibraryManager {
           this.retries.set(id, timer);
         }
       } catch (error) {
-        this.results.set(id, { added: 0, updated: 0, removed: 0, skipped: [], error: (error as Error).message });
-        console.warn(`[scan] ${library.name}: ${(error as Error).message}`);
+        this.lookups.shift();
+        console.warn(`[metadata] ${library.name}: ${(error as Error).message}`);
       } finally {
         this.running = null;
       }
