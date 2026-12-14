@@ -104,6 +104,10 @@ function TrackList({ tracks, onPlay, showAlbum }: { tracks: Track[]; onPlay: (in
               </span>
               <span className="muted length">{track.duration ? `${Math.floor(track.duration / 60)}:${String(Math.floor(track.duration % 60)).padStart(2, '0')}` : ''}</span>
             </button>
+            <span className="track-actions">
+              <button className="icon-button small" title="Play next" aria-label={`Play ${track.title} next`} onClick={() => player.enqueue([track], true)}><Icon name="next" size={14} /></button>
+              <button className="icon-button small" title="Add to queue" aria-label={`Add ${track.title} to the queue`} onClick={() => player.enqueue([track], false)}><Icon name="plus" size={14} /></button>
+            </span>
           </li>
         );
       })}
@@ -138,6 +142,7 @@ export function AlbumPage({ id }: { id: number }) {
           <div className="actions">
             <button className="primary" onClick={() => player.playTracks(tracks, 0)}><Icon name="play" size={18} /> Play</button>
             <button onClick={() => player.playTracks(tracks, 0, { shuffle: true })}><Icon name="shuffle" size={16} /> Shuffle</button>
+            {player.source?.kind === 'music' && <button onClick={() => player.enqueue(tracks, false)}><Icon name="plus" size={16} /> Add to queue</button>}
           </div>
         </div>
       </header>
