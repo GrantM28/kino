@@ -215,7 +215,7 @@ function Server({ data }: { data: Dashboard }) {
       <div className="dash-stats">
         <Stat label="Version" value={data.server.version ?? '—'} />
         <Stat label="Up for" value={duration(Date.now() - data.server.startedAt)} />
-        <Stat label="Memory" value={bytes(data.server.memory)} />
+        <Stat label="Memory" value={data.server.memory ? bytes(data.server.memory) : '—'} />
       </div>
       <p className="muted small">Node {data.server.node} · {data.server.platform}</p>
     </Card>

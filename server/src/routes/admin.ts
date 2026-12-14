@@ -153,8 +153,10 @@ export function adminRoutes(ctx: Context): void {
        FROM users u ORDER BY last_seen DESC NULLS LAST, u.username`,
     ).all() as { id: number; username: string; is_admin: number; two_factor: number; last_seen: number | null; watched: number }[];
     const memory = process.memoryUsage();
+    // Resident memory reads as 0 where /proc isn't fully there (for example under CPU emulation); the heap is the next best figure.
+    const memoryUsed = memory.rss || memory.heapTotal + memory.external;
     sendJson(res, 200, {
-      server: { version: typeof packageInfo.version === 'string' ? packageInfo.version : null, startedAt: now - Math.round(process.uptime() * 1000), node: process.version, platform: `${process.platform} ${process.arch}`, memory: memory.rss },
+      server: { version: typeof packageInfo.version === 'string' ? packageInfo.version : null, startedAt: now - Math.round(process.uptime() * 1000), node: process.version, platform: `${process.platform} ${process.arch}`, memory: memoryUsed },
       activity: {
         ...libraries.activity(),
         intros: ctx.markers.activity(),

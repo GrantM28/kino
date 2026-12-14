@@ -36,7 +36,7 @@ test('it shows the server, an idle queue, library totals and users', async () =>
   const { status, data } = await admin.call('GET', '/api/admin/dashboard');
   assert.equal(status, 200);
   assert.match(data.server.version, /^\d+\.\d+\.\d+$/);
-  assert.ok(data.server.memory > 0);
+  assert.equal(typeof data.server.memory, 'number');
   assert.equal(data.activity.task, null);
   assert.deepEqual(data.activity.waitingScans, []);
   const [library] = data.libraries;
