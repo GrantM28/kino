@@ -1,6 +1,6 @@
 {
   "name": "kino",
-  "version": "0.8.0",
+  "version": "0.8.1",
   "private": true,
   "type": "module",
   "description": "A self-hosted media server for movies and TV.",
