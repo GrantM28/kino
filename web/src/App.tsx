@@ -22,6 +22,7 @@ import { ProfilesPage } from './pages/Profiles';
 import { SearchPage } from './pages/Search';
 import { SettingsPage } from './pages/Settings';
 import { applyPreferences, PreferencesProvider } from './prefs';
+import { LivePage, LivePlayer } from './pages/Live';
 import { navigate, usePath } from './router';
 
 export function App() {
@@ -83,7 +84,10 @@ export function App() {
   const user = status.user;
   const id = (prefix: string) => Number(path.slice(prefix.length));
   let page;
-  if (path.startsWith('/watch/')) page = <PlayerPage key={location} id={id('/watch/')} isAdmin={user.isAdmin} />;
+  if (path.startsWith('/live/watch/')) page = <LivePlayer key={path} channelId={id('/live/watch/')} />;
+  else if (path.startsWith('/live/recording/')) page = <LivePlayer key={path} recordingId={id('/live/recording/')} />;
+  else if (path === '/live' || path === '/live/recordings') page = <LivePage tab={path === '/live' ? 'guide' : 'recordings'} />;
+  else if (path.startsWith('/watch/')) page = <PlayerPage key={location} id={id('/watch/')} isAdmin={user.isAdmin} />;
   else if (path.startsWith('/library/')) page = <LibraryPage key={path} id={id('/library/')} />;
   else if (path.startsWith('/collection/')) page = <CollectionPage key={path} id={id('/collection/')} />;
   else if (path === '/collections') page = <CollectionsPage />;
@@ -99,7 +103,7 @@ export function App() {
   return (
     <PreferencesProvider key={user.id} initial={status.preferences}>
       <AudioPlayerProvider key={user.id} userId={user.id}>
-        {path.startsWith('/watch/') ? (
+        {(path.startsWith('/watch/') || path.startsWith('/live/watch/') || path.startsWith('/live/recording/')) ? (
           <>
             <PauseAudio />
             <ErrorBoundary key={location}>{page}</ErrorBoundary>

@@ -349,6 +349,84 @@ const MIGRATIONS: string[] = [
     PRIMARY KEY (user_id, book_id)
   );
   `,
+  `
+  -- Live TV: tuners (an HDHomeRun or an M3U playlist), their channels, the guide, and recordings.
+  CREATE TABLE tuners (
+    id INTEGER PRIMARY KEY,
+    kind TEXT NOT NULL CHECK (kind IN ('hdhomerun', 'm3u')),
+    name TEXT NOT NULL,
+    -- The HDHomeRun's address, or the playlist's URL.
+    url TEXT NOT NULL,
+    -- An XMLTV guide; for an HDHomeRun without one, SiliconDust's guide is used.
+    guide_url TEXT,
+    device_id TEXT,
+    device_auth TEXT,
+    -- How many channels it can stream at once; null for no limit.
+    tuner_count INTEGER,
+    refreshed_at INTEGER,
+    guide_refreshed_at INTEGER,
+    error TEXT,
+    created_at INTEGER NOT NULL
+  );
+  CREATE TABLE channels (
+    id INTEGER PRIMARY KEY,
+    tuner_id INTEGER NOT NULL REFERENCES tuners(id) ON DELETE CASCADE,
+    number TEXT NOT NULL,
+    name TEXT NOT NULL,
+    stream_url TEXT NOT NULL,
+    logo TEXT,
+    guide_id TEXT,
+    grp TEXT,
+    sort_key REAL NOT NULL DEFAULT 0,
+    hidden INTEGER NOT NULL DEFAULT 0,
+    UNIQUE (tuner_id, number, name)
+  );
+  CREATE TABLE programs (
+    channel_id INTEGER NOT NULL REFERENCES channels(id) ON DELETE CASCADE,
+    start INTEGER NOT NULL,
+    end INTEGER NOT NULL,
+    title TEXT NOT NULL,
+    subtitle TEXT,
+    description TEXT,
+    category TEXT,
+    season INTEGER,
+    episode INTEGER,
+    is_new INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (channel_id, start)
+  );
+  CREATE INDEX programs_time ON programs(start, end);
+  CREATE INDEX programs_title ON programs(title);
+  -- "Record every showing of this title" (on one channel, or any).
+  CREATE TABLE recording_rules (
+    id INTEGER PRIMARY KEY,
+    title TEXT NOT NULL,
+    channel_id INTEGER REFERENCES channels(id) ON DELETE CASCADE,
+    new_only INTEGER NOT NULL DEFAULT 0,
+    created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    created_at INTEGER NOT NULL
+  );
+  CREATE TABLE recordings (
+    id INTEGER PRIMARY KEY,
+    channel_id INTEGER REFERENCES channels(id) ON DELETE SET NULL,
+    channel_name TEXT NOT NULL,
+    rule_id INTEGER REFERENCES recording_rules(id) ON DELETE SET NULL,
+    title TEXT NOT NULL,
+    subtitle TEXT,
+    description TEXT,
+    season INTEGER,
+    episode INTEGER,
+    start INTEGER NOT NULL,
+    end INTEGER NOT NULL,
+    status TEXT NOT NULL CHECK (status IN ('scheduled', 'recording', 'done', 'failed', 'cancelled')),
+    path TEXT,
+    size INTEGER,
+    error TEXT,
+    created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    created_at INTEGER NOT NULL
+  );
+  CREATE INDEX recordings_time ON recordings(status, start);
+  CREATE UNIQUE INDEX recordings_slot ON recordings(channel_id, start) WHERE status IN ('scheduled', 'recording');
+  `,
 ];
 
 

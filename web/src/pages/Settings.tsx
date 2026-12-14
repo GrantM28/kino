@@ -13,6 +13,7 @@ import { DashboardSettings } from './settings/Dashboard';
 import { AppearanceSettings, PlaybackSettings } from './settings/Personal';
 import { ProfileSettings } from './settings/Profile';
 import { SecuritySettings } from './settings/Security';
+import { LiveTvSettings } from './settings/LiveTv';
 import { ConversionSettings, MetadataSettings } from './settings/Server';
 
 interface Tab {
@@ -33,6 +34,7 @@ const TABS: Tab[] = [
   { id: 'libraries', label: 'Libraries', icon: 'library', group: 'server', blurb: 'Media folders, scanning, and when Kino looks for new files.' },
   { id: 'metadata', label: 'Metadata', icon: 'database', group: 'server', blurb: 'Where artwork and details come from, API keys, and subtitles online.' },
   { id: 'conversion', label: 'Conversion', icon: 'cpu', group: 'server', blurb: 'Video conversion, seek-bar thumbnails and intro detection.' },
+  { id: 'livetv', label: 'Live TV', icon: 'broadcast', group: 'server', blurb: 'Tuners, the TV guide, and which channels show.' },
   { id: 'users', label: 'Users', icon: 'users', group: 'server', blurb: 'Who can sign in, what each person may watch, and admins.' },
   { id: 'log', label: 'Security log', icon: 'key', group: 'server', blurb: 'Sign-ins, failed attempts and changes to accounts and settings.' },
 ];
@@ -65,6 +67,7 @@ export function SettingsPage({ user, tab, metadataEnabled, onUserChanged }: { us
     case 'libraries': content = <LibrarySettings metadataEnabled={metadataEnabled} />; break;
     case 'metadata': content = <MetadataSettings />; break;
     case 'conversion': content = <ConversionSettings />; break;
+    case 'livetv': content = <LiveTvSettings />; break;
     case 'users': content = <UserSettings me={user} />; break;
     case 'log': content = <SecurityLog />; break;
     default: content = <AppearanceSettings />;

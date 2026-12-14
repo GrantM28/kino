@@ -949,3 +949,58 @@ body.has-now-playing .page { padding-bottom: 110px; }
 .now-playing-panel .queue-entry .remove { width: auto; padding: 6px; margin-right: 8px; opacity: 0.6; }
 .now-playing-extra .sleep.on { color: var(--accent); border-color: var(--accent); }
 @media (hover: none) { .track-actions { display: none; } }
+
+/* ---- Live TV ------------------------------------------------------------------------ */
+
+.segmented a { padding: 7px 14px; color: var(--muted); text-decoration: none; }
+.segmented a + a { border-left: 1px solid var(--line-strong); }
+.segmented a.active { background: var(--text); color: var(--bg); }
+.status-line.wrap { flex-wrap: wrap; gap: 10px; }
+.channel-badge { display: inline-flex; align-items: center; gap: 10px; min-width: 0; }
+.channel-badge img { width: 44px; height: 28px; object-fit: contain; flex: none; }
+.channel-badge .channel-number { width: 44px; height: 28px; display: grid; place-items: center; background: var(--surface-3); font-size: 0.75rem; font-weight: 700; flex: none; }
+.channel-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.85rem; }
+.rec-dot { color: #e5484d; margin-right: 5px; vertical-align: -1px; }
+.guide-toolbar { display: flex; justify-content: space-between; align-items: center; gap: 14px; flex-wrap: wrap; margin-bottom: 14px; }
+.guide-search input { width: 240px; }
+.guide { overflow-x: auto; border: 1px solid var(--line); background: var(--surface); max-height: calc(100vh - var(--nav-height) - 220px); overflow-y: auto; }
+.guide-row { display: flex; border-bottom: 1px solid var(--line); min-width: max-content; }
+.guide-row:last-child { border-bottom: none; }
+.guide-channel { position: sticky; left: 0; z-index: 2; width: 200px; flex: none; display: flex; align-items: center; padding: 8px 12px; background: var(--surface-2); border: none; border-right: 1px solid var(--line); border-radius: 0; text-align: left; color: var(--text); }
+button.guide-channel:hover { background: var(--surface-3); }
+.guide-track { position: relative; height: 58px; flex: none; }
+.guide-times { position: sticky; top: 0; z-index: 3; background: var(--surface-2); }
+.guide-times .guide-track { height: 30px; }
+.guide-times .guide-track span { position: absolute; top: 7px; padding-left: 6px; font-size: 0.78rem; color: var(--muted); border-left: 1px solid var(--line); }
+.guide-program { position: absolute; top: 4px; bottom: 4px; display: grid; align-content: center; justify-items: start; justify-content: start; gap: 2px; padding: 0 10px; text-align: left; background: var(--surface-2); border: 1px solid var(--line); border-radius: 0; overflow: hidden; color: var(--text); }
+.guide-program:hover { background: var(--surface-3); border-color: var(--line-strong); }
+.guide-program.on-air { border-left: 3px solid var(--accent); }
+.guide-program strong, .guide-program span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 0.85rem; }
+.guide-program span { color: var(--muted); font-size: 0.75rem; }
+.guide-empty { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); color: var(--muted); font-size: 0.8rem; }
+.guide-now { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--accent); pointer-events: none; z-index: 1; }
+.guide-results { display: grid; gap: 1px; background: var(--line); border: 1px solid var(--line); }
+.guide-result { display: grid; justify-items: start; justify-content: start; grid-template-columns: 150px 1fr 1fr 220px 16px; gap: 14px; align-items: center; padding: 10px 14px; background: var(--surface); border: none; border-radius: 0; text-align: left; color: var(--text); }
+.guide-result:hover { background: var(--surface-2); }
+.program-sheet { position: relative; }
+.program-sheet h2 { font-size: 1.5rem; }
+.program-sheet .tag { margin-left: 8px; }
+.modal-close { position: absolute; top: 12px; right: 12px; }
+.live-player video { cursor: default; }
+.live-player .player-center { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; }
+.live-player .live-error { pointer-events: auto; align-content: center; gap: 14px; text-align: center; padding: 20px; }
+.live-top { position: absolute; top: 0; left: 0; right: 0; display: flex; align-items: center; gap: 16px; padding: 16px 20px 40px; background: linear-gradient(rgba(0, 0, 0, 0.75), transparent); transition: opacity 0.3s; }
+.live-top.hidden { opacity: 0; pointer-events: none; }
+.live-top .icon-button { color: #fff; }
+.live-info { display: grid; gap: 3px; flex: 1; min-width: 0; }
+.live-info strong { font-size: 1.2rem; }
+.live-info span { color: rgba(255, 255, 255, 0.75); font-size: 0.85rem; }
+.live-zap { display: flex; gap: 6px; }
+@media (max-width: 720px) {
+  .guide-channel { width: 72px; padding: 6px; }
+  .guide-channel .channel-text { display: none; }
+  .guide-search, .guide-search input { width: 100%; }
+  .guide-result { grid-template-columns: 1fr; gap: 4px; }
+}
+.channel-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 6px 18px; margin-top: 10px; }
+.channel-list .check { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
