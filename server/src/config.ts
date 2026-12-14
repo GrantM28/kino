@@ -45,6 +45,8 @@ export interface Config {
   /** Where live TV recordings are written. */
   recordingsDir: string;
   hardwareAcceleration: HardwareAcceleration;
+  /** Whether HDR may be tone mapped on the GPU when a test shows it works; otherwise always on the CPU. */
+  hardwareToneMapping: boolean;
   /** VA-API / QSV render device. */
   renderDevice: string;
   maxTranscodes: number;
@@ -100,6 +102,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     transcodeDir: path.resolve(env.TRANSCODE_DIR ?? path.join(dataDir, 'transcodes')),
     recordingsDir: path.resolve(env.RECORDINGS_DIR ?? path.join(dataDir, 'recordings')),
     hardwareAcceleration: acceleration as HardwareAcceleration,
+    hardwareToneMapping: env.HARDWARE_TONE_MAPPING === undefined ? true : flag(env.HARDWARE_TONE_MAPPING),
     renderDevice: env.RENDER_DEVICE ?? '/dev/dri/renderD128',
     maxTranscodes,
     trickplay: env.TRICKPLAY === undefined ? true : flag(env.TRICKPLAY),

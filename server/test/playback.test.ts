@@ -6,7 +6,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { type ClientCapabilities, cleanCapabilities, decidePlayback } from '../src/playback.ts';
 import { type MediaInfo, parseProbe, probe } from '../src/probe.ts';
-import { buildPlaylist, ffmpegArgs, SEGMENT_SECONDS, toneMapFilter } from '../src/transcode.ts';
+import { buildPlaylist, ffmpegArgs, GPU_TONE_MAPPERS, SEGMENT_SECONDS, toneMapFilter } from '../src/transcode.ts';
 import { tileHeight, trickplayArgs } from '../src/trickplay.ts';
 import { frameArgs } from '../src/frames.ts';
 import { startServer } from './helpers.ts';
@@ -161,12 +161,30 @@ test('a file the browser cannot play is converted to HLS segments on demand', { 
 test('HDR sources are tone mapped to SDR before scaling, ahead of any encoder', () => {
   const base = { renderDevice: '/dev/dri/renderD128', file: 'x', dir: 'd', startSegment: 0, videoIndex: 0, audioOrder: null, target: { height: 1080, videoBitrate: 8_000_000 }, sourceHeight: 2160 };
   for (const encoder of ['libx264', 'h264_nvenc', 'h264_vaapi', 'h264_qsv'] as const) {
-    const filters = ffmpegArgs({ ...base, encoder, toneMap: toneMapFilter('tonemapx') })[ffmpegArgs({ ...base, encoder, toneMap: toneMapFilter('tonemapx') }).indexOf('-vf') + 1]!;
+    const args = ffmpegArgs({ ...base, encoder, toneMap: 'tonemapx' });
+    const filters = args[args.indexOf('-vf') + 1]!;
     assert.ok(filters.startsWith('tonemapx=tonemap=bt2390'), encoder);
     assert.ok(filters.indexOf('tonemapx') < filters.indexOf('scale=-2:1080'), encoder);
   }
   assert.match(toneMapFilter('zscale'), /^zscale=t=linear.*tonemap=tonemap=hable.*format=yuv420p$/);
   const sdr = ffmpegArgs({ ...base, encoder: 'libx264' });
+
+test('HDR can be tone mapped on the GPU: OpenCL for any encoder, VA-API and Quick Sync in their own pipelines', () => {
+  const base = { renderDevice: '/dev/dri/renderD128', file: 'x', dir: 'd', startSegment: 0, videoIndex: 0, audioOrder: null, target: { height: 1080, videoBitrate: 8_000_000 }, sourceHeight: 2160 };
+  const filters = (args: string[]) => args[args.indexOf('-vf') + 1]!;
+  for (const encoder of ['libx264', 'h264_nvenc'] as const) {
+    const args = ffmpegArgs({ ...base, encoder, toneMap: 'opencl' });
+    assert.deepEqual(args.slice(args.indexOf('-init_hw_device'), args.indexOf('-init_hw_device') + 4), ['-init_hw_device', 'opencl=ocl', '-filter_hw_device', 'ocl'], encoder);
+    assert.match(filters(args), /^format=p010le,hwupload,tonemap_opencl=.*,hwdownload,format=nv12,scale=-2:1080,format=yuv420p$/, encoder);
+    assert.ok(args.indexOf('-init_hw_device') < args.indexOf('-i'), 'the OpenCL device is set up before the input');
+  }
+  assert.match(filters(ffmpegArgs({ ...base, encoder: 'h264_vaapi', toneMap: 'vaapi' })), /^format=p010le,hwupload,tonemap_vaapi=format=nv12:t=bt709:m=bt709:p=bt709,scale_vaapi=w=-2:h=1080$/);
+  assert.match(filters(ffmpegArgs({ ...base, encoder: 'h264_qsv', toneMap: 'qsv' })), /^format=p010le,hwupload=extra_hw_frames=64,vpp_qsv=tonemap=1:format=nv12,scale_qsv=w=-1:h=1080$/);
+  assert.match(filters(ffmpegArgs({ ...base, encoder: 'h264_nvenc', toneMap: 'cuda' })), /^format=p010le,hwupload,tonemap_cuda=format=nv12:.*,scale_cuda=w=-2:h=1080$/);
+  assert.deepEqual(GPU_TONE_MAPPERS.h264_nvenc, ['cuda', 'opencl']);
+  assert.deepEqual(GPU_TONE_MAPPERS.h264_vaapi, ['vaapi'], 'each encoder is tried only with a GPU mapper that fits its pipeline');
+  assert.ok(!filters(ffmpegArgs({ ...base, encoder: 'libx264', toneMap: null })).includes('tonemap'));
+});
   assert.ok(!sdr.join(' ').includes('tonemap'), 'SDR sources are left alone');
 });
 

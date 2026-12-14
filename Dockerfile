@@ -13,7 +13,10 @@ RUN set -eux; \
     curl -fsSL https://repo.jellyfin.org/jellyfin_team.gpg.key | gpg --dearmor -o /etc/apt/keyrings/jellyfin.gpg; \
     echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/jellyfin.gpg] https://repo.jellyfin.org/debian bookworm main" > /etc/apt/sources.list.d/jellyfin.list; \
     apt-get update; \
-    apt-get install -y --no-install-recommends jellyfin-ffmpeg7; \
+    apt-get install -y --no-install-recommends jellyfin-ffmpeg7 ocl-icd-libopencl1; \
+    # NVIDIA's OpenCL driver comes from the host through the container toolkit; this tells the loader its name.
+    install -d /etc/OpenCL/vendors; \
+    echo 'libnvidia-opencl.so.1' > /etc/OpenCL/vendors/nvidia.icd; \
     apt-get purge -y --auto-remove curl gnupg; \
     rm -rf /var/lib/apt/lists/*; \
     /usr/lib/jellyfin-ffmpeg/ffmpeg -hide_banner -version | head -n 1

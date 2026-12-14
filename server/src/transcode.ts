@@ -50,8 +50,25 @@ const COPY_SEGMENTS_PER_RUN = 1000;
 
 export type VideoEncoder = 'libx264' | 'h264_nvenc' | 'h264_qsv' | 'h264_vaapi';
 
-/** How HDR is mapped to SDR: Jellyfin ffmpeg's SIMD `tonemapx`, or the standard `zscale` + `tonemap` chain. */
-export type ToneMapper = 'tonemapx' | 'zscale';
+/**
+ * How HDR is mapped to SDR. On the CPU: Jellyfin ffmpeg's SIMD `tonemapx`, or
+ * the standard `zscale` + `tonemap` chain. On the GPU: OpenCL's
+ * `tonemap_opencl` (NVIDIA, Intel and AMD with OpenCL drivers), CUDA's
+ * `tonemap_cuda` (NVIDIA, in Jellyfin's ffmpeg), VA-API's
+ * `tonemap_vaapi` (Intel), or Quick Sync's `vpp_qsv` tone mapping.
+ */
+export type ToneMapper = 'tonemapx' | 'zscale' | 'cuda' | 'opencl' | 'vaapi' | 'qsv';
+
+const CPU_TONE_MAPPERS = ['tonemapx', 'zscale'] as const;
+
+/** The GPU tone mappers worth trying ahead of each encoder, best first. */
+export const GPU_TONE_MAPPERS: Record<VideoEncoder, ToneMapper[]> = {
+  h264_vaapi: ['vaapi'],
+  h264_qsv: ['qsv'],
+  h264_nvenc: ['cuda', 'opencl'],
+  libx264: ['opencl'],
+};
+
 
 export interface EncoderInfo {
   ffmpeg: boolean;
@@ -63,15 +80,19 @@ export interface EncoderInfo {
 }
 
 /**
- * The filter chain that turns HDR10 or HLG frames into SDR BT.709 8-bit
+ * The CPU filter chain that turns HDR10 or HLG frames into SDR BT.709 8-bit
  * frames. BT.2390 (tonemapx) and Hable (tonemap) both roll highlights off
  * rather than clipping them; desaturation is off so colors keep their hue.
  */
-export function toneMapFilter(mapper: ToneMapper): string {
+export function toneMapFilter(mapper: 'tonemapx' | 'zscale'): string {
   return mapper === 'tonemapx'
     ? 'tonemapx=tonemap=bt2390:desat=0:peak=100:t=bt709:m=bt709:p=bt709:format=yuv420p'
     : 'zscale=t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,tonemap=tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv,format=yuv420p';
 }
+
+/** OpenCL tone mapping, back in system memory for any encoder: frames go up as 10-bit, come down as 8-bit BT.709. */
+const OPENCL_TONE_MAP = 'format=p010le,hwupload,tonemap_opencl=tonemap=bt2390:desat=0:peak=100:t=bt709:m=bt709:p=bt709:format=nv12,hwdownload,format=nv12';
+const OPENCL_DEVICE = ['-init_hw_device', 'opencl=ocl', '-filter_hw_device', 'ocl'];
 
 interface Job {
   process: ChildProcess;
@@ -122,34 +143,56 @@ export interface SessionActivity {
 
 /**
  * The encoder-specific arguments: what goes before `-i`, and the video options
- * after it. `toneMap`, when given, runs on the CPU before scaling, so it works
- * the same ahead of every encoder, hardware ones included.
+ * after it. `toneMap` maps HDR to SDR ahead of scaling: a CPU mapper works
+ * ahead of every encoder; a GPU mapper is used only where startup detection
+ * proved it runs with that encoder (see {@link GPU_TONE_MAPPERS}).
  */
-export function encoderArgs(encoder: VideoEncoder, target: QualityLevel, renderDevice: string, sourceHeight: number | null, toneMap: string | null = null): { input: string[]; video: string[] } {
+export function encoderArgs(encoder: VideoEncoder, target: QualityLevel, renderDevice: string, sourceHeight: number | null, toneMap: ToneMapper | null = null): { input: string[]; video: string[] } {
   const height = Math.min(target.height, sourceHeight || target.height);
   const evenHeight = height - (height % 2);
-  const scale = `${toneMap ? `${toneMap},` : ''}scale=-2:${evenHeight}`;
+  const cpu = toneMap === 'tonemapx' || toneMap === 'zscale' ? `${toneMapFilter(toneMap)},` : '';
+  const opencl = toneMap === 'opencl';
+  const scale = `${opencl ? `${OPENCL_TONE_MAP},` : cpu}scale=-2:${evenHeight}`;
   const bitrate = String(target.videoBitrate);
   const buffer = String(target.videoBitrate * 2);
   switch (encoder) {
     case 'h264_nvenc':
+      // CUDA keeps the frames on the GPU from tone mapping through encoding.
+      if (toneMap === 'cuda') {
+        return {
+          input: ['-init_hw_device', 'cuda=cu', '-filter_hw_device', 'cu'],
+          video: ['-vf', `format=p010le,hwupload,tonemap_cuda=format=nv12:tonemap=bt2390:desat=0:peak=100:t=bt709:m=bt709:p=bt709,scale_cuda=w=-2:h=${evenHeight}`, '-c:v', 'h264_nvenc', '-preset', 'p4', '-rc', 'vbr', '-cq', '23', '-b:v', bitrate, '-maxrate', bitrate, '-bufsize', buffer, '-profile:v', 'high'],
+        };
+      }
       return {
-        input: [],
+        input: opencl ? OPENCL_DEVICE : [],
         video: ['-vf', `${scale},format=yuv420p`, '-c:v', 'h264_nvenc', '-preset', 'p4', '-rc', 'vbr', '-cq', '23', '-b:v', bitrate, '-maxrate', bitrate, '-bufsize', buffer, '-profile:v', 'high'],
       };
     case 'h264_qsv':
       return {
         input: ['-init_hw_device', `vaapi=va:${renderDevice}`, '-init_hw_device', 'qsv=qs@va', '-filter_hw_device', 'qs'],
-        video: ['-vf', `${scale},format=nv12,hwupload=extra_hw_frames=64`, '-c:v', 'h264_qsv', '-preset', 'veryfast', '-b:v', bitrate, '-maxrate', bitrate, '-bufsize', buffer, '-profile:v', 'high'],
+        video: [
+          '-vf',
+          toneMap === 'qsv'
+            ? `format=p010le,hwupload=extra_hw_frames=64,vpp_qsv=tonemap=1:format=nv12,scale_qsv=w=-1:h=${evenHeight}`
+            : `${scale},format=nv12,hwupload=extra_hw_frames=64`,
+          '-c:v', 'h264_qsv', '-preset', 'veryfast', '-b:v', bitrate, '-maxrate', bitrate, '-bufsize', buffer, '-profile:v', 'high',
+        ],
       };
     case 'h264_vaapi':
       return {
         input: ['-vaapi_device', renderDevice],
-        video: ['-vf', `${scale},format=nv12,hwupload`, '-c:v', 'h264_vaapi', '-b:v', bitrate, '-maxrate', bitrate, '-bufsize', buffer, '-profile:v', 'high'],
+        video: [
+          '-vf',
+          toneMap === 'vaapi'
+            ? `format=p010le,hwupload,tonemap_vaapi=format=nv12:t=bt709:m=bt709:p=bt709,scale_vaapi=w=-2:h=${evenHeight}`
+            : `${scale},format=nv12,hwupload`,
+          '-c:v', 'h264_vaapi', '-b:v', bitrate, '-maxrate', bitrate, '-bufsize', buffer, '-profile:v', 'high',
+        ],
       };
     default:
       return {
-        input: [],
+        input: opencl ? OPENCL_DEVICE : [],
         video: ['-vf', `${scale},format=yuv420p`, '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '23', '-maxrate', bitrate, '-bufsize', buffer, '-profile:v', 'high', '-threads', '0'],
       };
   }
@@ -166,7 +209,7 @@ export function ffmpegArgs(options: {
   audioOrder: number | null;
   target: QualityLevel;
   sourceHeight: number | null;
-  toneMap?: string | null;
+  toneMap?: ToneMapper | null;
 }): string[] {
   const start = options.startSegment * SEGMENT_SECONDS;
   const { input, video } = encoderArgs(options.encoder, options.target, options.renderDevice, options.sourceHeight, options.toneMap ?? null);
@@ -312,17 +355,31 @@ export class Transcoder {
       const test = await run(this.config.ffmpegPath, ['-hide_banner', '-loglevel', 'error', ...input, '-f', 'lavfi', '-i', 'color=c=black:s=256x144:d=0.2', ...video, '-frames:v', '1', '-f', 'null', '-'], 20_000);
       if (test.ok) {
         console.log(`[transcode] Using hardware encoder ${encoder}.`);
-        return { ffmpeg: true, version: versionLine, encoder, hardware: true, toneMapping: await this.detectToneMapping() };
+        return { ffmpeg: true, version: versionLine, encoder, hardware: true, toneMapping: await this.detectToneMapping(encoder) };
       }
       if (wanted !== 'auto') console.warn(`[transcode] ${encoder} was requested but a test encode failed; using the CPU (x264) instead.`);
     }
-    return { ffmpeg: true, version: versionLine, encoder: encoders.includes('libx264') ? 'libx264' : null, hardware: false, toneMapping: await this.detectToneMapping() };
+    return { ffmpeg: true, version: versionLine, encoder: encoders.includes('libx264') ? 'libx264' : null, hardware: false, toneMapping: await this.detectToneMapping(encoders.includes('libx264') ? 'libx264' : null) };
   }
 
-  /** The first tone mapper that converts a one-frame HDR10 test picture without error. */
-  private async detectToneMapping(): Promise<ToneMapper | null> {
+  /**
+   * The first tone mapper that converts a one-frame HDR10 test picture
+   * without error: a GPU one first (unless HARDWARE_TONE_MAPPING=false), run
+   * through the whole encoder chain it would be used in, then the CPU ones.
+   */
+  private async detectToneMapping(encoder: VideoEncoder | null): Promise<ToneMapper | null> {
     const hdrFrame = 'color=c=gray:s=256x144:d=0.2,format=yuv420p10le,setparams=color_primaries=bt2020:color_trc=smpte2084:colorspace=bt2020nc:range=tv';
-    for (const mapper of ['tonemapx', 'zscale'] as const) {
+    if (encoder && this.config.hardwareToneMapping) {
+      for (const mapper of GPU_TONE_MAPPERS[encoder]) {
+        const { input, video } = encoderArgs(encoder, { height: 144, videoBitrate: 500_000 }, this.config.renderDevice, 144, mapper);
+        const test = await run(this.config.ffmpegPath, ['-hide_banner', '-loglevel', 'error', ...input, '-f', 'lavfi', '-i', hdrFrame, ...video, '-frames:v', '1', '-f', 'null', '-'], 20_000);
+        if (test.ok) {
+          console.log(`[transcode] Tone mapping HDR on the GPU (${mapper}).`);
+          return mapper;
+        }
+      }
+    }
+    for (const mapper of CPU_TONE_MAPPERS) {
       const test = await run(this.config.ffmpegPath, ['-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', hdrFrame, '-vf', toneMapFilter(mapper), '-frames:v', '1', '-f', 'null', '-'], 20_000);
       if (test.ok) return mapper;
     }
@@ -465,7 +522,7 @@ export class Transcoder {
       audioOrder: session.audioOrder,
       target: session.target,
       sourceHeight: session.sourceHeight,
-      toneMap: session.hdr && this.info!.toneMapping ? toneMapFilter(this.info!.toneMapping) : null,
+      toneMap: session.hdr ? this.info!.toneMapping : null,
     });
     this.spawnJob(session, args, startSegment, session.segmentCount - 1);
   }
