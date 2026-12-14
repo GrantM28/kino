@@ -29,6 +29,8 @@ import { api, clock, episodeCode, type ItemDetail, type PlaybackInfo, type Quali
 import { detectCapabilities } from '../capabilities';
 import { Avatar } from '../components/Avatar';
 import { Icon } from '../components/Icon';
+import { describeOffset, SubtitleMenu } from '../components/SubtitleMenu';
+import { SubtitleSearch } from '../components/SubtitleSearch';
 import { usePreferences } from '../prefs';
 import { roomFromLocation, roomPosition, type RoomView, useRoom } from '../room';
 import { navigate } from '../router';
@@ -38,7 +40,7 @@ const UP_NEXT_SECONDS = 10;
 const HIDE_CONTROLS_MS = 3000;
 const QUALITY_LABELS: Record<Quality, string> = { auto: 'Auto', original: 'Original', '1080p': '1080p', '720p': '720p', '480p': '480p' };
 
-type Menu = 'subtitles' | 'audio' | 'quality' | null;
+type Menu = 'subtitles' | 'subtitle-search' | 'audio' | 'quality' | null;
 
 /** How far the video may drift from the room's clock before it jumps back in step. */
 const DRIFT_SECONDS = 1;
@@ -153,7 +155,15 @@ function stopSessionOnExit(sessionId: string | undefined): void {
   void fetch(`/api/transcode/${sessionId}`, { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: '{}', keepalive: true }).catch(() => {});
 }
 
-export function PlayerPage({ id }: { id: number }) {
+/** A file's bytes as base64, in chunks so large files don't overflow the call stack. */
+async function toBase64(file: File): Promise<string> {
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  let binary = '';
+  for (let at = 0; at < bytes.length; at += 0x8000) binary += String.fromCharCode(...bytes.subarray(at, at + 0x8000));
+  return btoa(binary);
+}
+
+export function PlayerPage({ id, isAdmin }: { id: number; isAdmin: boolean }) {
   const { preferences, update } = usePreferences();
   const video = useRef<HTMLVideoElement>(null);
   const shell = useRef<HTMLDivElement>(null);
@@ -186,6 +196,16 @@ export function PlayerPage({ id }: { id: number }) {
   const [controls, setControls] = useState(true);
   const [menu, setMenu] = useState<Menu>(null);
   const [subtitle, setSubtitle] = useState<string>('off');
+  /** Seconds to shift this title's subtitles by, remembered on this device. */
+  const [offset, setOffsetState] = useState(() => Number(localStorage.getItem(`kino-subtitle-offset-${id}`)) || 0);
+  const [cuesLoaded, setCuesLoaded] = useState(0);
+  const originalTimes = useRef(new WeakMap<TextTrackCue, [number, number]>());
+  const subtitleFile = useRef<HTMLInputElement>(null);
+  /** Whether this server can search OpenSubtitles; asked only for admins. */
+  const [canSearch, setCanSearch] = useState(false);
+  useEffect(() => {
+    if (isAdmin) api.openSubtitles().then(status => setCanSearch(status.available), () => {});
+  }, [isAdmin]);
   const [audio, setAudio] = useState<number | null>(null);
   const [quality, setQuality] = useState<Quality>(preferences.quality);
   const [hover, setHover] = useState<{ x: number; time: number } | null>(null);
@@ -247,8 +267,8 @@ export function PlayerPage({ id }: { id: number }) {
   useEffect(() => {
     if (!detail) return;
     requestPlayback({ audio: null, quality }).catch(caught => setError((caught as Error).message));
-    // Only on first load; audio and quality changes call requestPlayback themselves.
-  }, [detail]);
+    // Only on first load (not when the subtitle list changes); audio and quality changes call requestPlayback themselves.
+  }, [detail?.item.id]);
 
   // Attach the stream to the video element whenever the playback URL changes.
   useEffect(() => {
@@ -308,6 +328,68 @@ export function PlayerPage({ id }: { id: number }) {
       track.mode = track.id === `kino-sub-${subtitle}` ? 'showing' : 'disabled';
     }
   }, [subtitle, detail, playback]);
+
+  // React doesn't report <track> loads, so listen for them: a track's cues exist only once it has loaded.
+  useEffect(() => {
+    const element = video.current;
+    if (!element) return;
+    const loaded = () => setCuesLoaded(count => count + 1);
+    const tracks = Array.from(element.querySelectorAll('track'));
+    for (const track of tracks) track.addEventListener('load', loaded);
+    return () => {
+      for (const track of tracks) track.removeEventListener('load', loaded);
+    };
+  }, [detail, playback]);
+
+  // Timing and position are applied to the cues themselves, which browsers allow changing while they show.
+  useEffect(() => {
+    const element = video.current;
+    if (!element) return;
+    for (const track of Array.from(element.textTracks)) {
+      for (const cue of Array.from(track.cues ?? [])) {
+        let times = originalTimes.current.get(cue);
+        if (!times) {
+          times = [cue.startTime, cue.endTime];
+          originalTimes.current.set(cue, times);
+        }
+        cue.startTime = Math.max(0, times[0] + offset);
+        cue.endTime = Math.max(0, times[1] + offset);
+        if ('line' in cue) (cue as VTTCue).line = preferences.subtitlePosition === 'raised' ? -4 : 'auto';
+      }
+    }
+  }, [offset, preferences.subtitlePosition, cuesLoaded, subtitle]);
+
+  /** Shows a new set of subtitle tracks, switching to `select` if given. */
+  const showSubtitles = (list: ItemDetail['subtitles'], select?: number) => {
+    setDetail(current => (current ? { ...current, subtitles: list } : current));
+    if (select !== undefined) setSubtitle(String(select));
+  };
+
+  const addSubtitleFile = async (file: File) => {
+    try {
+      if (file.size > 2 * 1024 * 1024) throw new Error('That subtitle file is too large.');
+      const result = await api.addSubtitles(id, file.name, await toBase64(file));
+      showSubtitles(result.subtitles, result.id);
+      setToast('Subtitles added');
+    } catch (caught) {
+      setNotice((caught as Error).message);
+    }
+  };
+
+  const removeSubtitleTrack = (trackId: number) => {
+    api.removeSubtitles(trackId).then(result => {
+      if (subtitle === String(trackId)) setSubtitle('off');
+      showSubtitles(result.subtitles);
+    }, caught => setNotice((caught as Error).message));
+  };
+
+  const setOffset = (next: number) => {
+    const value = Math.max(-60, Math.min(60, Math.round(next * 10) / 10));
+    setOffsetState(value);
+    if (value) localStorage.setItem(`kino-subtitle-offset-${id}`, String(value));
+    else localStorage.removeItem(`kino-subtitle-offset-${id}`);
+    return value;
+  };
 
   // ---- Controls ----------------------------------------------------------------------
 
@@ -483,7 +565,7 @@ export function PlayerPage({ id }: { id: number }) {
   };
 
   const changeSubtitle = (value: string) => {
-    setMenu(null);
+    // The menu stays open: timing and look are set there next.
     setSubtitle(value);
     const track = detail?.subtitles?.find(candidate => String(candidate.id) === value);
     if (value === 'off') void update({ subtitleLanguage: '' }).catch(() => {});
@@ -511,7 +593,10 @@ export function PlayerPage({ id }: { id: number }) {
       else if (key === 'f') toggleFullscreen();
       else if (key === 'n') playNext();
       else if (key === 's' && inIntro) skipIntro();
-      else if (key === 'c') {
+      else if (key === 'g' || key === 'h') {
+        const value = setOffset(offset + (key === 'g' ? -0.1 : 0.1));
+        setToast(`Subtitles: ${describeOffset(value).toLowerCase()}`);
+      } else if (key === 'c') {
         const first = detail?.subtitles?.[0];
         changeSubtitle(subtitle === 'off' && first ? String(first.id) : 'off');
       } else if (key === 'escape' && !document.fullscreenElement) {
@@ -596,6 +681,8 @@ export function PlayerPage({ id }: { id: number }) {
       onMouseMove={wake}
       onTouchStart={wake}
       data-subtitle-size={preferences.subtitleSize}
+      data-subtitle-color={preferences.subtitleColor}
+      data-subtitle-background={preferences.subtitleBackground}
     >
       <video
         ref={video}
@@ -720,24 +807,42 @@ export function PlayerPage({ id }: { id: number }) {
           <span className="time">{clock(time)} <span className="muted">/ {clock(total)}</span></span>
           <div className="spacer" />
 
-          {subtitles.length > 0 && (
-            <div className="control-menu">
-              <button className={subtitle !== 'off' ? 'icon-button on' : 'icon-button'} onClick={() => setMenu(menu === 'subtitles' ? null : 'subtitles')} aria-label="Subtitles" aria-expanded={menu === 'subtitles'}><Icon name="subtitles" size={22} /></button>
-              {menu === 'subtitles' && (
-                <div className="popover" role="menu">
-                  <div className="popover-title">Subtitles</div>
-                  <button role="menuitemradio" aria-checked={subtitle === 'off'} onClick={() => changeSubtitle('off')}>{subtitle === 'off' && <Icon name="check" size={16} />} Off</button>
-                  {subtitles.map(track => (
-                    <button key={track.id} role="menuitemradio" aria-checked={subtitle === String(track.id)} onClick={() => changeSubtitle(String(track.id))}>
-                      {subtitle === String(track.id) && <Icon name="check" size={16} />} {track.label}
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-          )}
+          <input ref={subtitleFile} type="file" accept=".srt,.vtt,text/vtt,application/x-subrip" hidden onChange={event => {
+            const file = event.target.files?.[0];
+            event.target.value = '';
+            if (file) void addSubtitleFile(file);
+          }} />
+          <div className="control-menu">
+            <button className={subtitle !== 'off' ? 'icon-button on' : 'icon-button'} onClick={() => setMenu(menu === 'subtitles' || menu === 'subtitle-search' ? null : 'subtitles')} aria-label="Subtitles" aria-expanded={menu === 'subtitles' || menu === 'subtitle-search'}><Icon name="subtitles" size={22} /></button>
+            {menu === 'subtitles' && (
+              <SubtitleMenu
+                tracks={subtitles}
+                selected={subtitle}
+                onSelect={changeSubtitle}
+                offset={offset}
+                onOffset={setOffset}
+                look={preferences}
+                onLook={change => void update(change).catch(caught => setNotice((caught as Error).message))}
+                onAddFile={isAdmin && detail.item.kind !== 'show' ? () => subtitleFile.current?.click() : null}
+                onRemove={isAdmin ? removeSubtitleTrack : null}
+                onSearch={isAdmin && canSearch && detail.item.kind !== 'show' ? () => setMenu('subtitle-search') : null}
+              />
+            )}
+            {menu === 'subtitle-search' && (
+              <SubtitleSearch
+                itemId={id}
+                language={preferences.subtitleLanguage || navigator.language || 'en'}
+                onBack={() => setMenu('subtitles')}
+                onAdded={(list, added, remaining) => {
+                  showSubtitles(list, added);
+                  setMenu(null);
+                  setToast(remaining === null ? 'Subtitles added' : `Subtitles added · ${remaining} downloads left today`);
+                }}
+              />
+            )}
+          </div>
 
-          {audioTracks.length > 1 && (
+          {audioTracks.length > 0 && (
             <div className="control-menu">
               <button className="icon-button" onClick={() => setMenu(menu === 'audio' ? null : 'audio')} aria-label="Audio track" aria-expanded={menu === 'audio'}><Icon name="audio" size={22} /></button>
               {menu === 'audio' && (

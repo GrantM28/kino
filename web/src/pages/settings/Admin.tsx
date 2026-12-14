@@ -1,6 +1,6 @@
 /** Server settings for admins: libraries, users, live activity, and the security log, as plain tables. */
 import { type FormEvent, Fragment, useCallback, useEffect, useState } from 'react';
-import { type Activity, api, clock, type Library, type SecurityEvent, type User } from '../../api';
+import { type Activity, api, clock, type Library, type OpenSubtitlesStatus, type SecurityEvent, type User } from '../../api';
 import { LIBRARIES_CHANGED } from '../../components/NavBar';
 import { Actions, Row, Section } from '../../components/Sheet';
 
@@ -140,7 +140,54 @@ export function LibrarySettings({ metadataEnabled }: { metadataEnabled: boolean 
         </form>
         {error && <p className="error" role="alert">{error}</p>}
       </Section>
+      <OpenSubtitlesSettings />
     </>
+  );
+}
+
+/** The admin's OpenSubtitles account, which lifts the daily download limit for subtitles found from the player. */
+function OpenSubtitlesSettings() {
+  const [status, setStatus] = useState<OpenSubtitlesStatus | null>(null);
+  const [username, setUsername] = useState('');
+  const [password, setPassword] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    api.openSubtitles().then(setStatus, () => {});
+  }, []);
+  if (!status) return null;
+
+  const save = (account: { username: string; password: string } | null) => {
+    setBusy(true);
+    setError('');
+    api.setOpenSubtitlesAccount(account).then(
+      next => {
+        setStatus(next);
+        setPassword('');
+      },
+      caught => setError((caught as Error).message),
+    ).finally(() => setBusy(false));
+  };
+
+  return (
+    <Section title="Subtitles online">
+      {!status.available ? (
+        <p className="muted">Searching OpenSubtitles needs an API key: set <code>OPENSUBTITLES_API_KEY</code>. See the README.</p>
+      ) : status.username ? (
+        <>
+          <p>Signed in to OpenSubtitles as <strong>{status.username}</strong>.{status.refused && <span className="error"> OpenSubtitles refused this account; sign in again.</span>}</p>
+          <button className="link-button danger" disabled={busy} onClick={() => save(null)}>Sign out</button>
+        </>
+      ) : (
+        <form onSubmit={(event: FormEvent) => { event.preventDefault(); save({ username, password }); }}>
+          <p className="muted">Admins can search OpenSubtitles from the player's subtitle menu. Without an account that allows 5 downloads a day; with a free OpenSubtitles account, 20.</p>
+          <Row label="Username" htmlFor="os-user"><input id="os-user" value={username} onChange={event => setUsername(event.target.value)} autoComplete="off" required /></Row>
+          <Row label="Password" htmlFor="os-pass"><input id="os-pass" type="password" value={password} onChange={event => setPassword(event.target.value)} autoComplete="off" required /></Row>
+          <Row label=""><button className="primary" disabled={busy}>Sign in</button></Row>
+        </form>
+      )}
+      {error && <p className="error" role="alert">{error}</p>}
+    </Section>
   );
 }
 

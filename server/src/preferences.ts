@@ -21,7 +21,12 @@ export interface Preferences {
   showHero: boolean;
   autoplayNext: boolean;
   subtitleLanguage: string;
-  subtitleSize: 'small' | 'medium' | 'large';
+  subtitleSize: 'small' | 'medium' | 'large' | 'xlarge';
+  subtitleColor: 'white' | 'yellow' | 'cyan' | 'green';
+  /** Behind the text: nothing but an outline, a translucent box, or a solid one. */
+  subtitleBackground: 'none' | 'translucent' | 'solid';
+  /** Raised keeps subtitles clear of the player controls and burned-in text. */
+  subtitlePosition: 'bottom' | 'raised';
   quality: 'auto' | 'original' | '1080p' | '720p' | '480p';
   reduceMotion: boolean;
   /** Skip a detected intro without waiting for the button. */
@@ -38,6 +43,9 @@ export const DEFAULT_PREFERENCES: Preferences = {
   autoplayNext: true,
   subtitleLanguage: '',
   subtitleSize: 'medium',
+  subtitleColor: 'white',
+  subtitleBackground: 'translucent',
+  subtitlePosition: 'bottom',
   quality: 'auto',
   reduceMotion: false,
   skipIntros: false,
@@ -68,7 +76,10 @@ export function cleanPreferences(input: Record<string, unknown>, base: Preferenc
   if (typeof input.showHero === 'boolean') result.showHero = input.showHero;
   if (typeof input.autoplayNext === 'boolean') result.autoplayNext = input.autoplayNext;
   if (typeof input.subtitleLanguage === 'string' && /^([a-z]{2,3}(-[A-Z]{2})?)?$/.test(input.subtitleLanguage)) result.subtitleLanguage = input.subtitleLanguage;
-  if (oneOf(input.subtitleSize, ['small', 'medium', 'large'] as const)) result.subtitleSize = input.subtitleSize;
+  if (oneOf(input.subtitleSize, ['small', 'medium', 'large', 'xlarge'] as const)) result.subtitleSize = input.subtitleSize;
+  if (oneOf(input.subtitleColor, ['white', 'yellow', 'cyan', 'green'] as const)) result.subtitleColor = input.subtitleColor;
+  if (oneOf(input.subtitleBackground, ['none', 'translucent', 'solid'] as const)) result.subtitleBackground = input.subtitleBackground;
+  if (oneOf(input.subtitlePosition, ['bottom', 'raised'] as const)) result.subtitlePosition = input.subtitlePosition;
   if (oneOf(input.quality, ['auto', 'original', '1080p', '720p', '480p'] as const)) result.quality = input.quality;
   if (typeof input.reduceMotion === 'boolean') result.reduceMotion = input.reduceMotion;
   if (typeof input.skipIntros === 'boolean') result.skipIntros = input.skipIntros;

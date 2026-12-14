@@ -48,7 +48,10 @@ export interface Preferences {
   showHero: boolean;
   autoplayNext: boolean;
   subtitleLanguage: string;
-  subtitleSize: 'small' | 'medium' | 'large';
+  subtitleSize: 'small' | 'medium' | 'large' | 'xlarge';
+  subtitleColor: 'white' | 'yellow' | 'cyan' | 'green';
+  subtitleBackground: 'none' | 'translucent' | 'solid';
+  subtitlePosition: 'bottom' | 'raised';
   quality: Quality;
   reduceMotion: boolean;
   skipIntros: boolean;
@@ -159,6 +162,27 @@ export interface SubtitleTrack {
   forced: boolean;
   hearingImpaired: boolean;
   url: string;
+  /** Added in Kino (not a file beside the video), so an admin may remove it. */
+  removable: boolean;
+}
+
+export interface OnlineSubtitle {
+  fileId: number;
+  language: string;
+  release: string;
+  downloads: number;
+  hearingImpaired: boolean;
+  foreignPartsOnly: boolean;
+  trusted: boolean;
+  machine: boolean;
+  exactMatch: boolean;
+}
+
+export interface OpenSubtitlesStatus {
+  /** Whether this server has an OpenSubtitles API key. */
+  available: boolean;
+  username: string | null;
+  refused: boolean;
 }
 
 export interface AudioTrack {
@@ -311,6 +335,12 @@ export const api = {
   login: (username: string, password: string) => request<LoginResult>('POST', '/api/login', { username, password }),
   loginTwoFactor: (ticket: string, code: string) => request<{ user: User; preferences: Preferences }>('POST', '/api/login/two-factor', { ticket, code }),
   logout: () => request<{ ok: true }>('POST', '/api/logout'),
+  addSubtitles: (itemId: number, fileName: string, data: string) => request<{ id: number; subtitles: SubtitleTrack[] }>('POST', `/api/items/${itemId}/subtitles`, { fileName, data }),
+  searchSubtitles: (itemId: number, language: string) => request<OnlineSubtitle[]>('GET', `/api/items/${itemId}/subtitles/search?language=${encodeURIComponent(language)}`),
+  downloadSubtitles: (itemId: number, fileId: number, language: string) => request<{ id: number; subtitles: SubtitleTrack[]; remaining: number | null }>('POST', `/api/items/${itemId}/subtitles/download`, { fileId, language }),
+  openSubtitles: () => request<OpenSubtitlesStatus>('GET', '/api/opensubtitles'),
+  setOpenSubtitlesAccount: (account: { username: string; password: string } | null) => request<OpenSubtitlesStatus>('PUT', '/api/opensubtitles/account', account ?? { username: '', password: '' }),
+  removeSubtitles: (id: number) => request<{ subtitles: SubtitleTrack[] }>('DELETE', `/api/subtitles/${id}`),
   createRoom: (itemId: number, position: number) => request<RoomSnapshot>('POST', '/api/rooms', { itemId, position }),
   setRoomState: (room: string, change: { playing: boolean; position: number; itemId?: number }) => request<RoomState>('POST', `/api/rooms/${encodeURIComponent(room)}/state`, change),
   sayInRoom: (room: string, text: string) => request<RoomMessage>('POST', `/api/rooms/${encodeURIComponent(room)}/messages`, { text }),

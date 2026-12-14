@@ -224,6 +224,13 @@ const MIGRATIONS: string[] = [
   -- Look movies and shows up again where the source has trailers (TVmaze has none).
   UPDATE items SET metadata_checked_at = NULL WHERE kind IN ('movie', 'show') AND metadata_source IN ('tmdb', 'wikidata');
   `,
+  `
+  -- Subtitles added from the player or found online live in the data folder, not beside the video: scans leave them alone.
+  ALTER TABLE subtitles ADD COLUMN source TEXT NOT NULL DEFAULT 'sidecar';
+  ALTER TABLE subtitles ADD COLUMN added_by INTEGER REFERENCES users(id) ON DELETE SET NULL;
+  -- Server-wide settings an admin makes in the app, such as the OpenSubtitles account.
+  CREATE TABLE server_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+  `,
 ];
 
 export type Db = DatabaseSync;

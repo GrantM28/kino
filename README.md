@@ -55,12 +55,18 @@ Point Kino at your folders and it:
 - **HDR on SDR screens:** HDR10 and HLG are tone mapped to SDR when converted, so colors don't wash out. Devices that play HDR get the original file.
 - **Custom player:**
   - a seek bar showing the buffer, with a thumbnail of the frame under the pointer (made the first time a title is played)
-  - menus for quality, audio track and subtitles
+  - menus for quality, audio language and subtitles
   - picture-in-picture and keyboard shortcuts
   - an up-next countdown between episodes, starting when the credits roll
 - **Skip intro:** after each scan, Kino listens to the episodes of each season and finds the theme they share near the start (the intro) and near the end (the credits). The player then shows **Skip intro** while it plays, or skips it by itself if you turn that on in **Settings → Playback**. Episodes that share nothing, and movies, simply get no button.
 - **Watch together:** start a room from the player and send its link to people on your server. Play, pause, skipping and the next episode stay in step for everyone, with a chat beside the video. Each person watches on their own account, so parental limits and library access still apply.
-- **Subtitles:** `.srt` and `.vtt` files beside your videos, plus text subtitles inside MKV/MP4 files. They turn on automatically in your preferred language.
+- **Subtitles:** `.srt` and `.vtt` files beside your videos, plus text subtitles inside MKV/MP4 files. They turn on automatically in your preferred language. From the player's subtitle menu you can:
+  - turn them on or off and switch language
+  - fix their timing for that title (or press G / H while watching)
+  - change their size, color, background and position
+  - as an admin, add an `.srt`/`.vtt` file, or find one on [OpenSubtitles](https://www.opensubtitles.com) (needs an API key, see Configuration)
+
+  Subtitles added this way are kept in Kino's data folder, so read-only media folders are fine. Rescans leave them alone.
 - **Continue watching, up next, My List, genres, and recommendations:** "More like this" on every title and "Because you watched …" on Home, from shared genres, skipping what you've finished and respecting parental limits.
 
 **Your library**
@@ -77,8 +83,9 @@ Point Kino at your folders and it:
 
 **Make it yours**
 - **Four themes:** Midnight, OLED black, Slate and Daylight.
+- **A wall of your posters** behind the sign-in and profile screens, on devices someone has already signed in on. A new device sees a plain screen, so your library isn't shown to strangers.
 - **Any accent color,** three poster sizes, and a choice of which home rows appear and in what order.
-- **Per-user playback defaults:** quality, subtitle language and size, and autoplay.
+- **Per-user playback defaults:** quality, subtitle language and look, and autoplay.
 
 **Built to be exposed to the internet**
 - **Sign-in:** first-run setup code, two-step verification (any authenticator app) with recovery codes, rate-limited sign-in, and a session manager.
@@ -335,6 +342,7 @@ Everything works with the defaults. Set these as environment variables:
 | Variable | Default | What it does |
 | --- | --- | --- |
 | `TMDB_API_KEY` | *(empty)* | Optional [TMDB](https://www.themoviedb.org/settings/api) v3 API key or v4 read access token. Adds TMDB ahead of the free sources, with more backdrops and broader coverage. |
+| `OPENSUBTITLES_API_KEY` | *(empty)* | Optional key from [OpenSubtitles](https://www.opensubtitles.com/consumers) for searching subtitles from the player. The key allows 5 downloads a day; sign in to an OpenSubtitles account in **Settings → Libraries** for more. |
 | `METADATA_SOURCES` | `tmdb,tvmaze,wikidata` | Sources to use, in order (`tmdb` needs the key). `none` turns online lookups off. |
 | `HTTPS` | `false` | `true` when users reach Kino over HTTPS: Secure, `__Host-` cookies and HSTS. |
 | `TRUST_PROXY` | `false` | `true` only when a proxy or tunnel in front sets `CF-Connecting-IP` / `X-Forwarded-For`. |
