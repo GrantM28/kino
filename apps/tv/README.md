@@ -8,7 +8,7 @@ It talks to the Kino server's API and plays video in the TV's own player
 | --- | --- |
 | Android TV, Google TV | Builds here and in CI (`kino-tv.apk`) |
 | Fire TV (Fire OS) | The same APK; Fire OS is Android |
-| Apple TV | The `ios` project is the template's; not built yet (needs a Mac) |
+| Apple TV | Builds in CI for the tvOS simulator (unsigned). A real Apple TV needs it signed with an Apple developer account |
 | Fire TV (Vega OS), LG webOS, Samsung Tizen | Planned |
 
 ## What it does
