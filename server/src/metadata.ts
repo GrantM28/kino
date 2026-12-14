@@ -33,6 +33,7 @@ import { tvmazeProvider } from './providers/tvmaze.ts';
 import { bestCandidate, type Candidate, type Details, type ExternalIds, type Kind, NetworkError, normalizeGenres, politeFetch, type Provider, type SourceName } from './providers/types.ts';
 import { findPerson, wikidataPerson, wikidataProvider } from './providers/wikidata.ts';
 import type { CastMember, PersonDetails } from './providers/types.ts';
+import { rankCandidates, type RankedCandidate } from './matching.ts';
 
 const POSTER_NAMES = ['poster', 'folder', 'cover'];
 const BACKDROP_NAMES = ['fanart', 'backdrop', 'background'];
@@ -82,6 +83,7 @@ export function fileTitle(item: Pick<PendingItem, 'kind' | 'folder' | 'path' | '
 }
 
 export type MatchCandidate = Candidate & { sourceLabel: string };
+export type { RankedCandidate } from './matching.ts';
 
 export class MetadataService {
   private db: Db;
@@ -361,18 +363,21 @@ export class MetadataService {
   }
 
   /** Results from every source that covers the kind, for an admin choosing the right match by hand. */
-  async candidates(kind: Kind, query: string, year: number | null): Promise<MatchCandidate[]> {
-    const results: MatchCandidate[] = [];
+  /** Every source's results for a search, most likely first, the same title from several sources as one. */
+  async candidates(kind: Kind, query: string, year: number | null): Promise<RankedCandidate[]> {
+    const providers = this.providers.filter(candidate => candidate.kinds.includes(kind));
     const errors: string[] = [];
-    for (const provider of this.providers.filter(candidate => candidate.kinds.includes(kind))) {
+    // The sources are asked at once: each one's wait doesn't add to the others'.
+    const lists = await Promise.all(providers.map(async provider => {
       try {
-        for (const candidate of await provider.search(kind, query, year)) results.push({ ...candidate, sourceLabel: provider.label });
+        return (await provider.search(kind, query, year)).map(candidate => ({ ...candidate, sourceLabel: provider.label }));
       } catch (error) {
         errors.push(`${provider.label}: ${(error as Error).message}`);
+        return [];
       }
-    }
-    if (!results.length && errors.length) throw new Error(errors.join('; '));
-    return results;
+    }));
+    if (!lists.some(list => list.length) && errors.length) throw new Error(errors.join('; '));
+    return rankCandidates(query, year, lists);
   }
 
   /** Pins an item to one source's entry and looks it up again at once. */
