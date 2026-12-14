@@ -309,6 +309,21 @@ export interface Dashboard {
   events: SecurityEvent[];
 }
 
+/** A row on a library's Discover tab. */
+export interface DiscoverRow {
+  id: string;
+  title: string;
+  note?: string;
+  wide?: boolean;
+  genre?: string;
+  items: Item[];
+}
+
+export interface Discover {
+  rows: DiscoverRow[];
+  chartsPending: boolean;
+}
+
 export interface SecurityEvent {
   id: number;
   at: number;
@@ -432,6 +447,7 @@ export const api = {
   scanLibrary: (id: number) => request<{ queued: true }>('POST', `/api/libraries/${id}/scan`),
   refreshMetadata: (id: number) => request<{ queued: true }>('POST', `/api/libraries/${id}/refresh-metadata`),
   libraryItems: (id: number) => request<Item[]>('GET', `/api/libraries/${id}/items`),
+  discover: (id: number) => request<Discover>('GET', `/api/libraries/${id}/discover`),
   mediaInfo: (id: number) => request<MediaInfo>('GET', `/api/items/${id}/media-info`),
   item: (id: number) => request<ItemDetail>('GET', `/api/items/${id}`),
   search: (query: string) => request<Item[]>('GET', `/api/search?q=${encodeURIComponent(query)}`),

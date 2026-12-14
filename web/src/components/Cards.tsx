@@ -52,10 +52,10 @@ export function WideCard({ item }: { item: Item }) {
   );
 }
 
-export function Row({ title, link, children }: { title: string; link?: { to: string; label: string }; children: ReactNode }) {
+export function Row({ title, note, link, children }: { title: string; note?: string; link?: { to: string; label: string }; children: ReactNode }) {
   return (
     <section className="row">
-      <h2>{title}{link && <Link to={link.to} className="row-link">{link.label}</Link>}</h2>
+      <h2>{title}{note && <span className="row-note">{note}</span>}{link && <Link to={link.to} className="row-link">{link.label}</Link>}</h2>
       <div className="row-scroll">{children}</div>
     </section>
   );

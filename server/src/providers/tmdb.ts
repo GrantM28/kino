@@ -3,7 +3,7 @@
  * or a v4 read access token). Movies and shows, with backdrops, ratings and
  * episode stills. Used before the keyless sources when configured.
  */
-import { type Candidate, collectionName, type CollectionRef, type Details, type EpisodeDetails, type ExternalIds, getJson, isoDate, type Kind, type KnownFor, type PersonDetails, type Provider, str, yearOf } from './types.ts';
+import { type Candidate, type ChartEntry, type ChartName, collectionName, type CollectionRef, type Details, type EpisodeDetails, type ExternalIds, getJson, isoDate, type Kind, type KnownFor, type PersonDetails, type Provider, str, yearOf } from './types.ts';
 import { youtubeId } from '../trailers.ts';
 
 const API = 'https://api.themoviedb.org/3';
@@ -13,6 +13,8 @@ interface Result {
   id: number;
   title?: string;
   name?: string;
+  original_title?: string;
+  original_name?: string;
   overview?: string;
   release_date?: string;
   first_air_date?: string;
@@ -86,6 +88,23 @@ export function tmdbProvider(key: string): Provider {
     name: 'tmdb',
     label: 'TMDB',
     kinds: ['movie', 'show'],
+
+    async chart(kind: Kind, chart: ChartName, pages: number): Promise<ChartEntry[]> {
+      const type = kind === 'movie' ? 'movie' : 'tv';
+      const path = chart === 'trending' ? `/trending/${type}/week` : chart === 'popular' ? `/${type}/popular` : `/${type}/top_rated`;
+      const entries: ChartEntry[] = [];
+      for (let page = 1; page <= pages; page++) {
+        const data = (await request(path, { page: String(page) })) as { results?: Result[]; total_pages?: number } | null;
+        for (const result of data?.results ?? []) {
+          if (!Number.isSafeInteger(result.id)) continue;
+          const title = str(result.title ?? result.name, 200);
+          if (!title) continue;
+          entries.push({ id: String(result.id), title, originalTitle: str(result.original_title ?? result.original_name, 200), year: yearOf(result.release_date ?? result.first_air_date) });
+        }
+        if (!data?.total_pages || page >= data.total_pages) break;
+      }
+      return entries;
+    },
 
     async search(kind: Kind, title: string, year: number | null): Promise<Candidate[]> {
       const type = kind === 'movie' ? 'movie' : 'tv';
