@@ -4,10 +4,10 @@
  * how each library is doing. Refreshes every two seconds while open.
  */
 import { useEffect, useRef, useState } from 'react';
-import { api, clock, type Dashboard, type LibraryTask } from '../../api';
+import { api, clock, type Dashboard, type LibraryKind, type LibraryTask } from '../../api';
 import { Icon } from '../../components/Icon';
 import { Link } from '../../router';
-import { EVENT_LABELS } from './Admin';
+import { EVENT_LABELS, KIND_LABELS } from './Admin';
 
 const REFRESH_MS = 2000;
 
@@ -158,8 +158,8 @@ function Libraries({ data }: { data: Dashboard }) {
               const found = library.titles - library.waitingForLookup;
               return (
                 <tr key={library.id}>
-                  <td><strong>{library.name}</strong> <span className="muted small">{library.kind === 'movies' ? 'Movies' : 'TV'}</span></td>
-                  <td className="num">{count(library.titles)}{library.kind === 'shows' ? <span className="muted small"> · {count(library.episodes)} ep.</span> : null}</td>
+                  <td><strong>{library.name}</strong> <span className="muted small">{KIND_LABELS[library.kind as LibraryKind] ?? library.kind}</span></td>
+                  <td className="num">{count(library.titles)}{library.kind === 'shows' ? <span className="muted small"> · {count(library.episodes)} ep.</span> : library.kind === 'music' ? <span className="muted small"> · {count(library.episodes)} tracks</span> : null}</td>
                   <td className="num">{bytes(library.bytes)}</td>
                   <td>
                     <div className="dash-lookup">

@@ -9,6 +9,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
+/** A migration starting with this runs with foreign keys off (to rebuild a table), then checks them. */
+const NO_FOREIGN_KEYS = '-- no foreign keys';
+
 const MIGRATIONS: string[] = [
   `
   CREATE TABLE users (
@@ -244,7 +247,110 @@ const MIGRATIONS: string[] = [
     PRIMARY KEY (user_id, item_id)
   );
   `,
+  `${NO_FOREIGN_KEYS}
+  -- Music and audiobook libraries. SQLite can't change a CHECK constraint, so
+  -- the libraries table is rebuilt (with foreign keys off, so nothing cascades).
+  CREATE TABLE libraries_new (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL,
+    kind TEXT NOT NULL CHECK (kind IN ('movies', 'shows', 'music', 'audiobooks')),
+    path TEXT NOT NULL UNIQUE,
+    last_scan_at INTEGER
+  );
+  INSERT INTO libraries_new (id, name, kind, path, last_scan_at) SELECT id, name, kind, path, last_scan_at FROM libraries;
+  DROP TABLE libraries;
+  ALTER TABLE libraries_new RENAME TO libraries;
+
+  CREATE TABLE artists (
+    id INTEGER PRIMARY KEY,
+    library_id INTEGER NOT NULL REFERENCES libraries(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    sort_name TEXT NOT NULL,
+    image TEXT,
+    added_at INTEGER NOT NULL,
+    UNIQUE (library_id, name)
+  );
+  CREATE TABLE albums (
+    id INTEGER PRIMARY KEY,
+    library_id INTEGER NOT NULL REFERENCES libraries(id) ON DELETE CASCADE,
+    artist_id INTEGER NOT NULL REFERENCES artists(id) ON DELETE CASCADE,
+    title TEXT NOT NULL,
+    sort_title TEXT NOT NULL,
+    year INTEGER,
+    genres TEXT,
+    cover TEXT,
+    -- The folder its tracks are in; an album is one folder, or one album tag within it.
+    folder TEXT NOT NULL,
+    added_at INTEGER NOT NULL,
+    UNIQUE (library_id, artist_id, title)
+  );
+  CREATE INDEX albums_artist ON albums(artist_id);
+  CREATE TABLE tracks (
+    id INTEGER PRIMARY KEY,
+    library_id INTEGER NOT NULL REFERENCES libraries(id) ON DELETE CASCADE,
+    album_id INTEGER NOT NULL REFERENCES albums(id) ON DELETE CASCADE,
+    title TEXT NOT NULL,
+    -- The track's own artist, when it differs from the album's (a feature, a compilation).
+    artist TEXT,
+    disc INTEGER,
+    track INTEGER,
+    duration REAL,
+    codec TEXT,
+    path TEXT NOT NULL UNIQUE,
+    size INTEGER,
+    mtime INTEGER,
+    added_at INTEGER NOT NULL
+  );
+  CREATE INDEX tracks_album ON tracks(album_id);
+  CREATE TABLE books (
+    id INTEGER PRIMARY KEY,
+    library_id INTEGER NOT NULL REFERENCES libraries(id) ON DELETE CASCADE,
+    title TEXT NOT NULL,
+    sort_title TEXT NOT NULL,
+    author TEXT,
+    narrator TEXT,
+    year INTEGER,
+    overview TEXT,
+    genres TEXT,
+    cover TEXT,
+    folder TEXT NOT NULL,
+    duration REAL,
+    added_at INTEGER NOT NULL,
+    UNIQUE (library_id, folder)
+  );
+  -- A book's audio files in listening order; positions run across them all.
+  CREATE TABLE book_files (
+    id INTEGER PRIMARY KEY,
+    book_id INTEGER NOT NULL REFERENCES books(id) ON DELETE CASCADE,
+    position INTEGER NOT NULL,
+    -- Where this file starts in the whole book, in seconds.
+    offset REAL NOT NULL,
+    duration REAL,
+    codec TEXT,
+    path TEXT NOT NULL UNIQUE,
+    size INTEGER,
+    mtime INTEGER
+  );
+  CREATE INDEX book_files_book ON book_files(book_id, position);
+  CREATE TABLE book_chapters (
+    book_id INTEGER NOT NULL REFERENCES books(id) ON DELETE CASCADE,
+    position INTEGER NOT NULL,
+    title TEXT NOT NULL,
+    -- Where it starts in the whole book, in seconds.
+    start REAL NOT NULL,
+    PRIMARY KEY (book_id, position)
+  );
+  CREATE TABLE book_progress (
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    book_id INTEGER NOT NULL REFERENCES books(id) ON DELETE CASCADE,
+    position REAL NOT NULL,
+    finished INTEGER NOT NULL DEFAULT 0,
+    updated_at INTEGER NOT NULL,
+    PRIMARY KEY (user_id, book_id)
+  );
+  `,
 ];
+
 
 export type Db = DatabaseSync;
 
@@ -259,14 +365,21 @@ export function openDatabase(dataDir: string): Db {
 function migrate(db: Db): void {
   const row = db.prepare('PRAGMA user_version').get() as { user_version: number };
   for (let version = row.user_version; version < MIGRATIONS.length; version++) {
+    const sql = MIGRATIONS[version]!;
+    // Foreign keys can only be switched outside a transaction.
+    const rebuild = sql.trimStart().startsWith(NO_FOREIGN_KEYS);
+    if (rebuild) db.exec('PRAGMA foreign_keys = OFF');
     db.exec('BEGIN');
     try {
-      db.exec(MIGRATIONS[version]!);
+      db.exec(sql);
+      if (rebuild && (db.prepare('PRAGMA foreign_key_check').all() as unknown[]).length) throw new Error(`Migration ${version + 1} left broken references.`);
       db.exec(`PRAGMA user_version = ${version + 1}`);
       db.exec('COMMIT');
     } catch (error) {
       db.exec('ROLLBACK');
       throw error;
+    } finally {
+      if (rebuild) db.exec('PRAGMA foreign_keys = ON');
     }
   }
 }

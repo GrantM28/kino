@@ -12,6 +12,7 @@ import { SettingError } from '../settings.ts';
 import type { Context } from '../context.ts';
 import { HttpError, readJson, sendJson } from '../http.ts';
 import { listEvents, logEvent } from '../security.ts';
+import type { LibraryKind } from '../scanner.ts';
 
 export function adminRoutes(ctx: Context): void {
   const { router, db, libraries } = ctx;
@@ -137,10 +138,17 @@ export function adminRoutes(ctx: Context): void {
     });
     const libraryStats = (db.prepare(
       `SELECT l.id, l.name, l.kind, l.last_scan_at,
-         (SELECT COUNT(*) FROM items i WHERE i.library_id = l.id AND i.kind IN ('movie', 'show')) AS titles,
-         (SELECT COUNT(*) FROM items i WHERE i.library_id = l.id AND i.kind = 'episode') AS episodes,
-         (SELECT COALESCE(SUM(size), 0) FROM items i WHERE i.library_id = l.id AND i.kind != 'show') AS bytes,
-         (SELECT COALESCE(SUM(duration), 0) FROM items i WHERE i.library_id = l.id AND i.kind != 'show') AS seconds,
+         CASE l.kind WHEN 'music' THEN (SELECT COUNT(*) FROM albums a WHERE a.library_id = l.id)
+           WHEN 'audiobooks' THEN (SELECT COUNT(*) FROM books b WHERE b.library_id = l.id)
+           ELSE (SELECT COUNT(*) FROM items i WHERE i.library_id = l.id AND i.kind IN ('movie', 'show')) END AS titles,
+         CASE l.kind WHEN 'music' THEN (SELECT COUNT(*) FROM tracks t WHERE t.library_id = l.id)
+           ELSE (SELECT COUNT(*) FROM items i WHERE i.library_id = l.id AND i.kind = 'episode') END AS episodes,
+         (SELECT COALESCE(SUM(size), 0) FROM items i WHERE i.library_id = l.id AND i.kind != 'show')
+           + (SELECT COALESCE(SUM(size), 0) FROM tracks t WHERE t.library_id = l.id)
+           + (SELECT COALESCE(SUM(f.size), 0) FROM book_files f JOIN books b ON b.id = f.book_id WHERE b.library_id = l.id) AS bytes,
+         (SELECT COALESCE(SUM(duration), 0) FROM items i WHERE i.library_id = l.id AND i.kind != 'show')
+           + (SELECT COALESCE(SUM(duration), 0) FROM tracks t WHERE t.library_id = l.id)
+           + (SELECT COALESCE(SUM(duration), 0) FROM books b WHERE b.library_id = l.id) AS seconds,
          (SELECT COUNT(*) FROM items i WHERE i.library_id = l.id AND i.kind IN ('movie', 'show') AND i.metadata_checked_at IS NULL) AS waiting,
          (SELECT COUNT(*) FROM items i WHERE i.library_id = l.id AND i.kind IN ('movie', 'show') AND i.metadata_checked_at IS NOT NULL AND i.metadata_source IS NULL) AS unmatched,
          (SELECT COUNT(*) FROM items i WHERE i.library_id = l.id AND i.kind IN ('movie', 'show') AND i.poster IS NULL) AS no_poster
@@ -243,11 +251,11 @@ export function adminRoutes(ctx: Context): void {
     const body = await readJson(req);
     const name = typeof body.name === 'string' ? body.name.trim() : '';
     if (!name || name.length > 64) throw new HttpError(400, 'Give the library a name up to 64 characters.');
-    if (body.kind !== 'movies' && body.kind !== 'shows') throw new HttpError(400, 'Choose Movies or TV Shows.');
+    if (!['movies', 'shows', 'music', 'audiobooks'].includes(body.kind as string)) throw new HttpError(400, 'Choose Movies, TV Shows, Music or Audiobooks.');
     if (typeof body.path !== 'string' || !body.path.trim() || body.path.length > 1024) throw new HttpError(400, 'Enter the folder path.');
     let library;
     try {
-      library = await libraries.add(name, body.kind, body.path.trim());
+      library = await libraries.add(name, body.kind as LibraryKind, body.path.trim());
     } catch (error) {
       const message = (error as Error).message;
       throw new HttpError(400, message.includes('UNIQUE') ? 'That folder is already a library.' : message);

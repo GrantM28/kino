@@ -19,6 +19,7 @@ import { type Db, openDatabase } from './db.ts';
 import { HttpError, Router, sendFile, sendJson } from './http.ts';
 import { LibraryManager } from './libraries.ts';
 import { MetadataService } from './metadata.ts';
+import { audioRoutes } from './routes/audio.ts';
 import { accountRoutes } from './routes/accounts.ts';
 import { adminRoutes } from './routes/admin.ts';
 import { editingRoutes } from './routes/editing.ts';
@@ -77,6 +78,7 @@ export function createApp(config: Config): App {
   const keyframes = new KeyframeIndex(config.dataDir, config.ffprobePath);
   const markers = new MarkerService(db, config.ffmpegPath, config.detectIntros);
   libraries.onScanned = () => markers.queueChanged();
+  libraries.audio = { ffmpegPath: config.ffmpegPath, artDir: path.join(config.dataDir, 'audio-art') };
   const router = new Router();
   const openSubtitles = new OpenSubtitles(db, config.openSubtitlesKey, VERSION);
   const context = createContext({ db, config, router, libraries, metadata, transcoder, trickplay, keyframes, markers, settings, openSubtitles });
@@ -86,6 +88,7 @@ export function createApp(config: Config): App {
   mediaRoutes(context);
   editingRoutes(context);
   profileRoutes(context);
+  audioRoutes(context);
   const rooms = new RoomService(db);
   roomRoutes(context, rooms);
   router.add('GET', '/healthz', (_req, res) => sendJson(res, 200, { ok: true }));

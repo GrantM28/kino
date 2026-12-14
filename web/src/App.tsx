@@ -6,13 +6,16 @@
  */
 import { useCallback, useEffect, useState } from 'react';
 import { api, type Preferences, type Profile, setUnauthorizedHandler, type Status, type User } from './api';
+import { AudioPlayerProvider, NowPlayingBar, useAudioPlayer } from './components/AudioPlayer';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { NavBar } from './components/NavBar';
+import { BookPage } from './pages/Audiobooks';
 import { AuthPage } from './pages/Auth';
 import { CollectionPage, CollectionsPage } from './pages/Collection';
 import { DetailPage } from './pages/Detail';
 import { HomePage } from './pages/Home';
 import { LibraryPage } from './pages/Library';
+import { AlbumPage, ArtistPage } from './pages/Music';
 import { PersonPage } from './pages/Person';
 import { PlayerPage } from './pages/Player';
 import { ProfilesPage } from './pages/Profiles';
@@ -85,6 +88,9 @@ export function App() {
   else if (path.startsWith('/collection/')) page = <CollectionPage key={path} id={id('/collection/')} />;
   else if (path === '/collections') page = <CollectionsPage />;
   else if (path.startsWith('/person/')) page = <PersonPage key={path} id={id('/person/')} />;
+  else if (path.startsWith('/album/')) page = <AlbumPage key={path} id={id('/album/')} />;
+  else if (path.startsWith('/artist/')) page = <ArtistPage key={path} id={id('/artist/')} />;
+  else if (path.startsWith('/book/')) page = <BookPage key={path} id={id('/book/')} />;
   else if (path.startsWith('/item/')) page = <DetailPage key={path} id={id('/item/')} user={user} />;
   else if (path === '/search') page = <SearchPage key={location} />;
   else if (path.startsWith('/settings')) page = <SettingsPage user={user} tab={path.split('/')[2] ?? ''} metadataEnabled={status.metadataEnabled} onUserChanged={updated => setStatus({ ...status, user: updated })} />;
@@ -92,13 +98,28 @@ export function App() {
 
   return (
     <PreferencesProvider key={user.id} initial={status.preferences}>
-      {path.startsWith('/watch/') ? <ErrorBoundary key={location}>{page}</ErrorBoundary> : (
-        <>
-          <a href="#main" className="skip-link">Skip to content</a>
-          <NavBar user={user} onSignedOut={() => setStatus({ ...status, user: null })} onAddProfile={() => { setAdding(true); setStatus({ ...status, user: null }); }} />
-          <main id="main" className="page"><ErrorBoundary key={location}>{page}</ErrorBoundary></main>
-        </>
-      )}
+      <AudioPlayerProvider key={user.id} userId={user.id}>
+        {path.startsWith('/watch/') ? (
+          <>
+            <PauseAudio />
+            <ErrorBoundary key={location}>{page}</ErrorBoundary>
+          </>
+        ) : (
+          <>
+            <a href="#main" className="skip-link">Skip to content</a>
+            <NavBar user={user} onSignedOut={() => setStatus({ ...status, user: null })} onAddProfile={() => { setAdding(true); setStatus({ ...status, user: null }); }} />
+            <main id="main" className="page"><ErrorBoundary key={location}>{page}</ErrorBoundary></main>
+            <NowPlayingBar />
+          </>
+        )}
+      </AudioPlayerProvider>
     </PreferencesProvider>
   );
+}
+
+/** Music or a book stops when a video starts. */
+function PauseAudio() {
+  const { pause } = useAudioPlayer();
+  useEffect(() => pause(), [pause]);
+  return null;
 }

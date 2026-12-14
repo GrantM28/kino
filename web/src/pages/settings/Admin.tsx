@@ -1,6 +1,6 @@
 /** Server settings for admins: libraries, users and the security log, as plain tables. */
 import { type FormEvent, Fragment, useCallback, useEffect, useState } from 'react';
-import { api, type Library, type SecurityEvent, type User } from '../../api';
+import { api, type Library, type SecurityEvent, type User, type LibraryKind } from '../../api';
 import { LIBRARIES_CHANGED } from '../../components/NavBar';
 import { Actions, Row, Section } from '../../components/Sheet';
 import { Link } from '../../router';
@@ -40,10 +40,19 @@ function FolderPicker({ start, onPick, onClose }: { start: string; onPick: (fold
   );
 }
 
+export const KIND_LABELS: Record<LibraryKind, string> = { movies: 'Movies', shows: 'TV', music: 'Music', audiobooks: 'Audiobooks' };
+
+const FOLDER_NOTES: Record<LibraryKind, string> = {
+  movies: 'Path inside the container. One movie per file, ideally Title (Year)/Title (Year).mkv.',
+  shows: 'Path inside the container. One folder per show; episodes named like Show - S01E02.mkv.',
+  music: 'Path inside the container. Tagged files are read by their tags; otherwise Artist/Album (Year)/01 - Title.flac.',
+  audiobooks: 'Path inside the container. One folder per book (Author/Title/…), or one .m4b file per book. Chapters are read from the files.',
+};
+
 export function LibrarySettings({ metadataEnabled }: { metadataEnabled: boolean }) {
   const [libraries, setLibraries] = useState<Library[] | null>(null);
   const [name, setName] = useState('');
-  const [kind, setKind] = useState<'movies' | 'shows'>('movies');
+  const [kind, setKind] = useState<LibraryKind>('movies');
   const [path, setPath] = useState('');
   const [browsing, setBrowsing] = useState(false);
   const [error, setError] = useState('');
@@ -93,7 +102,7 @@ export function LibrarySettings({ metadataEnabled }: { metadataEnabled: boolean 
                 <Fragment key={library.id}>
                   <tr>
                     <td><strong>{library.name}</strong></td>
-                    <td>{library.kind === 'movies' ? 'Movies' : 'TV'}</td>
+                    <td>{KIND_LABELS[library.kind]}</td>
                     <td className="mono">{library.path}</td>
                     <td className="num">{library.itemCount}</td>
                     <td>{library.scanning ? <span className="status on">Scanning</span> : library.last_scan_at ? when(library.last_scan_at) : '—'}</td>
@@ -128,12 +137,14 @@ export function LibrarySettings({ metadataEnabled }: { metadataEnabled: boolean 
         <form onSubmit={add}>
           <Row label="Name" htmlFor="lib-name"><input id="lib-name" value={name} onChange={event => setName(event.target.value)} placeholder="Movies" required maxLength={64} /></Row>
           <Row label="Type" htmlFor="lib-kind">
-            <select id="lib-kind" value={kind} onChange={event => setKind(event.target.value as 'movies' | 'shows')}>
+            <select id="lib-kind" value={kind} onChange={event => setKind(event.target.value as LibraryKind)}>
               <option value="movies">Movies</option>
               <option value="shows">TV shows</option>
+              <option value="music">Music</option>
+              <option value="audiobooks">Audiobooks</option>
             </select>
           </Row>
-          <Row label="Folder" htmlFor="lib-path" note={kind === 'movies' ? 'Path inside the container. One movie per file, ideally Title (Year)/Title (Year).mkv.' : 'Path inside the container. One folder per show; episodes named like Show - S01E02.mkv.'}>
+          <Row label="Folder" htmlFor="lib-path" note={FOLDER_NOTES[kind]}>
             <input id="lib-path" className="mono" value={path} onChange={event => setPath(event.target.value)} placeholder="/media/movies" required />
             <button type="button" onClick={() => setBrowsing(!browsing)}>Browse…</button>
           </Row>
