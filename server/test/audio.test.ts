@@ -252,3 +252,15 @@ test('a cover is found by its usual name, by the book or album name, or as the o
   assert.equal(folderCover(images, '/shared', ['Nightbane'], true), path.join('/shared', 'Nightbane.jpg'), 'a single-file book takes the picture named like it');
   assert.equal(folderCover(images, '/shared', ['Crowntide'], true), null, "and not another book's cover.jpg");
 });
+
+test('music and audiobook scans record when they ran, for the dashboard', async () => {
+  const { root, db, add, scan } = setup();
+  for (const [name, kind] of [['Music', 'music'], ['Books', 'audiobooks']] as const) {
+    fs.mkdirSync(path.join(root, name.toLowerCase()), { recursive: true });
+    const id = add(name, kind);
+    const before = Date.now();
+    await scan(id);
+    const row = db.prepare('SELECT last_scan_at FROM libraries WHERE id = ?').get(id) as { last_scan_at: number | null };
+    assert.ok(row.last_scan_at !== null && row.last_scan_at >= before, name);
+  }
+});
