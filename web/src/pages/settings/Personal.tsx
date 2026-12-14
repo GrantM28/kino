@@ -1,7 +1,9 @@
 /** Appearance and playback preferences, saved per user on the server as soon as they change. */
+import { useState } from 'react';
 import type { HomeRow, Preferences, Quality, Theme } from '../../api';
 import { Row, Section, Switch } from '../../components/Sheet';
 import { ACCENTS, DEFAULT_PREFERENCES, usePreferences } from '../../prefs';
+import { isTvBrowser, setTvSetting, type TvSetting, tvSetting } from '../../remote';
 
 const THEMES: { id: Theme; name: string; colors: [string, string, string] }[] = [
   { id: 'midnight', name: 'Midnight', colors: ['#0b0b0c', '#1b1b1e', '#f4f4f5'] },
@@ -87,6 +89,7 @@ export function AppearanceSettings() {
         <Row label="Reduce motion" note="No rotation or transitions.">
           <Switch label="Reduce motion" checked={preferences.reduceMotion} onChange={reduceMotion => set({ reduceMotion })} />
         </Row>
+        <TvModeRow />
       </Section>
 
       <Section title="Home" aside={<button className="link-button" onClick={() => set({ homeRows: DEFAULT_PREFERENCES.homeRows })}>Reset order</button>}>
@@ -151,5 +154,20 @@ export function PlaybackSettings() {
         <Choice label="Subtitle size" value={preferences.subtitleSize} onChange={subtitleSize => set({ subtitleSize })} options={[{ value: 'small', label: 'S' }, { value: 'medium', label: 'M' }, { value: 'large', label: 'L' }, { value: 'xlarge', label: 'XL' }]} />
       </Row>
     </Section>
+  );
+}
+
+/** TV mode belongs to this device, not the profile: a TV and a phone want different things. */
+function TvModeRow() {
+  const [setting, setSetting] = useState<TvSetting>(tvSetting);
+  const detected = isTvBrowser();
+  return (
+    <Row label="TV mode (this device)" htmlFor="tv-mode" note={`For a remote control: the arrow keys move between items, OK selects and Back goes back. ${detected ? 'This device looks like a TV, so Automatic turns it on.' : "This device doesn't look like a TV, so Automatic leaves it off."}`}>
+      <select id="tv-mode" value={setting} onChange={event => { const next = event.target.value as TvSetting; setTvSetting(next); setSetting(next); }}>
+        <option value="auto">Automatic ({detected ? 'on' : 'off'})</option>
+        <option value="on">On</option>
+        <option value="off">Off</option>
+      </select>
+    </Row>
   );
 }

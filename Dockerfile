@@ -38,6 +38,8 @@ FROM runtime-base AS test
 WORKDIR /app
 COPY --from=build /app/package.json ./
 COPY --from=build /app/server ./server
+# The remote-control navigation test checks web code that has no DOM in it.
+COPY --from=build /app/web/src/remote.ts ./web/src/remote.ts
 RUN npm test && touch /tested
 
 # ---- Final image -----------------------------------------------------------

@@ -1032,3 +1032,22 @@ button.guide-channel:hover { background: var(--surface-3); }
 .channel-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 6px 18px; margin-top: 10px; }
 .channel-list .check { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .scan-note { margin: 0 0 18px; }
+/* ---- TV mode: driven by a remote, seen from across the room ------------------------- */
+
+html.tv { font-size: 18px; }
+html.tv body { cursor: none; }
+html.tv .page { padding-left: 5vw; padding-right: 5vw; }
+html.tv .nav { padding-left: 5vw; padding-right: 5vw; }
+html.tv :focus-visible, html.tv :focus { outline: 3px solid var(--text); outline-offset: 3px; }
+html.tv .poster-card, html.tv .wide-card, html.tv .collection-card, html.tv .album-card { transition: transform 0.15s var(--ease); }
+html.tv .album-card:focus { outline: none; transform: scale(1.06); z-index: 1; }
+html.tv .album-card:focus .cover { outline: 4px solid var(--accent); outline-offset: 0; box-shadow: 0 12px 32px rgba(0, 0, 0, 0.6); }
+html.tv .overview-scrolls:focus { outline: 3px solid var(--text); outline-offset: 6px; }
+html.tv .guide-channel:focus, html.tv .guide button:focus { outline: 3px solid var(--accent); outline-offset: -3px; }
+html.tv .poster-card:focus, html.tv .wide-card:focus, html.tv .collection-card:focus { outline: none; transform: scale(1.06); z-index: 1; }
+html.tv .poster-card:focus .poster, html.tv .wide-card:focus .still, html.tv .collection-card:focus .collection-stack > :last-child { outline: 4px solid var(--accent); outline-offset: 0; box-shadow: 0 12px 32px rgba(0, 0, 0, 0.6); }
+html.tv .wide-card:focus .play-overlay, html.tv .episode-still:focus-within .play-overlay { opacity: 1; }
+html.tv .row-scroll { padding-top: 10px; padding-bottom: 18px; scroll-padding: 0 5vw; }
+html.tv .row-scroll, html.tv .guide, html.tv * { scrollbar-width: none; }
+html.tv .player .icon-button:focus { background: rgba(255, 255, 255, 0.2); outline: 3px solid #fff; }
+html.tv[data-motion='reduce'] .poster-card:focus, html.tv[data-motion='reduce'] .wide-card:focus, html.tv[data-motion='reduce'] .collection-card:focus, html.tv[data-motion='reduce'] .album-card:focus { transform: none; }
