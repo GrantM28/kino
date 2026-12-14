@@ -10,6 +10,7 @@ import { PosterCard, Row } from '../components/Cards';
 import { Icon } from '../components/Icon';
 import { MediaInfoDialog } from '../components/MediaInfo';
 import { ImagesEditor, MetadataEditor, SubtitlesDialog, type TitleAction, TitleMenu } from '../components/TitleMenu';
+import { TabStrip } from '../components/TabStrip';
 import { usePreferences } from '../prefs';
 import { Link } from '../router';
 
@@ -272,13 +273,13 @@ export function DetailPage({ id, user }: { id: number; user: User }) {
 
       {item.kind === 'show' && season !== null && (
         <section className="episodes">
-          <div className="tabs" role="tablist">
+          <TabStrip label="seasons" selected={season}>
             {[...seasons.keys()].map(number => (
               <button key={number} role="tab" aria-selected={number === season} className={number === season ? 'tab active' : 'tab'} onClick={() => setSeason(number)}>
                 {number === 0 ? 'Specials' : `Season ${number}`}
               </button>
             ))}
-          </div>
+          </TabStrip>
           <ol className="episode-list">
             {(seasons.get(season) ?? []).map(episode => {
               const percent = episode.progress && !episode.progress.watched && episode.duration ? (episode.progress.position / episode.duration) * 100 : null;
