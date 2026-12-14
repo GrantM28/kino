@@ -318,7 +318,7 @@ export const EVENT_LABELS: Record<string, string> = {
   password_changed: 'Password changed', password_reset: 'Password reset', user_created: 'User added', user_deleted: 'User deleted',
   user_role_changed: 'Role changed', sessions_revoked: 'Sessions ended', library_added: 'Library added', library_removed: 'Library removed',
   user_access_changed: 'Access changed', profile_switched: 'Switched profile', pin_failed: 'Wrong PIN', pin_set: 'PIN set', pin_removed: 'PIN removed',
-  settings_changed: 'Settings changed',
+  settings_changed: 'Settings changed', playback_stopped: 'Playback stopped', playback_messaged: 'Message sent to a viewer',
 };
 const WARNING_EVENTS = new Set(['login_failed', 'login_blocked', 'two_factor_failed', 'recovery_code_used', 'two_factor_disabled', 'pin_failed']);
 

@@ -382,6 +382,13 @@ export interface Capabilities {
   nativeHls: boolean;
 }
 
+/** What an admin asked of a player, delivered with its next progress report. */
+export interface PlayerCommand {
+  kind: 'stop' | 'message';
+  text: string;
+  from: string;
+}
+
 export interface PlaybackInfo {
   mode: 'direct' | 'hls';
   url: string;
@@ -423,7 +430,24 @@ export interface Dashboard {
     thumbnails: { enabled: boolean; current: number | null; queued: number };
     conversions: number;
   };
-  playing: { username: string; itemId: number; title: string; position: number; duration: number | null; method: 'direct' | 'remux' | 'convert'; quality: string | null; reasons: string[] }[];
+  playing: {
+    /** Null for a player too old to take commands. */
+    player: string | null;
+    username: string;
+    itemId: number;
+    title: string;
+    position: number;
+    duration: number | null;
+    paused: boolean;
+    client: string;
+    address: string;
+    startedAt: number;
+    /** A stop was sent and the player hasn't picked it up yet. */
+    stopping: boolean;
+    method: 'direct' | 'remux' | 'convert';
+    quality: string | null;
+    reasons: string[];
+  }[];
   libraries: {
     id: number;
     name: string;
@@ -720,7 +744,10 @@ export const api = {
   mediaInfo: (id: number) => request<MediaInfo>('GET', `/api/items/${id}/media-info`),
   item: (id: number) => request<ItemDetail>('GET', `/api/items/${id}`),
   search: (query: string) => request<Item[]>('GET', `/api/search?q=${encodeURIComponent(query)}`),
-  saveProgress: (id: number, position: number, duration: number | null) => request<{ ok: true }>('PUT', `/api/items/${id}/progress`, { position, duration }),
+  saveProgress: (id: number, position: number, duration: number | null, player?: { player: string; paused: boolean; stream: string | null }) =>
+    request<{ ok: true; command?: PlayerCommand | null }>('PUT', `/api/items/${id}/progress`, { position, duration, ...player }),
+  /** Stops someone's playback, or shows them a message; admins only. */
+  controlPlayer: (player: string, action: 'stop' | 'message', text: string) => request<{ ok: true }>('POST', `/api/admin/playing/${encodeURIComponent(player)}`, { action, text }),
   setWatched: (id: number, watched: boolean) => request<{ ok: true }>('PUT', `/api/items/${id}/watched`, { watched }),
   playback: (id: number, capabilities: Capabilities, quality: Quality, audio: number | null) => request<PlaybackInfo>('POST', `/api/items/${id}/playback`, { capabilities, quality, audio }),
   collections: () => request<Collection[]>('GET', '/api/collections'),

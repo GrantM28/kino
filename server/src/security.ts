@@ -120,7 +120,7 @@ export type SecurityEventType =
   | 'setup' | 'metadata_edited' | 'login' | 'login_failed' | 'login_blocked' | 'logout' | 'two_factor_failed' | 'two_factor_enabled' | 'two_factor_disabled'
   | 'recovery_code_used' | 'password_changed' | 'password_reset' | 'user_created' | 'user_deleted' | 'user_role_changed'
   | 'sessions_revoked' | 'library_added' | 'library_removed' | 'user_access_changed'
-  | 'profile_switched' | 'pin_failed' | 'pin_set' | 'pin_removed' | 'settings_changed';
+  | 'profile_switched' | 'pin_failed' | 'pin_set' | 'pin_removed' | 'settings_changed' | 'playback_stopped' | 'playback_messaged';
 
 export interface SecurityEvent {
   id: number;

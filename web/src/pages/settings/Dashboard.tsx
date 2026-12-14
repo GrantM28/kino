@@ -3,7 +3,7 @@
  * lookups, intro detection, thumbnails, conversions), who is watching, and
  * how each library is doing. Refreshes every two seconds while open.
  */
-import { useEffect, useRef, useState } from 'react';
+import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { api, clock, type Dashboard, type LibraryKind, type LibraryTask } from '../../api';
 import { Icon } from '../../components/Icon';
 import { Link } from '../../router';
@@ -117,25 +117,84 @@ function Activity({ data }: { data: Dashboard }) {
   );
 }
 
+type Viewer = Dashboard['playing'][number];
+
 function NowPlaying({ data }: { data: Dashboard }) {
   return (
     <Card title="Now playing" icon="play" aside={<span className="muted small">{data.playing.length ? `${data.playing.length} watching` : ''}</span>}>
       {!data.playing.length && <p className="muted">Nobody is watching.</p>}
-      <ul className="dash-list">
-        {data.playing.map(session => (
-          <li key={`${session.username}-${session.itemId}`}>
-            <div className="dash-list-main">
-              <Link to={`/item/${session.itemId}`}><strong>{session.title}</strong></Link>
-              <span className="muted small">{session.username} · {clock(session.position)}{session.duration ? ` / ${clock(session.duration)}` : ''}</span>
-              {session.duration ? <Progress done={session.position} total={session.duration} /> : null}
-            </div>
-            <span className={`pill ${session.method === 'direct' ? 'good' : ''}`} title={session.reasons.join('; ')}>
-              {session.method === 'direct' ? 'Direct play' : session.method === 'remux' ? 'Remuxing' : `Converting${session.quality ? ` · ${session.quality}` : ''}`}
-            </span>
-          </li>
-        ))}
+      <ul className="dash-list now-playing">
+        {data.playing.map(viewer => <ViewerRow key={viewer.player ?? `${viewer.username}-${viewer.itemId}`} viewer={viewer} />)}
       </ul>
     </Card>
+  );
+}
+
+/** One player in Now playing: what, who, where from, how it's streaming, and an admin's stop and message. */
+function ViewerRow({ viewer }: { viewer: Viewer }) {
+  const [action, setAction] = useState<'stop' | 'message' | null>(null);
+  const [text, setText] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState('');
+  const send = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!viewer.player || !action) return;
+    setBusy(true);
+    setResult('');
+    try {
+      await api.controlPlayer(viewer.player, action, text);
+      setResult(action === 'stop' ? 'Stopping: it ends within 10 seconds.' : 'Sent: it shows within 10 seconds.');
+      setAction(null);
+      setText('');
+    } catch (caught) {
+      setResult((caught as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const tooOld = 'That device runs an older Kino page. Reloading it there lets you control it.';
+  return (
+    <li>
+      <div className="dash-list-main">
+        <Link to={`/item/${viewer.itemId}`}><strong>{viewer.title}</strong></Link>
+        <span className="muted small">{viewer.username} · {viewer.client} · {viewer.address}</span>
+        <span className="muted small">
+          {viewer.stopping ? 'Stopping…' : viewer.paused ? 'Paused' : 'Playing'} · {clock(viewer.position)}{viewer.duration ? ` / ${clock(viewer.duration)}` : ''}
+        </span>
+        {viewer.duration ? <Progress done={viewer.position} total={viewer.duration} /> : null}
+        {action && (
+          <form className="viewer-form" onSubmit={event => void send(event)}>
+            <input
+              value={text}
+              onChange={event => setText(event.target.value)}
+              maxLength={300}
+              placeholder={action === 'stop' ? `Why, for ${viewer.username} (optional)` : `Message to ${viewer.username}`}
+              aria-label={action === 'stop' ? 'Reason for stopping' : 'Message'}
+              autoFocus
+              required={action === 'message'}
+            />
+            <button type="submit" className={action === 'stop' ? 'danger' : 'primary'} disabled={busy}>{action === 'stop' ? 'Stop playback' : 'Send'}</button>
+            <button type="button" onClick={() => { setAction(null); setText(''); }}>Cancel</button>
+          </form>
+        )}
+        {result && <span className="small muted" role="status">{result}</span>}
+      </div>
+      <div className="viewer-side">
+        <span className={`pill ${viewer.method === 'direct' ? 'good' : ''}`} title={viewer.reasons.join('; ')}>
+          {viewer.method === 'direct' ? 'Direct play' : viewer.method === 'remux' ? 'Remuxing' : `Converting${viewer.quality ? ` · ${viewer.quality}` : ''}`}
+        </span>
+        {!action && (
+          <div className="viewer-actions">
+            <button className="link-button" disabled={!viewer.player || viewer.stopping} title={viewer.player ? `Show ${viewer.username} a message` : tooOld} onClick={() => { setAction('message'); setResult(''); }}>
+              Message
+            </button>
+            <button className="link-button danger" disabled={!viewer.player || viewer.stopping} title={viewer.player ? `Stop ${viewer.username}'s playback` : tooOld} onClick={() => { setAction('stop'); setResult(''); }}>
+              Stop
+            </button>
+          </div>
+        )}
+      </div>
+    </li>
   );
 }
 
