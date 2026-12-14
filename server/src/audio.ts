@@ -224,8 +224,11 @@ export interface AudioScanOptions {
   onProgress?: (done: number, total: number, current: string | null, phase?: 'scan' | 'covers') => void;
 }
 
-export function scanAudioLibrary(db: Db, library: Library, options: AudioScanOptions): Promise<ScanResult> {
-  return library.kind === 'music' ? scanMusic(db, library, options) : scanAudiobooks(db, library, options);
+export async function scanAudioLibrary(db: Db, library: Library, options: AudioScanOptions): Promise<ScanResult> {
+  const result = await (library.kind === 'music' ? scanMusic(db, library, options) : scanAudiobooks(db, library, options));
+  // The dashboard's "Last scan", as for movies and shows.
+  db.prepare('UPDATE libraries SET last_scan_at = ? WHERE id = ?').run(Date.now(), library.id);
+  return result;
 }
 
 async function requireFolder(folder: string): Promise<void> {
