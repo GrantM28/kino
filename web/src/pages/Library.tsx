@@ -7,7 +7,7 @@
  * The tab lives in the address, so Back and shared links work.
  */
 import { type PointerEvent, useEffect, useMemo, useRef, useState } from 'react';
-import { api, type Discover, type Item, type Library } from '../api';
+import { addedLabel, api, type Discover, type Item, type Library } from '../api';
 import { PosterCard, Row, WideCard } from '../components/Cards';
 import { Link, navigate, usePath } from '../router';
 
@@ -154,7 +154,7 @@ function DiscoverTab({ id }: { id: number }) {
           note={row.note}
           link={row.genre ? { to: `/search?genre=${encodeURIComponent(row.genre)}`, label: 'See all' } : undefined}
         >
-          {row.items.map(item => (row.wide ? <WideCard key={item.id} item={item} /> : <PosterCard key={item.id} item={item} />))}
+          {row.items.map(item => (row.wide ? <WideCard key={item.id} item={item} /> : <PosterCard key={item.id} item={item} sub={row.id === 'recent' ? addedLabel(item) : undefined} />))}
         </Row>
       ))}
       {data.chartsPending && <p className="muted small">Fetching what's trending…</p>}

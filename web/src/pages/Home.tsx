@@ -4,7 +4,7 @@
  * libraries points admins to settings instead.
  */
 import { type ReactElement, useEffect, useMemo, useState } from 'react';
-import { api, type Home, type HomeRow, type Item, type User } from '../api';
+import { addedLabel, api, type Home, type HomeRow, type Item, type User } from '../api';
 import { PosterCard, Row, WideCard } from '../components/Cards';
 import { Icon } from '../components/Icon';
 import { usePreferences } from '../prefs';
@@ -103,8 +103,8 @@ export function HomePage({ user }: { user: User }) {
 
   const rows: Record<HomeRow, ReactElement | null> = {
     continue: home.continueWatching.length ? <Row key="continue" title="Continue watching">{home.continueWatching.map(item => <WideCard key={item.id} item={item} />)}</Row> : null,
-    recentMovies: home.recentMovies.length ? <Row key="recentMovies" title="Recently added movies">{home.recentMovies.map(item => <PosterCard key={item.id} item={item} />)}</Row> : null,
-    recentShows: home.recentShows.length ? <Row key="recentShows" title="Recently updated shows">{home.recentShows.map(item => <PosterCard key={item.id} item={item} />)}</Row> : null,
+    recentMovies: home.recentMovies.length ? <Row key="recentMovies" title="Recently added movies">{home.recentMovies.map(item => <PosterCard key={item.id} item={item} sub={addedLabel(item)} />)}</Row> : null,
+    recentShows: home.recentShows.length ? <Row key="recentShows" title="Recently updated shows">{home.recentShows.map(item => <PosterCard key={item.id} item={item} sub={addedLabel(item)} />)}</Row> : null,
     because: home.because ? (
       <Row key="because" title={`Because you watched ${home.because.basedOn.title}`}>{home.because.items.map(item => <PosterCard key={item.id} item={item} />)}</Row>
     ) : null,

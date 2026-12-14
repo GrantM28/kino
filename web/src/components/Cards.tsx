@@ -18,7 +18,8 @@ function Placeholder({ title }: { title: string }) {
   return <div className="placeholder"><span>{title}</span></div>;
 }
 
-export function PosterCard({ item }: { item: Item }) {
+/** A poster with the title and, under it, the year, or `sub` when given ("Added 3 days ago"). */
+export function PosterCard({ item, sub }: { item: Item; sub?: string }) {
   const percent = progressPercent(item);
   const watched = item.kind === 'show' ? item.unwatched === 0 && (item.episodeCount ?? 0) > 0 : item.progress?.watched;
   return (
@@ -30,7 +31,7 @@ export function PosterCard({ item }: { item: Item }) {
         {percent !== null && <div className="progress"><div style={{ width: `${percent}%` }} /></div>}
       </div>
       <div className="card-title">{item.title}</div>
-      <div className="card-sub">{item.year ?? ''}</div>
+      <div className="card-sub">{sub ?? item.year ?? ''}</div>
     </Link>
   );
 }
