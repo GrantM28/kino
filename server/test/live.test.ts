@@ -244,9 +244,12 @@ test('a channel streams to HLS and a recording is written', { skip: !hasFfmpeg &
 
     // A recording needs the tuner: the live stream gives way.
     const id = live.schedule(news.id, news.now!.start, 1);
-    db.prepare('UPDATE recordings SET end = ? WHERE id = ?').run(Date.now() - 115_000, id);
     await live.runSchedule();
     assert.equal(live.streamFile(watching.sessionId, 'live.m3u8'), null, 'the live stream was stopped for the recording');
+    assert.equal(live.recordings().find(recording => recording.id === id)?.status, 'recording');
+    // Stopped early, it keeps what it has.
+    await new Promise(resolve => setTimeout(resolve, 3000));
+    if (live.recordings().find(recording => recording.id === id)?.status === 'recording') live.removeRecording(id);
     for (let tries = 0; tries < 80 && live.recordings().find(recording => recording.id === id)?.status === 'recording'; tries++) await new Promise(resolve => setTimeout(resolve, 250));
     const done = live.recordings().find(recording => recording.id === id)!;
     assert.equal(done.status, 'done', done.error ?? '');
