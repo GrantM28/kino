@@ -51,6 +51,32 @@ jobs:
         with:
           distribution: temurin
           java-version: "21"
+          cache: gradle
+          cache-dependency-path: |
+            apps/tv/android/**/*.gradle*
+            apps/tv/android/gradle/wrapper/gradle-wrapper.properties
+            apps/tv/package-lock.json
+      - name: Fetch Maven Central packages from Google's mirror
+        # Maven Central answers GitHub's runners with "429 Too Many Requests" at busy times.
+        run: |
+          mkdir -p ~/.gradle/init.d
+          cat > ~/.gradle/init.d/maven-mirror.gradle <<'GRADLE'
+          def mirror = 'https://maven-central.storage-download.googleapis.com/maven2/'
+          def useMirror = { RepositoryHandler repositories ->
+            repositories.withType(MavenArtifactRepository).configureEach { repository ->
+              if (repository.url.toString().startsWith('https://repo.maven.apache.org/')) repository.url = mirror
+            }
+          }
+          beforeSettings { settings ->
+            useMirror(settings.pluginManagement.repositories)
+            useMirror(settings.dependencyResolutionManagement.repositories)
+            settings.buildscript { useMirror(repositories) }
+          }
+          allprojects {
+            useMirror(buildscript.repositories)
+            useMirror(repositories)
+          }
+          GRADLE
       - run: npm ci
       - name: Take the release's version
         if: github.event_name == 'release'
