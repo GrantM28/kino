@@ -2,13 +2,14 @@
  * The app's building blocks: buttons, cards, rows of cards, text fields and
  * the loading and error states every screen shares.
  */
-import React, { forwardRef, memo, useCallback, useState } from 'react';
-import { ActivityIndicator, FlatList, Image, StyleSheet, Text, TextInput, View, type TextInputProps } from 'react-native';
+import React, { Children, forwardRef, memo, useCallback, useMemo, useRef, useState, type ReactNode } from 'react';
+import { ActivityIndicator, FlatList, Image, ScrollView, StyleSheet, Text, TextInput, View, type TextInputProps } from 'react-native';
 import { absolute, type Item } from '../api';
 import { accentColor, colors, edge, s, type } from '../theme';
-import { Focusable } from './Focusable';
+import { Focusable, RowFocus } from './Focusable';
+import { Icon, type IconName } from './Icon';
 
-export function Button({ label, onPress, primary, preferred, disabled, icon }: { label: string; onPress: () => void; primary?: boolean; preferred?: boolean; disabled?: boolean; icon?: string }) {
+export function Button({ label, onPress, primary, preferred, disabled, icon }: { label: string; onPress: () => void; primary?: boolean; preferred?: boolean; disabled?: boolean; icon?: IconName }) {
   return (
     <Focusable
       onPress={disabled ? undefined : onPress}
@@ -17,12 +18,69 @@ export function Button({ label, onPress, primary, preferred, disabled, icon }: {
       focusedStyle={{ backgroundColor: colors.text }}
     >
       {focused => (
-        <Text style={[styles.buttonText, focused && { color: colors.background }]}>
-          {icon ? `${icon}  ` : ''}
-          {label}
-        </Text>
+        <View style={styles.buttonInner}>
+          {icon ? <View style={{ marginRight: s(7) }}><Icon name={icon} size={s(14)} color={focused ? colors.background : colors.text} /></View> : null}
+          <Text style={[styles.buttonText, focused && { color: colors.background }]}>{label}</Text>
+        </View>
       )}
     </Focusable>
+  );
+}
+
+/** A round button with just an icon, as in the player; its label shows elsewhere while it's focused. */
+export function IconButton({ icon, onPress, onFocus, preferred, on, size = 40, label }: { icon: IconName; onPress: () => void; onFocus?: () => void; preferred?: boolean; on?: boolean; size?: number; label: string }) {
+  return (
+    <Focusable
+      onPress={onPress}
+      onFocus={onFocus}
+      preferred={preferred}
+      accessibilityLabel={label}
+      style={[styles.iconButton, { width: s(size), height: s(size), borderRadius: s(size / 2) }, on && { borderColor: colors.soft }]}
+      focusedStyle={{ backgroundColor: colors.text, borderColor: colors.text }}
+    >
+      {focused => <Icon name={icon} size={s(size * 0.48)} color={focused ? colors.background : colors.text} />}
+    </Focusable>
+  );
+}
+
+/**
+ * A panel down the right side of the screen, over what's there: menus in the
+ * player and on a title's page. Back closes it (the screen handles that).
+ */
+export function Sheet({ title, children, wide }: { title: string; children: ReactNode; wide?: boolean }) {
+  return (
+    <View style={[styles.sheet, wide && { width: s(400) }]}>
+      <Text style={[type.title, { marginBottom: s(12) }]}>{title}</Text>
+      {children}
+    </View>
+  );
+}
+
+export type Choice = { key: string; label: string; note?: string; icon?: IconName };
+
+/** A list to pick one from, in a Sheet: the current choice is ticked and focused first. */
+export function ChoiceList({ options, chosen, onChoose }: { options: Choice[]; chosen?: string; onChoose: (key: string) => void }) {
+  const first = Math.max(0, options.findIndex(option => option.key === chosen));
+  return (
+    <FlatList
+      data={options}
+      keyExtractor={option => option.key}
+      initialScrollIndex={first > 6 ? first : undefined}
+      getItemLayout={(_, index) => ({ length: s(40), offset: s(40) * index, index })}
+      renderItem={({ item: option, index }) => (
+        <Focusable onPress={() => onChoose(option.key)} preferred={index === first} grow={false} style={styles.choice} focusedStyle={{ backgroundColor: colors.text }}>
+          {focused => (
+            <View style={styles.choiceInner}>
+              <View style={{ width: s(22) }}>
+                {option.key === chosen ? <Icon name="check" size={s(14)} color={focused ? colors.background : accentColor()} /> : option.icon ? <Icon name={option.icon} size={s(14)} color={focused ? colors.background : colors.soft} /> : null}
+              </View>
+              <Text style={[styles.choiceText, focused && { color: colors.background }]} numberOfLines={1}>{option.label}</Text>
+              {option.note ? <Text style={[styles.choiceNote, focused && { color: colors.background }]} numberOfLines={1}>{option.note}</Text> : null}
+            </View>
+          )}
+        </Focusable>
+      )}
+    />
   );
 }
 
@@ -152,6 +210,34 @@ export const Row = memo(function RowView({ title, note, items, wide, onOpen, onF
   );
 });
 
+/**
+ * A vertical list of rows that keeps the focused row whole: when focus moves
+ * to another row, the list scrolls so that row sits at the top. (Android on
+ * its own scrolls only as far as the focused card, which cuts rows in half.)
+ */
+export function RowScroller({ children, bottom = s(40) }: { children: ReactNode; bottom?: number }) {
+  const scroll = useRef<ScrollView>(null);
+  const tops = useRef<number[]>([]);
+  const current = useRef(-1);
+  const slots = Children.toArray(children).filter(Boolean);
+  const focusers = useMemo(() => slots.map((_, index) => () => {
+    if (current.current === index) return;
+    current.current = index;
+    // The first row (or a title's header) scrolls the list back to the very top.
+    const y = index === 0 ? 0 : Math.max(0, (tops.current[index] ?? 0) - s(6));
+    scroll.current?.scrollTo({ y, animated: true });
+  }), [slots.length]); // eslint-disable-line react-hooks/exhaustive-deps
+  return (
+    <ScrollView ref={scroll} style={{ flex: 1 }} contentContainerStyle={{ paddingBottom: bottom }}>
+      {slots.map((child, index) => (
+        <View key={index} onLayout={event => { tops.current[index] = event.nativeEvent.layout.y; }}>
+          <RowFocus.Provider value={focusers[index] ?? (() => {})}>{child}</RowFocus.Provider>
+        </View>
+      ))}
+    </ScrollView>
+  );
+}
+
 export function AvatarBadge({ color, emoji, name, size = 40 }: { color: string; emoji: string | null; name: string; size?: number }) {
   return (
     <View style={{ width: s(size), height: s(size), borderRadius: s(size / 2), backgroundColor: color, alignItems: 'center', justifyContent: 'center' }}>
@@ -171,6 +257,13 @@ const styles = StyleSheet.create({
     borderColor: 'transparent',
   },
   buttonText: { color: colors.text, fontSize: s(13), fontWeight: '700' },
+  buttonInner: { flexDirection: 'row', alignItems: 'center' },
+  iconButton: { alignItems: 'center', justifyContent: 'center', marginRight: s(10), backgroundColor: 'rgba(255,255,255,0.08)', borderWidth: s(1.5), borderColor: 'transparent' },
+  sheet: { position: 'absolute', top: 0, bottom: 0, right: 0, width: s(320), backgroundColor: 'rgba(15,15,17,0.97)', paddingHorizontal: s(20), paddingTop: edge.vertical, paddingBottom: s(16), zIndex: 10, elevation: 10 },
+  choice: { height: s(36), justifyContent: 'center', paddingHorizontal: s(10), borderRadius: s(6), marginBottom: s(4) },
+  choiceInner: { flexDirection: 'row', alignItems: 'center' },
+  choiceText: { color: colors.text, fontSize: s(13), flexShrink: 1 },
+  choiceNote: { color: colors.muted, fontSize: s(11), marginLeft: 'auto', paddingLeft: s(10) },
   fieldBox: { marginBottom: s(14), width: s(420) },
   fieldLabel: { ...type.small, marginBottom: s(5), color: colors.soft },
   field: {

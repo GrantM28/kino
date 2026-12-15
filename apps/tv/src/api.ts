@@ -153,6 +153,54 @@ export interface PlaybackInfo {
   audio: number | null;
 }
 
+/** A file's details, for the ⋯ menu's Media info. */
+export interface MediaInfo {
+  library: string;
+  fileName: string;
+  path: string | null;
+  size: number | null;
+  addedAt: number;
+  container: string | null;
+  duration: number | null;
+  bitrate: number | null;
+  video: { codec: string; profile: string | null; width: number; height: number; bitDepth: number; hdr: boolean } | null;
+  audio: { label: string; codec: string; channels: number; isDefault: boolean }[];
+  subtitles: { label: string; codec: string; kind: 'embedded' | 'file'; playable: boolean }[];
+}
+
+/** A subtitle file found online, from the server's OpenSubtitles search. */
+export interface OnlineSubtitle {
+  fileId: number;
+  language: string;
+  release: string;
+  downloads: number;
+  hearingImpaired: boolean;
+  trusted: boolean;
+  machine: boolean;
+  exactMatch: boolean;
+}
+
+/** Seek-bar previews: sheets of small frames, one every `interval` seconds. */
+export interface TrickplayManifest {
+  interval: number;
+  width: number;
+  height: number;
+  columns: number;
+  rows: number;
+  sheets: number;
+  count: number;
+}
+
+export interface Person {
+  id: number;
+  name: string;
+  photo: string | null;
+  birthDate: string | null;
+  birthplace: string | null;
+  bio: string | null;
+  inLibrary: (Item & { character: string | null })[];
+}
+
 export interface PlayerCommand {
   kind: 'stop' | 'message';
   text: string;
@@ -295,6 +343,17 @@ export const api = {
   saveProgress: (id: number, position: number, duration: number | null, player: { player: string; paused: boolean; stream: string | null }) =>
     request<{ ok: true; command?: PlayerCommand | null }>('PUT', `/api/items/${id}/progress`, { position, duration, ...player }),
   stopTranscode: (sessionId: string) => request<{ ok: true }>('DELETE', `/api/transcode/${sessionId}`),
+
+  mediaInfo: (id: number) => request<MediaInfo>('GET', `/api/items/${id}/media-info`),
+  searchSubtitles: (id: number, language: string) => request<OnlineSubtitle[]>('GET', `/api/items/${id}/subtitles/search?language=${encodeURIComponent(language)}`, undefined, 30000),
+  downloadSubtitles: (id: number, fileId: number, language: string) => request<{ id: number; remaining: number | null }>('POST', `/api/items/${id}/subtitles/download`, { fileId, language }, 30000),
+  person: (id: number) => request<Person>('GET', `/api/people/${id}`),
+  /** The seek previews, or null while the server is still making them (it answers 202). */
+  trickplay: async (id: number): Promise<{ ready: boolean; manifest: TrickplayManifest | null }> => {
+    const response = await fetch(`${base}/api/items/${id}/trickplay`, { headers: { 'User-Agent': CLIENT, Accept: 'application/json' }, credentials: 'include' });
+    if (response.status === 200) return { ready: true, manifest: ((await response.json()) as { manifest: TrickplayManifest }).manifest };
+    return { ready: response.status !== 202, manifest: null };
+  },
 
   liveStatus: () => request<{ available: boolean; channels: number }>('GET', '/api/live'),
   liveChannels: () => request<LiveChannel[]>('GET', '/api/live/channels'),

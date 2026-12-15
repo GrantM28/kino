@@ -3,11 +3,11 @@
  * and TV library, Live TV, and the profile) over the chosen tab.
  */
 import React, { forwardRef, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { FlatList, Image, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { FlatList, Image, StyleSheet, Text, View } from 'react-native';
 import { useBack, useNav } from '../../App';
 import { absolute, api, APP_VERSION, clock, runtime, server, type Discover, type Home, type Item, type Library, type LiveChannel } from '../api';
 import { Focusable } from '../components/Focusable';
-import { AvatarBadge, Button, Fade, Field, ItemCard, Loading, POSTER_WIDTH, Problem, Row } from '../components/ui';
+import { AvatarBadge, Button, Fade, Field, ItemCard, Loading, POSTER_WIDTH, Problem, Row, RowScroller } from '../components/ui';
 import { accentColor, colors, edge, s, type } from '../theme';
 
 type Tab = { kind: 'home' } | { kind: 'search' } | { kind: 'library'; library: Library } | { kind: 'live' } | { kind: 'account' };
@@ -113,10 +113,11 @@ function HomeTab({ active }: { active: boolean }) {
   return (
     <View style={{ flex: 1 }}>
       <Stage first={home.featured?.[0] ?? home.continueWatching[0] ?? home.recentMovies[0] ?? null} connect={connectStage} />
-      <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingBottom: s(40) }}>
-        {rows.map(row => <Row key={row.title} title={row.title} items={row.items} wide={row.wide} onOpen={open} onFocusItem={onFocusItem} />)}
-        {!rows.length ? <Text style={[type.body, { marginLeft: edge.horizontal }]}>Nothing here yet. Add a library in Kino's settings in a browser.</Text> : null}
-      </ScrollView>
+      {rows.length ? (
+        <RowScroller>
+          {rows.map(row => <Row key={row.title} title={row.title} items={row.items} wide={row.wide} onOpen={open} onFocusItem={onFocusItem} />)}
+        </RowScroller>
+      ) : <Text style={[type.body, { marginLeft: edge.horizontal }]}>Nothing here yet. Add a library in Kino's settings in a browser.</Text>}
     </View>
   );
 }
@@ -163,9 +164,12 @@ function Spotlight({ item, short }: { item: Item | null; short?: boolean }) {
   ].filter(Boolean).join('   ');
   return (
     <View style={[styles.spotlight, height]}>
-      {item.logo ? <Image source={{ uri: absolute(item.logo) }} style={styles.logoArt} resizeMode="contain" /> : <Text style={type.hero} numberOfLines={1}>{title}</Text>}
-      <Text style={[type.small, { color: colors.soft, marginTop: s(6) }]}>{facts}</Text>
-      {item.overview ? <Text style={[type.body, { marginTop: s(6), maxWidth: s(480) }]} numberOfLines={3}>{item.overview}</Text> : null}
+      {/* Sized to fit its box (the short one above a library's rows too), so it never spills over what's above it. */}
+      {item.logo
+        ? <Image source={{ uri: absolute(item.logo) }} style={[styles.logoArt, short && { height: s(44), width: s(200) }]} resizeMode="contain" resizeMethod="resize" />
+        : <Text style={[type.hero, short && { fontSize: s(26) }]} numberOfLines={1}>{title}</Text>}
+      <Text style={[type.small, { color: colors.soft, marginTop: s(6) }]} numberOfLines={1}>{facts}</Text>
+      {item.overview ? <Text style={[type.body, { marginTop: s(6), maxWidth: s(480) }]} numberOfLines={short ? 2 : 3}>{item.overview}</Text> : null}
     </View>
   );
 }
@@ -210,10 +214,24 @@ const CELL_HEIGHT = Math.round(POSTER_WIDTH * 1.5) + s(12) + s(22);
 const gridKey = (item: Item) => String(item.id);
 
 const Grid = forwardRef<FlatList<Item>, { items: Item[]; onOpen: (item: Item) => void; right?: number }>(function GridView({ items, onOpen, right = 0 }, ref) {
-  const renderItem = useCallback(({ item }: { item: Item }) => <View style={{ marginBottom: s(12) }}><ItemCard item={item} onOpen={onOpen} /></View>, [onOpen]);
+  const list = useRef<FlatList<Item> | null>(null);
+  const indexOf = useMemo(() => new Map(items.map((item, index) => [item.id, index])), [items]);
+  const currentRow = useRef(-1);
+  // Keeps the focused row of posters whole: scrolls by rows, with the focused one second from the top.
+  const onFocusItem = useCallback((item: Item) => {
+    const row = Math.floor((indexOf.get(item.id) ?? 0) / COLUMNS);
+    if (row === currentRow.current) return;
+    currentRow.current = row;
+    list.current?.scrollToOffset({ offset: Math.max(0, (row - 1) * CELL_HEIGHT), animated: true });
+  }, [indexOf]);
+  const renderItem = useCallback(({ item }: { item: Item }) => <View style={{ marginBottom: s(12) }}><ItemCard item={item} onOpen={onOpen} onFocusItem={onFocusItem} /></View>, [onOpen, onFocusItem]);
   return (
     <FlatList
-      ref={ref}
+      ref={node => {
+        list.current = node;
+        if (typeof ref === 'function') ref(node);
+        else if (ref) ref.current = node;
+      }}
       data={items}
       numColumns={COLUMNS}
       keyExtractor={gridKey}
@@ -326,7 +344,7 @@ function DiscoverView({ library, onGenre }: { library: Library; onGenre: (genre:
   return (
     <View style={{ flex: 1 }}>
       <Stage first={first} connect={connectStage} short />
-      <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingBottom: s(40) }}>
+      <RowScroller>
         {data.rows.map(row => (
           <Row
             key={row.id}
@@ -340,7 +358,7 @@ function DiscoverView({ library, onGenre }: { library: Library; onGenre: (genre:
           />
         ))}
         {data.chartsPending ? <Text style={[type.small, { marginLeft: edge.horizontal }]}>Fetching what's trending…</Text> : null}
-      </ScrollView>
+      </RowScroller>
     </View>
   );
 }
@@ -504,7 +522,7 @@ const styles = StyleSheet.create({
   tabText: { color: colors.muted, fontSize: s(13), fontWeight: '700' },
   avatar: { borderRadius: s(16), borderWidth: s(2), borderColor: 'transparent', padding: s(1) },
   backdrop: { position: 'absolute', top: -s(60), right: 0, width: '68%', height: s(320) },
-  spotlight: { height: s(150), paddingHorizontal: edge.horizontal, justifyContent: 'flex-end', paddingBottom: s(12) },
+  spotlight: { height: s(150), paddingHorizontal: edge.horizontal, justifyContent: 'flex-end', paddingBottom: s(12), overflow: 'hidden' },
   logoArt: { width: s(260), height: s(64), alignSelf: 'flex-start' },
   channel: { flexDirection: 'row', alignItems: 'center', padding: s(10), borderRadius: s(8), marginBottom: s(6), backgroundColor: colors.surface, borderWidth: s(2), borderColor: 'transparent' },
   channelNumber: { color: colors.muted, fontSize: s(14), fontWeight: '700', width: s(44) },

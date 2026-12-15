@@ -17,6 +17,7 @@ import { Loading } from './src/components/ui';
 import { ConnectScreen, OfflineScreen, SetupNeededScreen } from './src/screens/Connect';
 import { LivePlayerScreen } from './src/screens/LivePlayer';
 import { MainScreen } from './src/screens/Main';
+import { PersonScreen } from './src/screens/Person';
 import { PlayerScreen } from './src/screens/Player';
 import { ProfilesScreen, SignInScreen } from './src/screens/SignIn';
 import { TitleScreen } from './src/screens/Title';
@@ -27,6 +28,7 @@ const SERVER_KEY = 'kino.server';
 export type Route =
   | { name: 'main' }
   | { name: 'title'; id: number }
+  | { name: 'person'; id: number }
   | { name: 'player'; id: number; start: number }
   | { name: 'livePlayer'; channel: LiveChannel; channels: LiveChannel[] };
 
@@ -242,6 +244,8 @@ function RouteView({ route, active }: { route: Route; active: boolean }) {
       return <MainScreen active={active} />;
     case 'title':
       return <TitleScreen id={route.id} active={active} />;
+    case 'person':
+      return <PersonScreen id={route.id} />;
     case 'player':
       return <PlayerScreen id={route.id} start={route.start} />;
     case 'livePlayer':
