@@ -379,9 +379,16 @@ export function LivePlayer({ channelId, recordingId }: { channelId?: number; rec
         } else {
           const { default: HlsClass } = await import('hls.js');
           if (cancelled) return;
-          const instance = new HlsClass({ liveSyncDurationCount: 3, backBufferLength: 30, xhrSetup: xhr => { xhr.withCredentials = true; } });
+          // Sit four 2-second segments behind the newest, so a late one from the tuner doesn't stall playback.
+          const instance = new HlsClass({ liveSyncDurationCount: 4, liveMaxLatencyDurationCount: 12, lowLatencyMode: false, backBufferLength: 30, xhrSetup: xhr => { xhr.withCredentials = true; } });
+          // A hiccup from the tuner shouldn't end playback: try to pick up again once before giving up.
+          let recovered = 0;
+          instance.on(HlsClass.Events.FRAG_BUFFERED, () => { recovered = 0; });
           instance.on(HlsClass.Events.ERROR, (_event, data) => {
-            if (data.fatal) setError(`Playback stopped: ${data.details}.`);
+            if (!data.fatal) return;
+            if (recovered++ < 2 && data.type === HlsClass.ErrorTypes.MEDIA_ERROR) instance.recoverMediaError();
+            else if (recovered <= 2 && data.type === HlsClass.ErrorTypes.NETWORK_ERROR) instance.startLoad();
+            else setError(`Playback stopped: ${data.details}.`);
           });
           instance.loadSource(session.playlist);
           instance.attachMedia(element);

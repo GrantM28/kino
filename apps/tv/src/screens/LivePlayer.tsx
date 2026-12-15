@@ -17,6 +17,18 @@ function time(ms: number): string {
   return `${date.getHours()}:${String(date.getMinutes()).padStart(2, '0')}`;
 }
 
+/**
+ * Sit 8 seconds behind the newest picture, so a late segment from the tuner
+ * doesn't stall playback, and start once 4 seconds are loaded.
+ */
+const LIVE_BUFFER = {
+  minBufferMs: 8000,
+  maxBufferMs: 30000,
+  bufferForPlaybackMs: 4000,
+  bufferForPlaybackAfterRebufferMs: 6000,
+  live: { targetOffsetMs: 8000, minOffsetMs: 6000, maxOffsetMs: 20000, minPlaybackSpeed: 1, maxPlaybackSpeed: 1 },
+};
+
 export function LivePlayerScreen({ channel: first, channels }: { channel: LiveChannel; channels: LiveChannel[] }) {
   const nav = useNav();
   const [channel, setChannel] = useState(first);
@@ -99,9 +111,11 @@ export function LivePlayerScreen({ channel: first, channels }: { channel: LiveCh
     <View style={styles.screen}>
       {stream ? (
         <Video
-          source={{ uri: absolute(stream.playlist), type: 'm3u8' }}
+          source={{ uri: absolute(stream.playlist), type: 'm3u8', bufferConfig: LIVE_BUFFER }}
           style={StyleSheet.absoluteFill}
           resizeMode="contain"
+          // The player draws its own red LIVE badge on live streams; the channel banner already says what's on.
+          controlsStyles={{ hideLiveBadge: true }}
           preventsDisplaySleepDuringVideoPlayback
           onLoad={() => setBuffering(false)}
           onProgress={() => setBuffering(false)}

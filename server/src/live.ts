@@ -30,7 +30,13 @@ import {
 } from './live-sources.ts';
 import { encoderArgs, emptyFolder, type Transcoder } from './transcode.ts';
 
-const LIVE_SEGMENT_SECONDS = 4;
+/** Short segments let a player start, and keep a cushion behind the live edge, sooner. */
+const LIVE_SEGMENT_SECONDS = 2;
+/**
+ * Segments a stream has before players are told to start: a player sits a
+ * few segments behind the newest, so starting with fewer only stalls at once.
+ */
+const READY_SEGMENTS = 3;
 /** A stream nobody has fetched for this long is stopped. */
 const IDLE_MS = 45_000;
 const START_TIMEOUT_MS = 30_000;
@@ -517,13 +523,16 @@ export class LiveTv {
     return session;
   }
 
-  /** Waits for a stream's playlist to have its first segment. */
+  /** Waits for a stream's playlist to have enough segments to play without stalling. */
   private async ready(session: StreamSession): Promise<void> {
     const playlist = path.join(session.dir, 'live.m3u8');
     const deadline = Date.now() + START_TIMEOUT_MS;
     while (Date.now() < deadline) {
-      if (fs.existsSync(playlist) && fs.readFileSync(playlist, 'utf8').includes('.ts')) return;
+      const segments = fs.existsSync(playlist) ? segmentCount(fs.readFileSync(playlist, 'utf8')) : 0;
+      if (segments >= READY_SEGMENTS) return;
       if (session.exited) {
+        // A short recording can finish with fewer segments than a live stream waits for.
+        if (segments > 0 && !session.error.trim()) return;
         this.endSession(session);
         const reason = session.error.trim().split('\n').at(-1) ?? '';
         throw new LiveTvError(502, `The channel didn't start${reason ? `: ${reason}` : '.'}`);
@@ -718,12 +727,20 @@ function protocols(network: boolean): string {
   return network ? 'http,https,tcp,tls,crypto,udp,rtp,rtsp,rtmp' : 'file,crypto';
 }
 
+/** How many segments an HLS playlist lists. */
+export function segmentCount(playlist: string): number {
+  return playlist.split('\n').filter(line => line.trim().endsWith('.ts')).length;
+}
+
 /** ffmpeg for a live channel (or a recording played back): H.264 and AAC in HLS, deinterlaced and at most 1080p. */
 export function liveArgs(options: { encoder: Parameters<typeof encoderArgs>[0]; renderDevice: string; input: string; dir: string; live: boolean }): string[] {
   const { input, video } = encoderArgs(options.encoder, { height: 1080, videoBitrate: 8_000_000 }, options.renderDevice, 1080);
   const filters = video.indexOf('-vf');
   // Broadcast TV is mostly interlaced; yadif only touches frames marked so. Never upscale a 720p channel.
   video[filters + 1] = `yadif=deint=interlaced,${video[filters + 1]!.replace('scale=-2:1080', "scale=-2:'min(1080,ih)'")}`;
+  // A live channel has to be converted as fast as it arrives, so the CPU encoder gets a lighter preset than for files.
+  const preset = video.indexOf('-preset');
+  if (options.live && video.includes('libx264') && preset >= 0) video[preset + 1] = 'superfast';
   const network = /^(https?|rtmp|rtsp|udp|rtp):\/\//i.test(options.input);
   const http = /^https?:\/\//i.test(options.input);
   return [
@@ -735,11 +752,12 @@ export function liveArgs(options: { encoder: Parameters<typeof encoderArgs>[0]; 
     '-i', options.input,
     '-map', '0:v:0?', '-map', '0:a:0?',
     ...video, '-force_key_frames', `expr:gte(t,n_forced*${LIVE_SEGMENT_SECONDS})`,
-    '-c:a', 'aac', '-ac', '2', '-b:a', '192k',
-    '-sn', '-dn', '-map_metadata', '-1',
+    // Broadcasts skip and jump in time; resampling to the clock keeps the sound in step instead of stalling the player.
+    '-c:a', 'aac', '-ac', '2', '-b:a', '192k', '-af', 'aresample=async=1:first_pts=0',
+    '-sn', '-dn', '-map_metadata', '-1', '-max_muxing_queue_size', '2048',
     '-f', 'hls', '-hls_time', String(LIVE_SEGMENT_SECONDS),
     ...(options.live
-      ? ['-hls_list_size', '15', '-hls_flags', 'delete_segments+independent_segments+temp_file+omit_endlist']
+      ? ['-hls_list_size', '20', '-hls_flags', 'delete_segments+independent_segments+temp_file+omit_endlist']
       : ['-hls_list_size', '0', '-hls_playlist_type', 'event', '-hls_flags', 'independent_segments+temp_file']),
     '-hls_segment_type', 'mpegts',
     '-hls_segment_filename', path.join(options.dir, 'seg%d.ts'),
