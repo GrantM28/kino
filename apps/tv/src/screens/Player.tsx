@@ -14,7 +14,8 @@
  * admin's message or stop.
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Image, ScrollView, StyleSheet, Text, useTVEventHandler, View } from 'react-native';
+import { Image, StyleSheet, Text, useTVEventHandler, View } from 'react-native';
+import { ScrollView } from '../components/Scroll';
 import Video, { SelectedTrackType, TextTrackType, type OnLoadData, type VideoRef } from 'react-native-video';
 import { useBack, useNav } from '../../App';
 import { absolute, api, clock, episodeCode, newPlayerId, type Item, type ItemDetail, type PlaybackInfo, type PlayerCommand, type Quality, type TrickplayManifest } from '../api';

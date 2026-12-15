@@ -3,7 +3,8 @@
  * and TV library, Live TV, and the profile) over the chosen tab.
  */
 import React, { forwardRef, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { FlatList, Image, StyleSheet, Text, View } from 'react-native';
+import { Image, StyleSheet, Text, View } from 'react-native';
+import { FlatList } from '../components/Scroll';
 import { useBack, useNav } from '../../App';
 import { absolute, api, clock, runtime, type Discover, type Home, type Item, type Library, type LiveChannel } from '../api';
 import { Focusable } from '../components/Focusable';
