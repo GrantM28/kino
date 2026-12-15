@@ -68,6 +68,13 @@ jobs:
             }
           }
           beforeSettings { settings ->
+            // The plugin portal sends library downloads on to Maven Central, so the settings plugins look
+            // in the mirror first. Naming any repository drops the default portal, so it's named too.
+            settings.pluginManagement.repositories {
+              maven { url = mirror; name = 'MavenCentralMirror' }
+              google()
+              gradlePluginPortal()
+            }
             useMirror(settings.pluginManagement.repositories)
             useMirror(settings.dependencyResolutionManagement.repositories)
           }

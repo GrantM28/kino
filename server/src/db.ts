@@ -444,6 +444,11 @@ const MIGRATIONS: string[] = [
   ALTER TABLE albums ADD COLUMN edits TEXT;
   ALTER TABLE books ADD COLUMN edits TEXT;
   `,
+  // 21: indexes for the questions asked most: is anyone watching (asked by background work every few seconds), and what's new.
+  `
+  CREATE INDEX progress_updated ON progress(updated_at);
+  CREATE INDEX items_added ON items(kind, added_at);
+  `,
 ];
 
 
@@ -453,6 +458,9 @@ export function openDatabase(dataDir: string): Db {
   fs.mkdirSync(dataDir, { recursive: true });
   const db = new DatabaseSync(path.join(dataDir, 'kino.db'));
   db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;');
+  // With WAL, NORMAL still never corrupts the database and skips a disk flush on every write; a bigger
+  // page cache and memory-mapped reads keep a large library's pages in memory.
+  db.exec('PRAGMA synchronous = NORMAL; PRAGMA cache_size = -32000; PRAGMA temp_store = MEMORY; PRAGMA mmap_size = 268435456;');
   migrate(db);
   return db;
 }

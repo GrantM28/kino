@@ -185,6 +185,11 @@ const itemKey = (item: Item) => String(item.id);
 
 export const Row = memo(function RowView({ title, note, items, wide, onOpen, onFocusItem, more }: { title: string; note?: string; items: Item[]; wide?: boolean; onOpen: (item: Item) => void; onFocusItem?: (item: Item) => void; more?: { label: string; onPress: () => void } }) {
   const renderItem = useCallback(({ item }: { item: Item }) => <ItemCard item={item} wide={wide} onOpen={onOpen} onFocusItem={onFocusItem} />, [wide, onOpen, onFocusItem]);
+  // Every card in a row is the same width, so the list never has to measure one to know where it goes.
+  const getItemLayout = useCallback((_: unknown, index: number) => {
+    const length = (wide ? WIDE_WIDTH : POSTER_WIDTH) + s(14);
+    return { length, offset: edge.horizontal + length * index, index };
+  }, [wide]);
   if (!items.length) return null;
   return (
     <View style={{ marginBottom: s(18) }}>
@@ -195,6 +200,7 @@ export const Row = memo(function RowView({ title, note, items, wide, onOpen, onF
         data={items}
         keyExtractor={itemKey}
         renderItem={renderItem}
+        getItemLayout={getItemLayout}
         contentContainerStyle={{ paddingHorizontal: edge.horizontal, paddingVertical: s(8) }}
         showsHorizontalScrollIndicator={false}
         initialNumToRender={8}

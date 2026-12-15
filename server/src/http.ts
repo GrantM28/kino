@@ -1,6 +1,7 @@
 /**
  * Small HTTP helpers over `node:http`: a pattern router, JSON in and out,
  * cookies, and file serving with byte ranges (which video seeking needs).
+ * JSON and the web app's text files are compressed for clients that accept it.
  *
  * Kept dependency-free on purpose; if routing grows complex this is the one
  * place to swap in a framework.
@@ -8,6 +9,7 @@
 import fs from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import path from 'node:path';
+import zlib from 'node:zlib';
 
 export class HttpError extends Error {
   status: number;
@@ -55,9 +57,36 @@ export class Router {
   }
 }
 
+/** Below this, compressing saves less than it costs. */
+const COMPRESS_MIN_BYTES = 1024;
+
+/** The best encoding the client accepts: brotli, then gzip, or none. */
+export function acceptedEncoding(req: IncomingMessage | undefined): 'br' | 'gzip' | null {
+  const header = String(req?.headers['accept-encoding'] ?? '').toLowerCase();
+  const accepts = (name: string) => header.split(',').some(part => {
+    const [token, ...params] = part.trim().split(';');
+    return token === name && !params.some(param => /^\s*q=0(\.0*)?\s*$/.test(param));
+  });
+  return accepts('br') ? 'br' : accepts('gzip') ? 'gzip' : null;
+}
+
+/** Compresses with settings quick enough to run on every response. */
+function compress(body: Buffer, encoding: 'br' | 'gzip'): Buffer {
+  return encoding === 'br'
+    ? zlib.brotliCompressSync(body, { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 4, [zlib.constants.BROTLI_PARAM_SIZE_HINT]: body.length } })
+    : zlib.gzipSync(body, { level: 6 });
+}
+
 export function sendJson(res: ServerResponse, status: number, data: unknown): void {
-  const body = JSON.stringify(data);
-  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Content-Length': Buffer.byteLength(body), 'Cache-Control': 'no-store' });
+  let body: Buffer = Buffer.from(JSON.stringify(data));
+  const headers: Record<string, string | number> = { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', Vary: 'Accept-Encoding' };
+  const encoding = body.length >= COMPRESS_MIN_BYTES ? acceptedEncoding(res.req) : null;
+  if (encoding) {
+    body = compress(body, encoding);
+    headers['Content-Encoding'] = encoding;
+  }
+  headers['Content-Length'] = body.length;
+  res.writeHead(status, headers);
   res.end(body);
 }
 
@@ -103,6 +132,43 @@ const MIME: Record<string, string> = {
 
 export const mimeType = (file: string): string => MIME[path.extname(file).toLowerCase()] ?? 'application/octet-stream';
 
+/** Text files worth compressing: the web app's scripts, styles and pages, and subtitles. */
+const COMPRESSIBLE = new Set(['.html', '.js', '.css', '.svg', '.json', '.webmanifest', '.vtt']);
+const COMPRESSED_CACHE_BYTES = 32 << 20;
+const MAX_COMPRESSED_FILE_BYTES = 8 << 20;
+/** Compressed copies of files, kept while the file is unchanged, so each is compressed once. */
+const compressedCache = new Map<string, Buffer>();
+let compressedCacheBytes = 0;
+
+function compressedFile(file: string, stat: fs.Stats, encoding: 'br' | 'gzip'): Buffer {
+  const key = `${encoding}:${stat.mtimeMs}:${stat.size}:${file}`;
+  const cached = compressedCache.get(key);
+  if (cached) {
+    // Most recently used goes last; the oldest are dropped first.
+    compressedCache.delete(key);
+    compressedCache.set(key, cached);
+    return cached;
+  }
+  const body = compress(fs.readFileSync(file), encoding);
+  compressedCache.set(key, body);
+  compressedCacheBytes += body.length;
+  for (const [oldKey, old] of compressedCache) {
+    if (compressedCacheBytes <= COMPRESSED_CACHE_BYTES) break;
+    compressedCache.delete(oldKey);
+    compressedCacheBytes -= old.length;
+  }
+  return body;
+}
+
+/** Whether the client's copy, from `If-Modified-Since`, is still current. */
+function notModified(req: IncomingMessage, stat: fs.Stats): boolean {
+  const since = req.headers['if-modified-since'];
+  if (!since || req.headers.range) return false;
+  const time = Date.parse(since);
+  // Last-Modified has whole seconds.
+  return !Number.isNaN(time) && Math.floor(stat.mtimeMs / 1000) * 1000 <= time;
+}
+
 /**
  * Sends a file, honoring a single `Range: bytes=start-end` request.
  * Browsers fetch video this way to seek without downloading the whole file.
@@ -121,7 +187,22 @@ export async function sendFile(req: IncomingMessage, res: ServerResponse, file: 
     'Cache-Control': cacheControl,
     'Last-Modified': stat.mtime.toUTCString(),
   };
+  if (notModified(req, stat) && !/no-store/.test(cacheControl)) {
+    res.writeHead(304, { 'Cache-Control': cacheControl, 'Last-Modified': headers['Last-Modified'] as string }).end();
+    return;
+  }
   const range = req.headers.range;
+  const extension = path.extname(file).toLowerCase();
+  if (!range && COMPRESSIBLE.has(extension) && stat.size >= COMPRESS_MIN_BYTES && stat.size <= MAX_COMPRESSED_FILE_BYTES) {
+    const encoding = acceptedEncoding(req);
+    if (encoding) {
+      const body = compressedFile(file, stat, encoding);
+      delete headers['Accept-Ranges'];
+      res.writeHead(200, { ...headers, 'Content-Encoding': encoding, 'Content-Length': body.length, Vary: 'Accept-Encoding' });
+      res.end(req.method === 'HEAD' ? undefined : body);
+      return;
+    }
+  }
   let start = 0;
   let end = stat.size - 1;
   let status = 200;

@@ -74,6 +74,7 @@ export interface Item {
   rating: number | null;
   contentRating: string | null;
   inList: boolean;
+  favorite?: boolean;
   logo?: string | null;
   unwatched?: number;
   addedAt?: number;
@@ -355,6 +356,7 @@ export const api = {
   item: (id: number) => request<ItemDetail>('GET', `/api/items/${id}`),
   search: (query: string) => request<Item[]>('GET', `/api/search?q=${encodeURIComponent(query)}`),
   setInList: (id: number, inList: boolean) => request<{ inList: boolean }>('PUT', `/api/items/${id}/list`, { inList }),
+  setFavorite: (id: number, favorite: boolean) => request<{ favorite: boolean }>('PUT', `/api/items/${id}/favorite`, { favorite }),
   setWatched: (id: number, watched: boolean) => request<{ ok: true }>('PUT', `/api/items/${id}/watched`, { watched }),
 
   playback: (id: number, capabilities: Capabilities, quality: Quality, audio: number | null) =>
