@@ -3,7 +3,8 @@
  * username and password (and a two-factor code when the account has one).
  */
 import React, { useEffect, useState } from 'react';
-import { FlatList, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
+import { FlatList } from '../components/Scroll';
 import { api, type Profile } from '../api';
 import { Focusable } from '../components/Focusable';
 import { AvatarBadge, Button, Field, Loading, Problem } from '../components/ui';

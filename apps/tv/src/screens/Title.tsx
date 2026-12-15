@@ -3,7 +3,8 @@
  * then a show's seasons and episodes and titles like it.
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { FlatList, Image, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Image, StyleSheet, Text, View } from 'react-native';
+import { FlatList, ScrollView } from '../components/Scroll';
 import { useBack, useNav } from '../../App';
 import { absolute, api, clock, episodeCode, runtime, type Item, type ItemDetail, type MediaInfo, type OnlineSubtitle } from '../api';
 import { Focusable } from '../components/Focusable';
