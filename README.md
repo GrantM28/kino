@@ -33,20 +33,20 @@ Point Kino at your folders and it:
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/images/screenshots/movie.png" alt="A movie page with cast and recommendations"><br><sub><b>Title pages:</b> cast with photos, details, and more like this</sub></td>
+    <td width="50%"><img src="docs/images/screenshots/movie.png" alt="A movie page with cast and recommendations"><br><sub><b>Title pages:</b> cast with photos, details, the trailer, and more like this</sub></td>
     <td width="50%"><img src="docs/images/screenshots/person.png" alt="An actor's page"><br><sub><b>People:</b> age, birthplace, a short bio, and their other work</sub></td>
   </tr>
   <tr>
-    <td><img src="docs/images/screenshots/library.png" alt="A movie library"><br><sub><b>Libraries:</b> sort, filter unwatched, three poster sizes</sub></td>
+    <td><img src="docs/images/screenshots/library.png" alt="A movie library's Discover tab"><br><sub><b>Libraries:</b> Discover rows (recommended, trending, your genres) and an A–Z All titles grid</sub></td>
     <td><img src="docs/images/screenshots/settings.png" alt="Appearance settings"><br><sub><b>Make it yours:</b> four themes, any accent color, your own home rows</sub></td>
   </tr>
   <tr>
     <td><img src="docs/images/screenshots/security.png" alt="Account security settings"><br><sub><b>Secure by default:</b> two-step sign-in, sessions, security log</sub></td>
-    <td align="center"><img src="docs/images/screenshots/phone.png" alt="Kino on a phone" width="260"><br><sub><b>Installable app</b> on phones and desktops</sub></td>
+    <td align="center"><img src="docs/images/screenshots/phone.png" alt="A title page on a phone" width="260"><br><sub><b>Installable app</b> on phones and desktops</sub></td>
   </tr>
 </table>
 
-<sub>Screenshots show public-domain and Creative Commons films.</sub>
+<sub>Screenshots are from a real Kino server. The settings pages are from a fresh test server.</sub>
 
 ## Features
 
@@ -58,8 +58,8 @@ Point Kino at your folders and it:
   - a seek bar showing the buffer, with a thumbnail of the frame under the pointer (made the first time a title is played)
   - menus for quality, audio language and subtitles
   - picture-in-picture and keyboard shortcuts
-- **On the TV:** the [Android TV app](apps/android-tv/README.md) opens Kino full screen with a remote: the arrows move, OK selects, and Back goes back. A TV's own browser gets the same TV mode, and so does any device where it's turned on in Settings.
   - an up-next countdown between episodes, starting when the credits roll
+- **On the TV:** the [Android TV app](apps/android-tv/README.md) opens Kino full screen with a remote: the arrows move, OK selects, and Back goes back. A TV's own browser gets the same TV mode, and so does any device where it's turned on in Settings.
 - **Skip intro:** after each scan, Kino listens to the episodes of each season and finds the theme they share near the start (the intro) and near the end (the credits). The player then shows **Skip intro** while it plays, or skips it by itself if you turn that on in **Settings → Playback**. Episodes that share nothing, and movies, simply get no button.
 - **Watch together:** start a room from the player and send its link to people on your server. Play, pause, skipping and the next episode stay in step for everyone, with a chat beside the video. Each person watches on their own account, so parental limits and library access still apply.
 - **Subtitles:** `.srt` and `.vtt` files beside your videos, plus text subtitles inside MKV/MP4 files. They turn on automatically in your preferred language. From the player's subtitle menu you can:
@@ -95,8 +95,8 @@ Point Kino at your folders and it:
 - **Collections:** movies from the same series (The Matrix films, the Toy Story films) are grouped automatically, from TMDB or Wikidata. Each collection has its own page with the films in release order, how many you've watched, and a button for the next one.
 - **Fix match** for when a source picks the wrong title. Your choice survives rescans.
 - **Media info** on every movie and episode: file size, format, bitrate, video quality and codec, HDR, and every audio and subtitle track. Admins also see where the file is on the server.
-- **Admin dashboard and server settings.** Settings has a sidebar: the Dashboard, your own settings, then the server's (Libraries, Metadata, Conversion, Users, Security log). API keys, metadata sources, the scan schedule, conversion limits and background jobs can be changed there, with no restart.
-- **Admin dashboard** (Settings → Dashboard): what the server is doing right now, with progress, speed and time left for scans and artwork lookups; who is watching and whether it plays directly or is converted; library totals, titles still waiting for artwork or not found; users and recent sign-in events. It refreshes every two seconds.
+- **Admin dashboard and server settings.** Settings has a sidebar: the Dashboard, your own settings, then the server's (Libraries, Metadata, Conversion, Live TV, Users, Security log). API keys, metadata sources, the scan schedule, conversion limits and background jobs can be changed there, with no restart.
+- **Admin dashboard** (Settings → Dashboard): what the server is doing right now, with progress, speed and time left for scans and artwork lookups; who is watching and whether it plays directly or is converted, with buttons to stop someone's playback or send them a message; library totals, titles still waiting for artwork or not found; users and recent sign-in events. It refreshes every two seconds.
 - **New libraries show up fast:** every library's folders are read first, then artwork and details are filled in. A big movie library's lookups never hold up your TV shows.
 
 **On every device**
@@ -465,7 +465,8 @@ The web app is React in `web/src`. Pages are in `pages/` and the custom player i
 
 ## Roadmap
 
-1. **More TV apps** (Apple TV, Roku). Android TV has [its own app](apps/android-tv/README.md); phones and desktops install the web app.
+1. **Native TV apps:** an Android TV and Apple TV app built for the remote, with its own player, is in progress. Until it lands, Android TV has [an app that opens the web app](apps/android-tv/README.md), and phones and desktops install the web app.
+2. **Roku**, after that.
 
 ## License
 
