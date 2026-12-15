@@ -4,7 +4,8 @@
  * Follows the common naming conventions:
  * - Movies: `Movies/Title (Year)/Title (Year).mkv`, or a loose `Title.Year.1080p.mkv`.
  * - Shows: `Shows/Show Name (Year)/Season 01/Show Name - S01E02 - Episode.mkv`;
- *   `1x02` numbering is accepted too, and the show is always the top-level folder.
+ *   `S01x02` and `1x02` numbering are accepted too, and the show is always the top-level folder.
+ *   Names without a season ({@link parseLooseEpisode}) are numbered by the scanner.
  */
 import path from 'node:path';
 
@@ -68,16 +69,68 @@ export function parseTitle(name: string): ParsedTitle {
   return { title: text.replace(/[\s(-]+$/, '').trim() || cleanName(name), year: null };
 }
 
-/** Parses `S01E02`, `s1e2`, or `1x02` out of an episode file name, with any trailing episode title. */
+/** Parses `S01E02`, `s1e2`, `S01x02` or `1x02` out of an episode file name, with any trailing episode title. */
 export function parseEpisode(fileName: string): ParsedEpisode | null {
   const base = cleanName(path.parse(fileName).name);
-  const match = /\bs(\d{1,2})\s?e(\d{1,3})(?:\s?-?\s?e\d{1,3})*\b/i.exec(base) ?? /\b(\d{1,2})x(\d{1,3})\b/i.exec(base);
+  const match = /\bs(\d{1,2})\s?e(\d{1,3})(?:\s?-?\s?e\d{1,3})*\b/i.exec(base)
+    ?? /\bs(\d{1,2})\s?x(\d{1,3})\b/i.exec(base)
+    ?? /\b(\d{1,2})x(\d{1,3})\b/i.exec(base);
   if (!match) return null;
   let rest = base.slice(match.index + match[0].length).replace(/^[\s-]+/, '');
   const noise = rest.search(NOISE);
   if (noise >= 0) rest = rest.slice(0, noise);
   rest = rest.replace(/[\s-]+$/, '').trim();
   return { season: Number(match[1]), episode: Number(match[2]), title: rest || null };
+}
+
+export interface LooseEpisode {
+  episode: number;
+  title: string | null;
+}
+
+/**
+ * Episode numbers without a season, in the order they're tried: `Episode 5`,
+ * `Ep 05`, `E05`, `Part 2`, anime's `Show - 141`, and a number ending the name
+ * (`Pocket Monsters 145`, `The Reckoning-1`). Release groups, checksums and
+ * anything in brackets are left out first, and a year is never an episode.
+ */
+export function parseLooseEpisode(fileName: string): LooseEpisode | null {
+  let text = cleanName(path.parse(fileName).name.replace(/\([^)]*\)/g, ' ')).replace(/\s+/g, ' ').trim();
+  const noise = text.search(NOISE);
+  if (noise > 0) text = text.slice(0, noise).replace(/[\s-]+$/, '');
+  const patterns = [
+    /\b(?:episode|ep)\.?\s*(\d{1,4})\b/i,
+    /\bE(\d{2,4})\b/,
+    /\b(?:part|pt)\.?\s*(\d{1,3})\b/i,
+    /\s-\s(\d{1,4})(?:v\d)?\b/,
+    /[\s_-](\d{1,4})(?:v\d)?$/,
+  ];
+  for (const pattern of patterns) {
+    const match = pattern.exec(text);
+    if (!match) continue;
+    const number = Number(match[1]);
+    if (match[1]!.length === 4 && number >= 1900 && number <= 2099) continue;
+    if (number === 0 && pattern !== patterns[0]) continue;
+    const rest = text.slice(match.index + match[0].length).replace(/^[\s:.-]+/, '').trim();
+    return { episode: number, title: rest || null };
+  }
+  return null;
+}
+
+/** Whether a name is a special: `Special`, `Christmas Special`, `OVA`. */
+export function isSpecial(fileName: string): boolean {
+  return /\b(?:special|ova)\b/i.test(path.parse(fileName).name);
+}
+
+/** A date in a file name, as yt-dlp and cameras write it: `20231005`, `2023-10-05`, `2023.10.05`. */
+export function dateInName(fileName: string): number | null {
+  const match = /(?:^|\D)((?:19|20)\d{2})[-._]?(0[1-9]|1[0-2])[-._]?(0[1-9]|[12]\d|3[01])(?:\D|$)/.exec(path.parse(fileName).name);
+  return match ? Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])) : null;
+}
+
+/** An episode title from a file name with no number in it: the name, without bracketed tags such as yt-dlp's `[video id]`. */
+export function titleFromName(fileName: string): string {
+  return cleanName(path.parse(fileName).name) || path.parse(fileName).name;
 }
 
 /** Reads a season number from a folder such as `Season 2`, `S02`, or `Specials` (season 0). */
