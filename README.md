@@ -11,7 +11,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/GrantM28/kino/releases"><img src="https://img.shields.io/badge/release-0.9.1-F5A300" alt="Release 0.9.1"></a>
+  <a href="https://github.com/GrantM28/kino/releases"><img src="https://img.shields.io/badge/release-0.9.2-F5A300" alt="Release 0.9.2"></a>
   <a href="#install"><img src="https://img.shields.io/badge/docker-ghcr.io%2Fgrantm28%2Fkino-0B0B0C?logo=docker&logoColor=white" alt="Docker image"></a>
   <img src="https://img.shields.io/badge/platforms-amd64%20%7C%20arm64-0B0B0C" alt="amd64 and arm64">
   <img src="https://img.shields.io/badge/metadata-no%20API%20key%20needed-0B0B0C" alt="No API key needed">
@@ -133,7 +133,7 @@ Images are published to `ghcr.io/grantm28/kino` for **amd64** and **arm64**, suc
 | Tag | What it is |
 | --- | --- |
 | `latest` | The newest build of `main`. Every merge is tested before it is published. |
-| `0.9.1` | A [release](https://github.com/GrantM28/kino/releases). Pin one to upgrade on your own schedule. |
+| `0.9.2` | A [release](https://github.com/GrantM28/kino/releases). Pin one to upgrade on your own schedule. |
 | `sha-1a2b3c4` | One exact build, for rolling back. |
 
 > [!NOTE]
