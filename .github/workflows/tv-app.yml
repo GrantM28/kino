@@ -70,7 +70,6 @@ jobs:
           beforeSettings { settings ->
             useMirror(settings.pluginManagement.repositories)
             useMirror(settings.dependencyResolutionManagement.repositories)
-            settings.buildscript { useMirror(repositories) }
           }
           allprojects {
             useMirror(buildscript.repositories)
