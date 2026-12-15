@@ -59,7 +59,7 @@ Point Kino at your folders and it:
   - menus for quality, audio language and subtitles
   - picture-in-picture and keyboard shortcuts
   - an up-next countdown between episodes, starting when the credits roll
-- **On the TV:** the [Android TV app](apps/android-tv/README.md) opens Kino full screen with a remote: the arrows move, OK selects, and Back goes back. A TV's own browser gets the same TV mode, and so does any device where it's turned on in Settings.
+- **On the TV:** the [Kino TV app](apps/tv/README.md) for Android TV, Google TV and Fire TV is built for the remote, with its own player and a Live TV guide. Download `kino-tv.apk` from the latest [release](https://github.com/GrantM28/kino/releases/latest). A TV's own browser gets the web app's TV mode, and so does any device where it's turned on in Settings.
 - **Skip intro:** after each scan, Kino listens to the episodes of each season and finds the theme they share near the start (the intro) and near the end (the credits). The player then shows **Skip intro** while it plays, or skips it by itself if you turn that on in **Settings → Playback**. Episodes that share nothing, and movies, simply get no button.
 - **Watch together:** start a room from the player and send its link to people on your server. Play, pause, skipping and the next episode stay in step for everyone, with a chat beside the video. Each person watches on their own account, so parental limits and library access still apply.
 - **Subtitles:** `.srt` and `.vtt` files beside your videos, plus text subtitles inside MKV/MP4 files. They turn on automatically in your preferred language. From the player's subtitle menu you can:
@@ -465,7 +465,7 @@ The web app is React in `web/src`. Pages are in `pages/` and the custom player i
 
 ## Roadmap
 
-1. **Native TV apps:** an Android TV and Apple TV app built for the remote, with its own player, is in progress. Until it lands, Android TV has [an app that opens the web app](apps/android-tv/README.md), and phones and desktops install the web app.
+1. **Native TV apps:** the [Kino TV app](apps/tv/README.md) runs on Android TV, Google TV and Fire TV now. Apple TV is next, then LG webOS, Samsung Tizen and Fire TV's Vega OS.
 2. **Roku**, after that.
 
 ## License
