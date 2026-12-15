@@ -25,6 +25,7 @@ const PATHS = {
   download: 'M12 4v12M7 11l5 5 5-5M4 20h16',
   close: 'M18 6L6 18M6 6l12 12',
   heart: 'M12 20.5s-7.5-4.6-9.3-9.4C1.4 7.6 3.6 4 7.2 4c2 0 3.6 1.1 4.8 2.8C13.2 5.1 14.8 4 16.8 4c3.6 0 5.8 3.6 4.5 7.1-1.8 4.8-9.3 9.4-9.3 9.4z',
+  heartFilled: 'M12 20.5s-7.5-4.6-9.3-9.4C1.4 7.6 3.6 4 7.2 4c2 0 3.6 1.1 4.8 2.8C13.2 5.1 14.8 4 16.8 4c3.6 0 5.8 3.6 4.5 7.1-1.8 4.8-9.3 9.4-9.3 9.4z',
   replay10: 'M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5',
   forward30: 'M21 12a9 9 0 1 1-3-6.7L21 8M21 3v5h-5',
   user: 'M20 21a8 8 0 1 0-16 0M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8z',
@@ -37,7 +38,7 @@ const PATHS = {
 
 export type IconName = keyof typeof PATHS;
 
-const FILLED = new Set<IconName>(['play', 'pause', 'next', 'previous']);
+const FILLED = new Set<IconName>(['play', 'pause', 'next', 'previous', 'heartFilled']);
 
 export function Icon({ name, size = 20, color }: { name: IconName; size?: number; color: string }) {
   const filled = FILLED.has(name);

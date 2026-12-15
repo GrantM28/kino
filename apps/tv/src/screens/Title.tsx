@@ -1,5 +1,5 @@
 /**
- * A movie or show: artwork, what it is, Play or Resume, My list and watched,
+ * A movie or show: artwork, what it is, Play or Resume, My list, Favorite and watched,
  * then a show's seasons and episodes and titles like it.
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -65,6 +65,13 @@ export function TitleScreen({ id, active }: { id: number; active: boolean }) {
   const playLabel = item.kind === 'show' && next
     ? `${at ? 'Resume' : 'Play'} S${next.season} E${next.episode}`
     : at ? `Resume from ${clock(at)}` : 'Play';
+  // My list and Favorite change at once on screen; the server is told after, and a failure puts it back.
+  const toggle = (key: 'inList' | 'favorite', save: (id: number, on: boolean) => Promise<unknown>) => {
+    const on = !item[key];
+    const set = (value: boolean) => setDetail(current => current && current.item.id === item.id ? { ...current, item: { ...current.item, [key]: value } } : current);
+    set(on);
+    save(item.id, on).catch(() => set(!on));
+  };
   const watched = item.kind === 'show' ? (item.unwatched ?? 1) === 0 : !!item.progress?.watched;
   const facts = [
     item.year ? String(item.year) : null,
@@ -93,7 +100,12 @@ export function TitleScreen({ id, active }: { id: number; active: boolean }) {
             <Button
               label={item.inList ? 'In my list' : 'My list'}
               icon={item.inList ? 'check' : 'plus'}
-              onPress={() => api.setInList(item.id, !item.inList).then(load, () => {})}
+              onPress={() => toggle('inList', api.setInList)}
+            />
+            <Button
+              label={item.favorite ? 'Favorite' : 'Add to favorites'}
+              icon={item.favorite ? 'heartFilled' : 'heart'}
+              onPress={() => toggle('favorite', api.setFavorite)}
             />
             <Button
               label={watched ? 'Watched' : 'Mark watched'}
