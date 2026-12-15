@@ -4,33 +4,39 @@
  * device, applies the user's preferences, then routes between pages under a
  * shared navigation bar. The player takes the whole screen without the bar.
  */
-import { useCallback, useEffect, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
 import { api, type Preferences, type Profile, setUnauthorizedHandler, type Status, type User } from './api';
 import { AudioPlayerProvider, NowPlayingBar, useAudioPlayer } from './components/AudioPlayer';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { NavBar } from './components/NavBar';
-import { BookPage } from './pages/Audiobooks';
 import { AuthPage } from './pages/Auth';
-import { CollectionPage, CollectionsPage } from './pages/Collection';
 import { DetailPage } from './pages/Detail';
 import { HomePage } from './pages/Home';
 import { LibraryPage } from './pages/Library';
-import { AlbumPage, ArtistPage } from './pages/Music';
-import { PersonPage } from './pages/Person';
-import { PlayerPage } from './pages/Player';
 import { ProfilesPage } from './pages/Profiles';
-import { SearchPage } from './pages/Search';
-import { SettingsPage } from './pages/Settings';
 import { applyPreferences, PreferencesProvider } from './prefs';
 import { LivePage, LivePlayer } from './pages/Live';
 import { focusPageSoon } from './remote';
 import { navigate, usePath } from './router';
+
+// Pages most visits never open are loaded when first needed, so the first load is smaller.
+const loadPlayer = () => import('./pages/Player');
+const PlayerPage = lazy(() => loadPlayer().then(module => ({ default: module.PlayerPage })));
+const SettingsPage = lazy(() => import('./pages/Settings').then(module => ({ default: module.SettingsPage })));
+const BookPage = lazy(() => import('./pages/Audiobooks').then(module => ({ default: module.BookPage })));
+const CollectionPage = lazy(() => import('./pages/Collection').then(module => ({ default: module.CollectionPage })));
+const CollectionsPage = lazy(() => import('./pages/Collection').then(module => ({ default: module.CollectionsPage })));
+const AlbumPage = lazy(() => import('./pages/Music').then(module => ({ default: module.AlbumPage })));
+const ArtistPage = lazy(() => import('./pages/Music').then(module => ({ default: module.ArtistPage })));
+const PersonPage = lazy(() => import('./pages/Person').then(module => ({ default: module.PersonPage })));
+const SearchPage = lazy(() => import('./pages/Search').then(module => ({ default: module.SearchPage })));
 
 export function App() {
   const [status, setStatus] = useState<Status | null>(null);
   const [error, setError] = useState('');
   const [profiles, setProfiles] = useState<Profile[] | null>(null);
   const [adding, setAdding] = useState(false);
+  usePrefetchPlayer();
   const location = usePath();
   const path = location.split('?')[0]!;
   // With a remote, each page starts with its first control focused.
@@ -109,19 +115,31 @@ export function App() {
         {(path.startsWith('/watch/') || path.startsWith('/live/watch/') || path.startsWith('/live/recording/')) ? (
           <>
             <PauseAudio />
-            <ErrorBoundary key={location}>{page}</ErrorBoundary>
+            <ErrorBoundary key={location}><Suspense fallback={<PageLoading />}>{page}</Suspense></ErrorBoundary>
           </>
         ) : (
           <>
             <a href="#main" className="skip-link">Skip to content</a>
             <NavBar user={user} onSignedOut={() => setStatus({ ...status, user: null })} onAddProfile={() => { setAdding(true); setStatus({ ...status, user: null }); }} />
-            <main id="main" className="page"><ErrorBoundary key={location}>{page}</ErrorBoundary></main>
+            <main id="main" className="page"><ErrorBoundary key={location}><Suspense fallback={<PageLoading />}>{page}</Suspense></ErrorBoundary></main>
             <NowPlayingBar />
           </>
         )}
       </AudioPlayerProvider>
     </PreferencesProvider>
   );
+}
+
+function PageLoading() {
+  return <div className="page-loading"><div className="spinner" /></div>;
+}
+
+/** Once the app is idle, the player is fetched ahead, so pressing Play doesn't wait for it. */
+function usePrefetchPlayer() {
+  useEffect(() => {
+    const idle = window.requestIdleCallback ?? ((callback: () => void) => window.setTimeout(callback, 2000));
+    idle(() => void loadPlayer().catch(() => {}));
+  }, []);
 }
 
 /** Music or a book stops when a video starts. */

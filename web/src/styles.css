@@ -877,6 +877,7 @@ details summary { cursor: pointer; color: var(--muted); }
 .title-logo img { max-width: min(480px, 100%); max-height: 160px; object-fit: contain; object-position: left bottom; filter: drop-shadow(0 2px 12px rgba(0, 0, 0, 0.5)); }
 .hero .title-logo img { max-height: 140px; }
 .push-right { margin-left: auto; }
+.page-loading { min-height: 40vh; }
 .spinner.small { width: 18px; height: 18px; margin: 0; }
 
 /* Edit metadata */
