@@ -6,9 +6,10 @@ import React, { forwardRef, useCallback, useEffect, useMemo, useRef, useState } 
 import { Image, StyleSheet, Text, View } from 'react-native';
 import { FlatList } from '../components/Scroll';
 import { useBack, useNav } from '../../App';
-import { absolute, api, clock, runtime, type Discover, type Home, type Item, type Library, type LiveChannel } from '../api';
+import { absolute, api, runtime, type Discover, type Home, type Item, type Library } from '../api';
 import { Focusable } from '../components/Focusable';
 import { AccountTab } from './Settings';
+import { LiveTab } from './Guide';
 import { AvatarBadge, Fade, Field, ItemCard, Loading, POSTER_WIDTH, Problem, Row, RowScroller } from '../components/ui';
 import { accentColor, colors, edge, s, type } from '../theme';
 
@@ -62,7 +63,7 @@ export function MainScreen({ active }: { active: boolean }) {
         {tab.kind === 'home' ? <HomeTab active={active} /> : null}
         {tab.kind === 'search' ? <SearchTab /> : null}
         {tab.kind === 'library' ? <LibraryTab key={tab.library.id} library={tab.library} /> : null}
-        {tab.kind === 'live' ? <LiveTab /> : null}
+        {tab.kind === 'live' ? <LiveTab active={active} /> : null}
         {tab.kind === 'account' ? <AccountTab /> : null}
       </View>
     </View>
@@ -445,52 +446,6 @@ function AllTitles({ library }: { library: Library }) {
   );
 }
 
-// ---- Live TV -----------------------------------------------------------------------------------
-
-function LiveTab() {
-  const nav = useNav();
-  const [channels, setChannels] = useState<LiveChannel[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const load = useCallback(() => {
-    setError(null);
-    api.liveChannels().then(setChannels, problem => setError(problem.message));
-  }, []);
-  useEffect(() => {
-    load();
-    const timer = setInterval(load, 60_000);
-    return () => clearInterval(timer);
-  }, [load]);
-  if (error) return <Problem message={error} onRetry={load} />;
-  if (!channels) return <Loading />;
-  const now = Date.now();
-  return (
-    <FlatList
-      data={channels}
-      keyExtractor={channel => String(channel.id)}
-      contentContainerStyle={{ paddingHorizontal: edge.horizontal, paddingVertical: s(10) }}
-      renderItem={({ item: channel }) => {
-        const program = channel.now;
-        const part = program ? Math.min(1, Math.max(0, (now - program.start) / (program.end - program.start))) : 0;
-        return (
-          <Focusable onPress={() => nav.push({ name: 'livePlayer', channel, channels })} grow={false} style={styles.channel} focusedStyle={{ backgroundColor: colors.raised, borderColor: colors.text }}>
-            <Text style={styles.channelNumber}>{channel.number}</Text>
-            {channel.logo ? <Image source={{ uri: absolute(channel.logo) }} style={styles.channelLogo} resizeMode="contain" /> : <View style={styles.channelLogo} />}
-            <View style={{ flex: 1 }}>
-              <Text style={type.heading} numberOfLines={1}>{program?.title ?? channel.name}</Text>
-              <Text style={type.small} numberOfLines={1}>
-                {channel.name}
-                {program ? `   ${clock((program.end - now) / 1000)} left` : ''}
-                {channel.next ? `   Next: ${channel.next.title}` : ''}
-              </Text>
-              {program ? <View style={styles.liveTrack}><View style={[styles.liveFill, { width: `${part * 100}%`, backgroundColor: accentColor() }]} /></View> : null}
-            </View>
-          </Focusable>
-        );
-      }}
-    />
-  );
-}
-
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.background },
   bar: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: edge.horizontal, paddingTop: edge.vertical, paddingBottom: s(8), zIndex: 2 },
@@ -502,11 +457,6 @@ const styles = StyleSheet.create({
   backdrop: { position: 'absolute', top: -s(60), right: 0, width: '68%', height: s(320) },
   spotlight: { height: s(150), paddingHorizontal: edge.horizontal, justifyContent: 'flex-end', paddingBottom: s(12), overflow: 'hidden' },
   logoArt: { width: s(260), height: s(64), alignSelf: 'flex-start' },
-  channel: { flexDirection: 'row', alignItems: 'center', padding: s(10), borderRadius: s(8), marginBottom: s(6), backgroundColor: colors.surface, borderWidth: s(2), borderColor: 'transparent' },
-  channelNumber: { color: colors.muted, fontSize: s(14), fontWeight: '700', width: s(44) },
-  channelLogo: { width: s(60), height: s(34), marginRight: s(14) },
-  liveTrack: { height: s(3), backgroundColor: colors.raised, borderRadius: s(2), marginTop: s(6) },
-  liveFill: { height: '100%', borderRadius: s(2) },
   libraryHead: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: edge.horizontal, marginTop: s(4), marginBottom: s(2), zIndex: 2 },
   chip: { paddingHorizontal: s(11), paddingVertical: s(4), marginRight: s(6), borderRadius: s(12), borderWidth: s(1), borderColor: colors.raised },
   chipOn: { borderColor: colors.soft },
