@@ -1,6 +1,6 @@
 {
   "name": "kino-tv",
-  "version": "0.9.1",
+  "version": "0.10.0-preview",
   "private": true,
   "scripts": {
     "android": "react-native run-android",

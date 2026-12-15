@@ -21,7 +21,8 @@ import { PersonScreen } from './src/screens/Person';
 import { PlayerScreen } from './src/screens/Player';
 import { ProfilesScreen, SignInScreen } from './src/screens/SignIn';
 import { TitleScreen } from './src/screens/Title';
-import { colors, setAccent } from './src/theme';
+import { loadDeviceSettings } from './src/deviceSettings';
+import { colors, setAccent, setReduceMotion } from './src/theme';
 
 const SERVER_KEY = 'kino.server';
 
@@ -46,6 +47,8 @@ interface Nav {
   switchProfile(): void;
   signOut(): void;
   changeServer(): void;
+  /** Saves preferences to the Kino account; the app shows them at once and puts them back if saving fails. */
+  savePreferences(changes: Partial<Preferences>): Promise<void>;
   openItem(item: Item): void;
   /** Lets a screen handle Back first (closing a menu); returns the way to stop. */
   interceptBack(handler: () => boolean): () => void;
@@ -81,8 +84,12 @@ type Phase =
 
 export default function App() {
   const [phase, setPhase] = useState<Phase>({ name: 'loading' });
-  const [splash, setSplash] = useState(true);
+  // The launch animation waits for this TV's settings, which can turn it off.
+  const [splash, setSplash] = useState<boolean | null>(null);
   const splashDone = useCallback(() => setSplash(false), []);
+  useEffect(() => {
+    loadDeviceSettings().then(settings => setSplash(current => (current === null ? settings.launchAnimation : current)));
+  }, []);
 
   /** Where to go once the server answers: Kino, or a profile or sign-in. */
   const arrive = useCallback(async () => {
@@ -90,7 +97,7 @@ export default function App() {
       const status = await api.status();
       if (status.needsSetup) return setPhase({ name: 'setupNeeded' });
       if (status.user) {
-        setAccent(status.preferences.accent);
+        applyPreferences(status.preferences);
         return setPhase({ name: 'kino', session: { user: status.user, preferences: status.preferences } });
       }
       const profiles = await api.profiles().catch(() => []);
@@ -122,7 +129,7 @@ export default function App() {
   let body: React.ReactNode;
   switch (phase.name) {
     case 'loading':
-      body = splash ? null : <Loading />;
+      body = splash !== false ? null : <Loading />;
       break;
     case 'connect':
       body = <ConnectScreen current={phase.current} check={checkServer} onConnected={connected} />;
@@ -149,6 +156,10 @@ export default function App() {
             arrive();
           }}
           onChangeServer={() => setPhase({ name: 'connect', current: server() })}
+          onPreferences={preferences => {
+            applyPreferences(preferences);
+            setPhase(current => (current.name === 'kino' ? { name: 'kino', session: { ...current.session, preferences } } : current));
+          }}
         />
       );
       break;
@@ -162,7 +173,32 @@ export default function App() {
   );
 }
 
-function Kino({ session, onSwitchProfile, onSignOut, onChangeServer }: { session: Session; onSwitchProfile: () => void; onSignOut: () => void; onChangeServer: () => void }) {
+/** Preferences that change how the whole app looks, not just one screen. */
+function applyPreferences(preferences: Preferences): void {
+  setAccent(preferences.accent);
+  setReduceMotion(preferences.reduceMotion);
+}
+
+function Kino({ session, onSwitchProfile, onSignOut, onChangeServer, onPreferences }: {
+  session: Session;
+  onSwitchProfile: () => void;
+  onSignOut: () => void;
+  onChangeServer: () => void;
+  onPreferences: (preferences: Preferences) => void;
+}) {
+  const latestPreferences = useRef(session.preferences);
+  latestPreferences.current = session.preferences;
+  const savePreferences = useCallback(async (changes: Partial<Preferences>) => {
+    const before = latestPreferences.current;
+    onPreferences({ ...before, ...changes });
+    try {
+      onPreferences(await api.savePreferences(changes));
+    } catch (error) {
+      onPreferences(before);
+      throw error;
+    }
+  }, [onPreferences]);
+
   const [stack, setStack] = useState<{ key: number; route: Route }[]>([{ key: 0, route: { name: 'main' } }]);
   const nextKey = useRef(1);
   const memories = useRef(new Map<number, { current: View | null }>());
@@ -179,6 +215,7 @@ function Kino({ session, onSwitchProfile, onSignOut, onChangeServer }: { session
     switchProfile: onSwitchProfile,
     signOut: onSignOut,
     changeServer: onChangeServer,
+    savePreferences,
     openItem: item => setStack(current => [...current, { key: nextKey.current++, route: { name: 'title', id: item.kind === 'episode' && item.showId ? item.showId : item.id } }]),
     interceptBack: handler => {
       interceptors.current.push(handler);
@@ -188,7 +225,7 @@ function Kino({ session, onSwitchProfile, onSignOut, onChangeServer }: { session
         setIntercepting(count => count - 1);
       };
     },
-  }), [session, onSwitchProfile, onSignOut, onChangeServer]);
+  }), [session, onSwitchProfile, onSignOut, onChangeServer, savePreferences]);
 
   // One Back handler for the app: the newest screen handler first, then closing the top screen.
   useEffect(() => {

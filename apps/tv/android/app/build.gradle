@@ -72,6 +72,8 @@ def enableProguardInReleaseBuilds = false
  */
 def jscFlavor = 'io.github.react-native-community:jsc-android:2026004.+'
 
+def kinoPackage = new groovy.json.JsonSlurper().parse(file("../../package.json"))
+
 android {
     ndkVersion rootProject.ext.ndkVersion
     buildToolsVersion rootProject.ext.buildToolsVersion
@@ -82,8 +84,13 @@ android {
         applicationId "app.kino.app"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 1
-        versionName "0.9.1"
+        // The version is package.json's; GitHub Actions numbers each build and names its commit.
+        versionCode((System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInteger())
+        versionName kinoPackage.version
+        buildConfigField "String", "COMMIT", "\"${(System.getenv("GITHUB_SHA") ?: "local").take(7)}\""
+    }
+    buildFeatures {
+        buildConfig true
     }
     signingConfigs {
         debug {

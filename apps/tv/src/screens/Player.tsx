@@ -384,7 +384,7 @@ export function PlayerScreen({ id, start }: { id: number; start: number }) {
           rate={speed}
           progressUpdateInterval={1000}
           selectedTextTrack={selectedTextTrack as never}
-          subtitleStyle={{ fontSize: SUBTITLE_SIZES[preferences.subtitleSize] ?? 20, paddingBottom: s(10) }}
+          subtitleStyle={{ fontSize: SUBTITLE_SIZES[preferences.subtitleSize] ?? 20, paddingBottom: s(preferences.subtitlePosition === 'raised' ? 60 : 10) }}
           preventsDisplaySleepDuringVideoPlayback
           onLoad={(data: OnLoadData) => {
             setDuration(data.duration || detail?.item.duration || 0);

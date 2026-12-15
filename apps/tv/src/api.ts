@@ -4,8 +4,9 @@
  * every request (and the video player's) carries them.
  */
 import { Platform } from 'react-native';
+import { APP_VERSION } from './version';
 
-export const APP_VERSION = '0.9.1';
+export { APP_VERSION };
 
 export interface Avatar {
   color: string;
@@ -36,8 +37,11 @@ export interface Preferences {
   subtitleLanguage: string;
   audioLanguage: string;
   subtitleSize: 'small' | 'medium' | 'large' | 'xlarge';
+  subtitlePosition: 'bottom' | 'raised';
   quality: Quality;
   skipIntros: boolean;
+  showHero: boolean;
+  reduceMotion: boolean;
 }
 
 export interface Status {
@@ -324,6 +328,8 @@ export const api = {
   login: (username: string, password: string) => request<LoginResult>('POST', '/api/login', { username, password }),
   loginTwoFactor: (ticket: string, code: string) => request<{ user: User; preferences: Preferences }>('POST', '/api/login/two-factor', { ticket, code }),
   logout: () => request<{ ok: true }>('POST', '/api/logout'),
+  /** Saves some of the account's preferences; the server returns all of them. */
+  savePreferences: (changes: Partial<Preferences>) => request<Preferences>('PUT', '/api/account/preferences', changes),
   profiles: () => request<Profile[]>('GET', '/api/profiles'),
   switchProfile: (userId: number, pin?: string) => request<{ ok: true }>('POST', '/api/profiles/switch', { userId, pin }),
   leaveProfile: () => request<{ ok: true }>('POST', '/api/profiles/leave'),

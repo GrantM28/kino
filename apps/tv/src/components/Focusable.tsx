@@ -7,7 +7,7 @@ import React, { createContext, forwardRef, useContext, useRef, useState, type Re
 import { Animated, Easing, Pressable, type PressableProps, type StyleProp, type View, type ViewStyle } from 'react-native';
 
 const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
-import { s } from '../theme';
+import { motionReduced, s } from '../theme';
 
 /** The last focused thing on a screen; set by every Focusable inside it. */
 export const FocusMemory = createContext<{ current: View | null }>({ current: null });
@@ -33,6 +33,7 @@ export const Focusable = forwardRef<View, Props>(function FocusableView({ style,
   // Growing on focus eases in on the native thread, so it stays smooth while the JavaScript side is busy.
   const growTo = (value: number) => {
     if (!grow) return;
+    if (motionReduced()) return scale.setValue(1);
     Animated.timing(scale, { toValue: value, duration: 140, easing: Easing.out(Easing.quad), useNativeDriver: true }).start();
   };
   return (

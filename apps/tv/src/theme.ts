@@ -35,6 +35,17 @@ export function accentColor(): string {
   return accent;
 }
 
+let reduceMotion = false;
+
+/** The signed-in person's Reduce motion preference: focus stops growing and moving. */
+export function setReduceMotion(value: boolean): void {
+  reduceMotion = value;
+}
+
+export function motionReduced(): boolean {
+  return reduceMotion;
+}
+
 export const type = {
   hero: { fontSize: s(34), fontWeight: '800' as const, color: colors.text },
   title: { fontSize: s(22), fontWeight: '700' as const, color: colors.text },

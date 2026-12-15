@@ -24,6 +24,13 @@ import com.facebook.react.uimanager.ViewManager
 class KinoDeviceModule(private val context: ReactApplicationContext) : ReactContextBaseJavaModule(context) {
   override fun getName() = "KinoDevice"
 
+  /** The app's version, build number and commit, for Settings → About. */
+  override fun getConstants(): Map<String, Any> = mapOf(
+    "versionName" to BuildConfig.VERSION_NAME,
+    "versionCode" to BuildConfig.VERSION_CODE,
+    "commit" to BuildConfig.COMMIT,
+  )
+
   @ReactMethod
   fun capabilities(promise: Promise) {
     try {

@@ -5,9 +5,10 @@
 import React, { forwardRef, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { FlatList, Image, StyleSheet, Text, View } from 'react-native';
 import { useBack, useNav } from '../../App';
-import { absolute, api, APP_VERSION, clock, runtime, server, type Discover, type Home, type Item, type Library, type LiveChannel } from '../api';
+import { absolute, api, clock, runtime, type Discover, type Home, type Item, type Library, type LiveChannel } from '../api';
 import { Focusable } from '../components/Focusable';
-import { AvatarBadge, Button, Fade, Field, ItemCard, Loading, POSTER_WIDTH, Problem, Row, RowScroller } from '../components/ui';
+import { AccountTab } from './Settings';
+import { AvatarBadge, Fade, Field, ItemCard, Loading, POSTER_WIDTH, Problem, Row, RowScroller } from '../components/ui';
 import { accentColor, colors, edge, s, type } from '../theme';
 
 type Tab = { kind: 'home' } | { kind: 'search' } | { kind: 'library'; library: Library } | { kind: 'live' } | { kind: 'account' };
@@ -112,7 +113,7 @@ function HomeTab({ active }: { active: boolean }) {
 
   return (
     <View style={{ flex: 1 }}>
-      <Stage first={home.featured?.[0] ?? home.continueWatching[0] ?? home.recentMovies[0] ?? null} connect={connectStage} />
+      {nav.session.preferences.showHero !== false ? <Stage first={home.featured?.[0] ?? home.continueWatching[0] ?? home.recentMovies[0] ?? null} connect={connectStage} /> : null}
       {rows.length ? (
         <RowScroller>
           {rows.map(row => <Row key={row.title} title={row.title} items={row.items} wide={row.wide} onOpen={open} onFocusItem={onFocusItem} />)}
@@ -486,30 +487,6 @@ function LiveTab() {
         );
       }}
     />
-  );
-}
-
-// ---- Profile -----------------------------------------------------------------------------------
-
-function AccountTab() {
-  const nav = useNav();
-  const user = nav.session.user;
-  return (
-    <View style={{ paddingHorizontal: edge.horizontal, paddingTop: s(24) }}>
-      <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: s(24) }}>
-        <AvatarBadge color={user.avatar.color} emoji={user.avatar.emoji} name={user.username} size={56} />
-        <View style={{ marginLeft: s(16) }}>
-          <Text style={type.title}>{user.username}</Text>
-          <Text style={type.small}>{server()}</Text>
-        </View>
-      </View>
-      <View style={{ flexDirection: 'row' }}>
-        <Button label="Switch profile" onPress={nav.switchProfile} preferred primary />
-        <Button label="Sign out" onPress={nav.signOut} />
-        <Button label="Change server" onPress={nav.changeServer} />
-      </View>
-      <Text style={[type.small, { marginTop: s(28) }]}>Kino for TV {APP_VERSION}. Settings, subtitles and libraries are managed in Kino in a browser.</Text>
-    </View>
   );
 }
 
