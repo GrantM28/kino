@@ -72,6 +72,7 @@ export interface Item {
   inList: boolean;
   logo?: string | null;
   unwatched?: number;
+  addedAt?: number;
 }
 
 export interface Home {
@@ -84,6 +85,21 @@ export interface Home {
   favorites?: Item[];
   recentMovies: Item[];
   recentShows: Item[];
+}
+
+/** A library's Discover tab: rows like Home's, from what's in it and what's popular online. */
+export interface DiscoverRow {
+  id: string;
+  title: string;
+  note?: string;
+  wide?: boolean;
+  genre?: string;
+  items: Item[];
+}
+
+export interface Discover {
+  rows: DiscoverRow[];
+  chartsPending: boolean;
 }
 
 export interface Library {
@@ -267,6 +283,8 @@ export const api = {
   home: () => request<Home>('GET', '/api/home'),
   libraries: () => request<Library[]>('GET', '/api/libraries'),
   libraryItems: (id: number) => request<Item[]>('GET', `/api/libraries/${id}/items`),
+  discover: (id: number) => request<Discover>('GET', `/api/libraries/${id}/discover`),
+  browse: (genre: string) => request<Item[]>('GET', `/api/browse?genre=${encodeURIComponent(genre)}`),
   item: (id: number) => request<ItemDetail>('GET', `/api/items/${id}`),
   search: (query: string) => request<Item[]>('GET', `/api/search?q=${encodeURIComponent(query)}`),
   setInList: (id: number, inList: boolean) => request<{ inList: boolean }>('PUT', `/api/items/${id}/list`, { inList }),

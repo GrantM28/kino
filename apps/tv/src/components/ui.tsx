@@ -2,7 +2,7 @@
  * The app's building blocks: buttons, cards, rows of cards, text fields and
  * the loading and error states every screen shares.
  */
-import React, { forwardRef, useState } from 'react';
+import React, { forwardRef, memo, useCallback, useState } from 'react';
 import { ActivityIndicator, FlatList, Image, StyleSheet, Text, TextInput, View, type TextInputProps } from 'react-native';
 import { absolute, type Item } from '../api';
 import { accentColor, colors, edge, s, type } from '../theme';
@@ -95,7 +95,8 @@ export function Card({ item, wide, onPress, onFocus, preferred, caption: shown }
         style={[styles.card, { width, height }]}
         focusedStyle={{ borderColor: colors.text }}
       >
-        {image ? <Image source={{ uri: absolute(image) }} style={StyleSheet.absoluteFill} resizeMode="cover" /> : (
+        {/* resizeMethod: decode artwork at the card's size, not the full-size file the server keeps. */}
+        {image ? <Image source={{ uri: absolute(image) }} style={StyleSheet.absoluteFill} resizeMode="cover" resizeMethod="resize" fadeDuration={120} /> : (
           <View style={styles.cardBlank}>
             <Text style={[type.small, { textAlign: 'center', color: colors.soft }]} numberOfLines={3}>{item.title}</Text>
           </View>
@@ -113,24 +114,43 @@ export function Card({ item, wide, onPress, onFocus, preferred, caption: shown }
   );
 }
 
-export function Row({ title, items, wide, onOpen, onFocusItem }: { title: string; items: Item[]; wide?: boolean; onOpen: (item: Item) => void; onFocusItem?: (item: Item) => void }) {
+/**
+ * A card in a row or grid. Memoised, with the item passed to stable callbacks,
+ * so moving focus re-renders the two cards involved and nothing else.
+ */
+export const ItemCard = memo(function ItemCardView({ item, wide, onOpen, onFocusItem }: { item: Item; wide?: boolean; onOpen: (item: Item) => void; onFocusItem?: (item: Item) => void }) {
+  return <Card item={item} wide={wide} onPress={() => onOpen(item)} onFocus={onFocusItem ? () => onFocusItem(item) : undefined} />;
+});
+
+const itemKey = (item: Item) => String(item.id);
+
+export const Row = memo(function RowView({ title, note, items, wide, onOpen, onFocusItem, more }: { title: string; note?: string; items: Item[]; wide?: boolean; onOpen: (item: Item) => void; onFocusItem?: (item: Item) => void; more?: { label: string; onPress: () => void } }) {
+  const renderItem = useCallback(({ item }: { item: Item }) => <ItemCard item={item} wide={wide} onOpen={onOpen} onFocusItem={onFocusItem} />, [wide, onOpen, onFocusItem]);
   if (!items.length) return null;
   return (
     <View style={{ marginBottom: s(18) }}>
-      <Text style={[type.heading, { marginLeft: edge.horizontal, marginBottom: s(8) }]}>{title}</Text>
+      <Text style={[type.heading, { marginLeft: edge.horizontal, marginBottom: note ? s(2) : s(8) }]}>{title}</Text>
+      {note ? <Text style={[type.small, { marginLeft: edge.horizontal, marginBottom: s(6) }]}>{note}</Text> : null}
       <FlatList
         horizontal
         data={items}
-        keyExtractor={item => String(item.id)}
-        renderItem={({ item }) => <Card item={item} wide={wide} onPress={() => onOpen(item)} onFocus={() => onFocusItem?.(item)} />}
+        keyExtractor={itemKey}
+        renderItem={renderItem}
         contentContainerStyle={{ paddingHorizontal: edge.horizontal, paddingVertical: s(8) }}
         showsHorizontalScrollIndicator={false}
-        initialNumToRender={10}
+        initialNumToRender={8}
+        maxToRenderPerBatch={6}
+        windowSize={5}
         removeClippedSubviews={false}
+        ListFooterComponent={more ? (
+          <Focusable onPress={more.onPress} style={[styles.more, wide ? { width: WIDE_WIDTH * 0.6, height: Math.round(WIDE_WIDTH * 9 / 16) } : { width: POSTER_WIDTH, height: Math.round(POSTER_WIDTH * 1.5) }]} focusedStyle={{ borderColor: colors.text }}>
+            <Text style={[type.heading, { textAlign: 'center' }]}>{more.label}</Text>
+          </Focusable>
+        ) : null}
       />
     </View>
   );
-}
+});
 
 export function AvatarBadge({ color, emoji, name, size = 40 }: { color: string; emoji: string | null; name: string; size?: number }) {
   return (
@@ -171,6 +191,7 @@ const styles = StyleSheet.create({
     borderWidth: s(2),
     borderColor: 'transparent',
   },
+  more: { alignItems: 'center', justifyContent: 'center', backgroundColor: colors.surface, borderWidth: s(2), borderColor: 'transparent', borderRadius: s(6) },
   cardBlank: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: s(8) },
   caption: { ...type.small, color: colors.soft, marginTop: s(6) },
   track: { position: 'absolute', left: 0, right: 0, bottom: 0, height: s(3), backgroundColor: 'rgba(0,0,0,0.6)' },
@@ -179,17 +200,17 @@ const styles = StyleSheet.create({
   watchedMark: { color: '#000', fontSize: s(9), fontWeight: '800' },
 });
 
-/**
- * A fade into the background colour, made of strips (React Native has no
- * gradients without a native library): from the left edge, or up from the bottom.
- */
-export function Fade({ from, style, steps = 14 }: { from: 'left' | 'bottom'; style?: object; steps?: number }) {
-  const strips = Array.from({ length: steps }, (_, index) => 1 - index / (steps - 1));
+/** Stops of an eased fade, so it has no visible edge where it ends. */
+const FADE_STOPS = [[1, 0], [0.86, 12], [0.62, 28], [0.38, 46], [0.18, 64], [0.06, 82], [0, 100]]
+  .map(([alpha, at]) => `rgba(11, 11, 12, ${alpha}) ${at}%`)
+  .join(', ');
+
+/** A smooth fade into the background colour: from the left edge, or up from the bottom. */
+export function Fade({ from, style }: { from: 'left' | 'bottom'; style?: object }) {
   return (
-    <View pointerEvents="none" style={[{ position: 'absolute', flexDirection: from === 'left' ? 'row' : 'column-reverse' }, style]}>
-      {strips.map((alpha, index) => (
-        <View key={index} style={{ flex: 1, backgroundColor: `rgba(11, 11, 12, ${(alpha * alpha).toFixed(3)})` }} />
-      ))}
-    </View>
+    <View
+      pointerEvents="none"
+      style={[{ position: 'absolute', experimental_backgroundImage: `linear-gradient(${from === 'left' ? 'to right' : 'to top'}, ${FADE_STOPS})` }, style]}
+    />
   );
 }

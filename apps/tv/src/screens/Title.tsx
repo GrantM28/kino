@@ -69,7 +69,7 @@ export function TitleScreen({ id, active }: { id: number; active: boolean }) {
 
   return (
     <View style={styles.screen}>
-      {item.backdrop ? <Image source={{ uri: absolute(item.backdrop) }} style={styles.backdrop} resizeMode="cover" /> : null}
+      {item.backdrop ? <Image source={{ uri: absolute(item.backdrop) }} style={styles.backdrop} resizeMode="cover" resizeMethod="resize" /> : null}
       <Fade from="left" style={styles.backdrop} />
       <Fade from="bottom" style={styles.backdrop} />
       <ScrollView contentContainerStyle={{ paddingBottom: s(40) }}>

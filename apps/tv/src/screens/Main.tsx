@@ -2,12 +2,12 @@
  * Kino's main screen: a bar of tabs along the top (Home, Search, each movie
  * and TV library, Live TV, and the profile) over the chosen tab.
  */
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { forwardRef, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { FlatList, Image, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useBack, useNav } from '../../App';
-import { absolute, api, APP_VERSION, clock, runtime, server, type Home, type Item, type Library, type LiveChannel } from '../api';
+import { absolute, api, APP_VERSION, clock, runtime, server, type Discover, type Home, type Item, type Library, type LiveChannel } from '../api';
 import { Focusable } from '../components/Focusable';
-import { AvatarBadge, Button, Card, Fade, Field, Loading, POSTER_WIDTH, Problem, Row } from '../components/ui';
+import { AvatarBadge, Button, Fade, Field, ItemCard, Loading, POSTER_WIDTH, Problem, Row } from '../components/ui';
 import { accentColor, colors, edge, s, type } from '../theme';
 
 type Tab = { kind: 'home' } | { kind: 'search' } | { kind: 'library'; library: Library } | { kind: 'live' } | { kind: 'account' };
@@ -69,18 +69,24 @@ export function MainScreen({ active }: { active: boolean }) {
 
 // ---- Home ------------------------------------------------------------------------------------
 
+type HomeRowData = { title: string; items: Item[]; wide?: boolean };
+
 function HomeTab({ active }: { active: boolean }) {
   const nav = useNav();
   const [home, setHome] = useState<Home | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [focused, setFocused] = useState<Item | null>(null);
   const wasActive = useRef(active);
+  // The stage above the rows keeps the focused title itself, so moving focus
+  // re-renders the stage and two cards, not every row.
+  const toStage = useRef<(item: Item) => void>(() => {});
+  const onFocusItem = useCallback((item: Item) => toStage.current(item), []);
+  const connectStage = useCallback((setter: (item: Item) => void) => { toStage.current = setter; }, []);
+  const open = useCallback((item: Item) => nav.openItem(item), [nav]);
 
   const load = useCallback(() => {
     api.home().then(data => {
       setHome(data);
       setError(null);
-      setFocused(current => current ?? data.featured?.[0] ?? data.continueWatching[0] ?? data.recentMovies[0] ?? null);
     }, problem => setError(problem.message));
   }, []);
   useEffect(load, [load]);
@@ -90,11 +96,7 @@ function HomeTab({ active }: { active: boolean }) {
     wasActive.current = active;
   }, [active, load]);
 
-  if (error && !home) return <Problem message={error} onRetry={load} />;
-  if (!home) return <Loading />;
-
-  const open = (item: Item) => nav.openItem(item);
-  const rows: { title: string; items: Item[]; wide?: boolean }[] = [
+  const rows = useMemo<HomeRowData[]>(() => (!home ? [] : [
     { title: 'Continue watching', items: home.continueWatching, wide: true },
     ...(home.because ? [{ title: `Because you watched ${home.because.basedOn.title}`, items: home.because.items }] : []),
     ...(home.recommended ? [{ title: 'Recommended for you', items: home.recommended.items }] : []),
@@ -103,29 +105,54 @@ function HomeTab({ active }: { active: boolean }) {
     { title: 'Favorites', items: home.favorites ?? [] },
     { title: 'Recently added movies', items: home.recentMovies },
     { title: 'Recently added shows', items: home.recentShows },
-  ].filter(row => row.items.length);
+  ].filter(row => row.items.length)), [home]);
+
+  if (error && !home) return <Problem message={error} onRetry={load} />;
+  if (!home) return <Loading />;
 
   return (
     <View style={{ flex: 1 }}>
-      {focused?.backdrop ? (
-        <>
-          <Image source={{ uri: absolute(focused.backdrop) }} style={styles.backdrop} resizeMode="cover" />
-          <Fade from="left" style={styles.backdrop} />
-          <Fade from="bottom" style={styles.backdrop} />
-        </>
-      ) : null}
-      <Spotlight item={focused} />
+      <Stage first={home.featured?.[0] ?? home.continueWatching[0] ?? home.recentMovies[0] ?? null} connect={connectStage} />
       <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingBottom: s(40) }}>
-        {rows.map(row => <Row key={row.title} title={row.title} items={row.items} wide={row.wide} onOpen={open} onFocusItem={setFocused} />)}
+        {rows.map(row => <Row key={row.title} title={row.title} items={row.items} wide={row.wide} onOpen={open} onFocusItem={onFocusItem} />)}
         {!rows.length ? <Text style={[type.body, { marginLeft: edge.horizontal }]}>Nothing here yet. Add a library in Kino's settings in a browser.</Text> : null}
       </ScrollView>
     </View>
   );
 }
 
+/**
+ * The backdrop and spotlight above Home's rows. Follows focus a beat behind,
+ * so scrolling quickly along a row doesn't load every backdrop on the way.
+ */
+function Stage({ first, connect, short }: { first: Item | null; connect: (setter: (item: Item) => void) => void; short?: boolean }) {
+  const [item, setItem] = useState<Item | null>(first);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => {
+    connect(next => {
+      if (timer.current) clearTimeout(timer.current);
+      timer.current = setTimeout(() => setItem(current => (current?.id === next.id ? current : next)), 180);
+    });
+    return () => { if (timer.current) clearTimeout(timer.current); };
+  }, [connect]);
+  return (
+    <>
+      {item?.backdrop ? (
+        <>
+          <Image source={{ uri: absolute(item.backdrop) }} style={styles.backdrop} resizeMode="cover" resizeMethod="resize" fadeDuration={200} />
+          <Fade from="left" style={styles.backdrop} />
+          <Fade from="bottom" style={styles.backdrop} />
+        </>
+      ) : null}
+      <Spotlight item={item} short={short} />
+    </>
+  );
+}
+
 /** The focused title, large, above the rows. */
-function Spotlight({ item }: { item: Item | null }) {
-  if (!item) return <View style={styles.spotlight} />;
+function Spotlight({ item, short }: { item: Item | null; short?: boolean }) {
+  const height = short ? { height: s(118) } : null;
+  if (!item) return <View style={[styles.spotlight, height]} />;
   const title = item.kind === 'episode' ? item.showTitle ?? item.title : item.title;
   const facts = [
     item.kind === 'episode' ? `S${item.season} E${item.episode} · ${item.title}` : null,
@@ -135,7 +162,7 @@ function Spotlight({ item }: { item: Item | null }) {
     item.rating ? `★ ${item.rating.toFixed(1)}` : null,
   ].filter(Boolean).join('   ');
   return (
-    <View style={styles.spotlight}>
+    <View style={[styles.spotlight, height]}>
       {item.logo ? <Image source={{ uri: absolute(item.logo) }} style={styles.logoArt} resizeMode="contain" /> : <Text style={type.hero} numberOfLines={1}>{title}</Text>}
       <Text style={[type.small, { color: colors.soft, marginTop: s(6) }]}>{facts}</Text>
       {item.overview ? <Text style={[type.body, { marginTop: s(6), maxWidth: s(480) }]} numberOfLines={3}>{item.overview}</Text> : null}
@@ -147,6 +174,7 @@ function Spotlight({ item }: { item: Item | null }) {
 
 function SearchTab() {
   const nav = useNav();
+  const open = useCallback((item: Item) => nav.openItem(item), [nav]);
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<Item[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -170,7 +198,7 @@ function SearchTab() {
       </View>
       {error ? <Text style={[type.body, { marginLeft: edge.horizontal }]}>{error}</Text> : null}
       {results && !results.length ? <Text style={[type.body, { marginLeft: edge.horizontal }]}>Nothing matches “{query.trim()}”.</Text> : null}
-      {results?.length ? <Grid items={results} onOpen={item => nav.openItem(item)} /> : null}
+      {results?.length ? <Grid items={results} onOpen={open} /> : null}
     </View>
   );
 }
@@ -178,41 +206,221 @@ function SearchTab() {
 // ---- A library ---------------------------------------------------------------------------------
 
 const COLUMNS = 7;
+const CELL_HEIGHT = Math.round(POSTER_WIDTH * 1.5) + s(12) + s(22);
+const gridKey = (item: Item) => String(item.id);
 
-function Grid({ items, onOpen }: { items: Item[]; onOpen: (item: Item) => void }) {
+const Grid = forwardRef<FlatList<Item>, { items: Item[]; onOpen: (item: Item) => void; right?: number }>(function GridView({ items, onOpen, right = 0 }, ref) {
+  const renderItem = useCallback(({ item }: { item: Item }) => <View style={{ marginBottom: s(12) }}><ItemCard item={item} onOpen={onOpen} /></View>, [onOpen]);
   return (
     <FlatList
+      ref={ref}
       data={items}
       numColumns={COLUMNS}
-      keyExtractor={item => String(item.id)}
-      renderItem={({ item }) => <View style={{ marginBottom: s(12) }}><Card item={item} onPress={() => onOpen(item)} /></View>}
-      contentContainerStyle={{ paddingHorizontal: edge.horizontal, paddingTop: s(8), paddingBottom: s(40) }}
+      keyExtractor={gridKey}
+      renderItem={renderItem}
+      contentContainerStyle={{ paddingLeft: edge.horizontal, paddingRight: edge.horizontal + right, paddingTop: s(8), paddingBottom: s(40) }}
       initialNumToRender={COLUMNS * 3}
+      maxToRenderPerBatch={COLUMNS * 2}
       windowSize={5}
-      getItemLayout={(_, index) => {
-        const height = Math.round(POSTER_WIDTH * 1.5) + s(12) + s(22);
-        return { length: height, offset: height * Math.floor(index / COLUMNS), index };
-      }}
+      getItemLayout={(_, index) => ({ length: CELL_HEIGHT, offset: CELL_HEIGHT * Math.floor(index / COLUMNS), index })}
     />
+  );
+});
+
+type LibraryView = 'discover' | 'all';
+type Sort = 'title' | 'added' | 'year' | 'rating';
+const SORTS: { id: Sort; label: string }[] = [
+  { id: 'title', label: 'A–Z' },
+  { id: 'added', label: 'Recently added' },
+  { id: 'year', label: 'Release year' },
+  { id: 'rating', label: 'Rating' },
+];
+
+/** The letter a title files under, as A–Z orders it: "The Matrix" under M, "2001" under #. */
+function titleLetter(title: string): string {
+  const first = title.replace(/^(the|a|an)\s+/i, '').normalize('NFD').charAt(0).toUpperCase();
+  return first >= 'A' && first <= 'Z' ? first : '#';
+}
+const sortTitle = (title: string) => title.replace(/^(the|a|an)\s+/i, '');
+
+function sortItems(items: Item[], sort: Sort): Item[] {
+  const sorted = [...items];
+  if (sort === 'title') sorted.sort((a, b) => sortTitle(a.title).localeCompare(sortTitle(b.title)));
+  if (sort === 'added') sorted.sort((a, b) => (b.addedAt ?? 0) - (a.addedAt ?? 0));
+  if (sort === 'year') sorted.sort((a, b) => (b.year ?? 0) - (a.year ?? 0));
+  if (sort === 'rating') sorted.sort((a, b) => (b.rating ?? -1) - (a.rating ?? -1));
+  return sorted;
+}
+
+const isUnwatched = (item: Item) => (item.kind === 'show' ? (item.unwatched ?? 0) > 0 : !item.progress?.watched);
+
+/** A small toggle in a library's header: Discover, All titles, a sort, Unwatched. */
+function Chip({ label, on, onPress, preferred }: { label: string; on?: boolean; onPress: () => void; preferred?: boolean }) {
+  return (
+    <Focusable onPress={onPress} preferred={preferred} grow={false} style={[styles.chip, on && styles.chipOn]} focusedStyle={{ backgroundColor: colors.text, borderColor: colors.text }}>
+      {focused => <Text style={[styles.chipText, on && { color: colors.text }, focused && { color: colors.background }]}>{label}</Text>}
+    </Focusable>
   );
 }
 
 function LibraryTab({ library }: { library: Library }) {
+  const [view, setView] = useState<LibraryView>('discover');
+  const [genre, setGenre] = useState<string | null>(null);
+  const noun = library.kind === 'shows' ? 'shows' : 'movies';
+
+  // Back from a genre goes back to Discover.
+  useBack(() => {
+    setGenre(null);
+    return true;
+  }, genre !== null);
+
+  return (
+    <View style={{ flex: 1 }}>
+      <View style={styles.libraryHead}>
+        <Text style={type.title}>{genre ?? library.name}</Text>
+        <Text style={[type.small, { marginLeft: s(10), marginRight: s(18) }]}>{genre ? library.name : `${library.itemCount.toLocaleString()} ${noun}`}</Text>
+        {genre ? <Chip label="‹ Discover" onPress={() => setGenre(null)} /> : (
+          <>
+            <Chip label="Discover" on={view === 'discover'} onPress={() => setView('discover')} />
+            <Chip label="All titles" on={view === 'all'} onPress={() => setView('all')} />
+          </>
+        )}
+      </View>
+      {genre ? <GenreGrid genre={genre} /> : view === 'discover' ? <DiscoverView library={library} onGenre={setGenre} /> : <AllTitles library={library} />}
+    </View>
+  );
+}
+
+function DiscoverView({ library, onGenre }: { library: Library; onGenre: (genre: string) => void }) {
+  const nav = useNav();
+  const [data, setData] = useState<Discover | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const toStage = useRef<(item: Item) => void>(() => {});
+  const onFocusItem = useCallback((item: Item) => toStage.current(item), []);
+  const connectStage = useCallback((setter: (item: Item) => void) => { toStage.current = setter; }, []);
+  const open = useCallback((item: Item) => nav.openItem(item), [nav]);
+
+  const load = useCallback(() => {
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let tries = 0;
+    setError(null);
+    const fetchRows = () => api.discover(library.id).then(next => {
+      if (stopped) return;
+      setData(next);
+      // Online rankings are fetched the first time anyone looks; fill them in when they arrive.
+      if (next.chartsPending && ++tries < 8) timer = setTimeout(fetchRows, 2500);
+    }, problem => !stopped && setError(problem.message));
+    fetchRows();
+    return () => {
+      stopped = true;
+      if (timer) clearTimeout(timer);
+    };
+  }, [library.id]);
+  useEffect(load, [load]);
+
+  if (error && !data) return <Problem message={error} onRetry={load} />;
+  if (!data) return <Loading />;
+  if (!data.rows.length) return <Problem message={`${library.name} is empty.`} />;
+  const first = data.rows.find(row => !row.wide)?.items[0] ?? data.rows[0].items[0] ?? null;
+  return (
+    <View style={{ flex: 1 }}>
+      <Stage first={first} connect={connectStage} short />
+      <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingBottom: s(40) }}>
+        {data.rows.map(row => (
+          <Row
+            key={row.id}
+            title={row.title}
+            note={row.note}
+            items={row.items}
+            wide={row.wide}
+            onOpen={open}
+            onFocusItem={onFocusItem}
+            more={row.genre ? { label: 'See all', onPress: () => onGenre(row.genre!) } : undefined}
+          />
+        ))}
+        {data.chartsPending ? <Text style={[type.small, { marginLeft: edge.horizontal }]}>Fetching what's trending…</Text> : null}
+      </ScrollView>
+    </View>
+  );
+}
+
+function GenreGrid({ genre }: { genre: string }) {
   const nav = useNav();
   const [items, setItems] = useState<Item[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const open = useCallback((item: Item) => nav.openItem(item), [nav]);
   const load = useCallback(() => {
     setError(null);
-    api.libraryItems(library.id).then(all => setItems([...all].sort((a, b) => a.title.localeCompare(b.title))), problem => setError(problem.message));
-  }, [library.id]);
+    api.browse(genre).then(setItems, problem => setError(problem.message));
+  }, [genre]);
   useEffect(load, [load]);
   if (error) return <Problem message={error} onRetry={load} />;
   if (!items) return <Loading />;
-  if (!items.length) return <Problem message={`${library.name} is empty.`} />;
+  return <Grid items={items} onOpen={open} />;
+}
+
+const LETTERS = ['#', ...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'];
+
+function AllTitles({ library }: { library: Library }) {
+  const nav = useNav();
+  const [items, setItems] = useState<Item[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [sort, setSort] = useState<Sort>('title');
+  const [unwatchedOnly, setUnwatchedOnly] = useState(false);
+  const grid = useRef<FlatList<Item>>(null);
+  const open = useCallback((item: Item) => nav.openItem(item), [nav]);
+
+  const load = useCallback(() => {
+    setError(null);
+    api.libraryItems(library.id).then(setItems, problem => setError(problem.message));
+  }, [library.id]);
+  useEffect(load, [load]);
+
+  const shown = useMemo(() => (items ? sortItems(unwatchedOnly ? items.filter(isUnwatched) : items, sort) : []), [items, sort, unwatchedOnly]);
+  const firstByLetter = useMemo(() => {
+    const found = new Map<string, number>();
+    if (sort === 'title') shown.forEach((item, index) => { const letter = titleLetter(item.title); if (!found.has(letter)) found.set(letter, index); });
+    return found;
+  }, [shown, sort]);
+
+  if (error) return <Problem message={error} onRetry={load} />;
+  if (!items) return <Loading />;
+  const letters = sort === 'title' && shown.length > 40;
+  const sortIndex = SORTS.findIndex(entry => entry.id === sort);
+
   return (
     <View style={{ flex: 1 }}>
-      <Text style={[type.title, { marginLeft: edge.horizontal, marginVertical: s(8) }]}>{library.name}</Text>
-      <Grid items={items} onOpen={item => nav.openItem(item)} />
+      <View style={styles.tools}>
+        <Text style={[type.small, { marginRight: s(14) }]}>{shown.length.toLocaleString()} {shown.length === 1 ? 'title' : 'titles'}</Text>
+        <Chip label={`Sort: ${SORTS[sortIndex].label}`} onPress={() => setSort(SORTS[(sortIndex + 1) % SORTS.length].id)} />
+        <Chip label={unwatchedOnly ? '✓ Unwatched' : 'Unwatched'} on={unwatchedOnly} onPress={() => setUnwatchedOnly(value => !value)} />
+      </View>
+      {!shown.length ? <Problem message={items.length ? 'Everything here is watched.' : `${library.name} is empty.`} /> : (
+        <View style={{ flex: 1, flexDirection: 'row' }}>
+          <View style={{ flex: 1 }}><Grid ref={grid} items={shown} onOpen={open} /></View>
+          {letters ? (
+            <View style={styles.letters}>
+              {LETTERS.map(letter => {
+                const index = firstByLetter.get(letter);
+                return (
+                  <Focusable
+                    key={letter}
+                    grow={false}
+                    disabled={index === undefined}
+                    focusable={index !== undefined}
+                    onPress={() => index !== undefined && grid.current?.scrollToIndex({ index, animated: false })}
+                    style={styles.letter}
+                    focusedStyle={{ backgroundColor: colors.text }}
+                  >
+                    {focused => <Text style={[styles.letterText, index === undefined && { color: colors.raised }, focused && { color: colors.background }]}>{letter}</Text>}
+                  </Focusable>
+                );
+              })}
+            </View>
+          ) : null}
+        </View>
+      )}
     </View>
   );
 }
@@ -303,4 +511,12 @@ const styles = StyleSheet.create({
   channelLogo: { width: s(60), height: s(34), marginRight: s(14) },
   liveTrack: { height: s(3), backgroundColor: colors.raised, borderRadius: s(2), marginTop: s(6) },
   liveFill: { height: '100%', borderRadius: s(2) },
+  libraryHead: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: edge.horizontal, marginTop: s(4), marginBottom: s(2), zIndex: 2 },
+  chip: { paddingHorizontal: s(11), paddingVertical: s(4), marginRight: s(6), borderRadius: s(12), borderWidth: s(1), borderColor: colors.raised },
+  chipOn: { borderColor: colors.soft },
+  chipText: { color: colors.muted, fontSize: s(11), fontWeight: '700' },
+  tools: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: edge.horizontal, paddingTop: s(6) },
+  letters: { width: s(22), marginRight: s(14), justifyContent: 'center' },
+  letter: { height: s(14), alignItems: 'center', justifyContent: 'center', borderRadius: s(3) },
+  letterText: { color: colors.muted, fontSize: s(9), fontWeight: '800' },
 });

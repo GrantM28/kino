@@ -12,6 +12,7 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useR
 import { BackHandler, StatusBar, StyleSheet, TVEventControl, View } from 'react-native';
 import { api, checkServer, normalizeAddress, server, setServer, setUnauthorizedHandler, type Item, type LiveChannel, type Preferences, type User } from './src/api';
 import { FocusMemory } from './src/components/Focusable';
+import { Splash } from './src/components/Splash';
 import { Loading } from './src/components/ui';
 import { ConnectScreen, OfflineScreen, SetupNeededScreen } from './src/screens/Connect';
 import { LivePlayerScreen } from './src/screens/LivePlayer';
@@ -78,6 +79,8 @@ type Phase =
 
 export default function App() {
   const [phase, setPhase] = useState<Phase>({ name: 'loading' });
+  const [splash, setSplash] = useState(true);
+  const splashDone = useCallback(() => setSplash(false), []);
 
   /** Where to go once the server answers: Kino, or a profile or sign-in. */
   const arrive = useCallback(async () => {
@@ -117,7 +120,7 @@ export default function App() {
   let body: React.ReactNode;
   switch (phase.name) {
     case 'loading':
-      body = <Loading />;
+      body = splash ? null : <Loading />;
       break;
     case 'connect':
       body = <ConnectScreen current={phase.current} check={checkServer} onConnected={connected} />;
@@ -152,6 +155,7 @@ export default function App() {
     <View style={styles.app}>
       <StatusBar hidden />
       {body}
+      {splash ? <Splash ready={phase.name !== 'loading'} onDone={splashDone} /> : null}
     </View>
   );
 }
