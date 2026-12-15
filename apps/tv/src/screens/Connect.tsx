@@ -6,6 +6,7 @@ import React, { useRef, useState } from 'react';
 import { StyleSheet, Text, TextInput, View } from 'react-native';
 import { APP_VERSION, normalizeAddress, type Status } from '../api';
 import { Focusable } from '../components/Focusable';
+import { useRemoteKeys } from '../remoteKeys';
 import { Button } from '../components/ui';
 import { accentColor, colors, s, type } from '../theme';
 
@@ -62,6 +63,12 @@ export function ConnectScreen({ current, check, onConnected }: { current: string
     });
   };
 
+  // The remote's own number buttons type too (not while the system keyboard is up: it has them itself).
+  useRemoteKeys(key => {
+    if (key === 'delete') setHost(value => value.slice(0, -1));
+    else add(key);
+  }, !typing);
+
   const connect = async () => {
     const address = normalizeAddress(/^https?:\/\//i.test(host) ? host : `${scheme}://${host}`);
     if (!host.trim() || !address) {
@@ -94,7 +101,7 @@ export function ConnectScreen({ current, check, onConnected }: { current: string
         <Brand />
         <Text style={[type.title, { marginBottom: s(6) }]}>Connect to your Kino server</Text>
         <Text style={[type.body, { maxWidth: s(320) }]}>
-          Enter the address you open Kino at in a browser. It's shown in Kino's settings under this server.
+          Enter the address you open Kino at in a browser. It's shown in Kino's settings under this server. Your remote's number buttons type too.
         </Text>
         {message ? <Text style={[type.body, styles.message]}>{message}</Text> : null}
         <Text style={styles.version}>Kino for TV {APP_VERSION}</Text>

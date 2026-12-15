@@ -4,6 +4,7 @@
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Image, StyleSheet, Text, useTVEventHandler, View } from 'react-native';
+import { useRemoteKeys } from '../remoteKeys';
 import Video from 'react-native-video';
 import { useNav } from '../../App';
 import { absolute, api, type LiveChannel } from '../api';
@@ -64,6 +65,25 @@ export function LivePlayerScreen({ channel: first, channels }: { channel: LiveCh
     if (nextChannel && nextChannel.id !== channel.id) setChannel(nextChannel);
   };
 
+  // Typing a channel number on the remote's number buttons tunes to it once the typing stops.
+  const [typed, setTyped] = useState('');
+  const typedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useRemoteKeys(key => {
+    if (key === 'delete') return setTyped(value => value.slice(0, -1));
+    setTyped(value => {
+      const entry = (value + key).slice(0, 8);
+      if (typedTimer.current) clearTimeout(typedTimer.current);
+      typedTimer.current = setTimeout(() => {
+        const found = channels.find(other => other.number === entry) ?? channels.find(other => other.number.startsWith(entry));
+        if (found && found.id !== channel.id) setChannel(found);
+        else if (!found) showInfo();
+        setTyped('');
+      }, 1500);
+      return entry;
+    });
+  });
+  useEffect(() => () => { if (typedTimer.current) clearTimeout(typedTimer.current); }, []);
+
   useTVEventHandler(event => {
     const kind = event?.eventType;
     if (kind === 'up') step(-1);
@@ -103,6 +123,7 @@ export function LivePlayerScreen({ channel: first, channels }: { channel: LiveCh
           <View />
         </Focusable>
       )}
+      {typed ? <View style={styles.typed} pointerEvents="none"><Text style={styles.typedText}>{typed}</Text></View> : null}
       {info && !error ? (
         <View style={styles.info} pointerEvents="none">
           <View style={{ flexDirection: 'row', alignItems: 'center' }}>
@@ -118,7 +139,7 @@ export function LivePlayerScreen({ channel: first, channels }: { channel: LiveCh
             </>
           ) : null}
           {channel.next ? <Text style={[type.small, { marginTop: s(6) }]}>Next at {time(channel.next.start)}: {channel.next.title}</Text> : null}
-          <Text style={[type.small, { marginTop: s(10), color: colors.muted }]}>Up and Down change channel</Text>
+          <Text style={[type.small, { marginTop: s(10), color: colors.muted }]}>Up and Down change channel, or type its number</Text>
         </View>
       ) : null}
     </View>
@@ -133,4 +154,6 @@ const styles = StyleSheet.create({
   logo: { width: s(56), height: s(30), marginRight: s(12) },
   track: { height: s(3), backgroundColor: 'rgba(255,255,255,0.25)', borderRadius: s(2), marginTop: s(8), width: s(420) },
   fill: { height: '100%', borderRadius: s(2) },
+  typed: { position: 'absolute', top: edge.vertical, right: edge.horizontal, backgroundColor: 'rgba(0,0,0,0.75)', paddingHorizontal: s(16), paddingVertical: s(8), borderRadius: s(8) },
+  typedText: { color: colors.text, fontSize: s(30), fontWeight: '800', fontVariant: ['tabular-nums'] },
 });
