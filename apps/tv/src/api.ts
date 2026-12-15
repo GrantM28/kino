@@ -218,6 +218,19 @@ export interface LiveProgram {
   title: string;
   subtitle: string | null;
   description: string | null;
+  category?: string | null;
+  season?: number | null;
+  episode?: number | null;
+  isNew?: boolean;
+  /** Set when this showing is scheduled to record, or recording. */
+  recordingId?: number | null;
+}
+
+export interface LiveGuide {
+  from: number;
+  to: number;
+  channels: LiveChannel[];
+  programs: LiveProgram[];
 }
 
 export interface LiveChannel {
@@ -363,6 +376,9 @@ export const api = {
 
   liveStatus: () => request<{ available: boolean; channels: number }>('GET', '/api/live'),
   liveChannels: () => request<LiveChannel[]>('GET', '/api/live/channels'),
+  liveGuide: (from: number, hours: number) => request<LiveGuide>('GET', `/api/live/guide?from=${Math.round(from)}&hours=${hours}`),
+  record: (channelId: number, start: number, series = false) => request<{ id: number; ruleId: number | null }>('POST', '/api/live/recordings', { channelId, start, series }),
+  cancelRecording: (id: number) => request<{ ok: true }>('DELETE', `/api/live/recordings/${id}`),
   watchChannel: (id: number) => request<{ sessionId: string; playlist: string }>('POST', `/api/live/channels/${id}/watch`, {}, 60000),
   stopLiveSession: (id: string) => request<{ ok: true }>('DELETE', `/api/live/sessions/${id}`),
 };
