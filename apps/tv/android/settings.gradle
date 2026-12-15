@@ -1,0 +1,10 @@
+pluginManagement { includeBuild("../node_modules/@react-native/gradle-plugin") }
+plugins {
+  id("com.facebook.react.settings")
+  // Finds JDK 21 for the build (gradle/gradle-daemon-jvm.properties) on machines that lack it.
+  id("org.gradle.toolchains.foojay-resolver-convention") version "1.0.0"
+}
+extensions.configure(com.facebook.react.ReactSettingsExtension){ ex -> ex.autolinkLibrariesFromCommand() }
+rootProject.name = 'KinoTV'
+include ':app'
+includeBuild('../node_modules/@react-native/gradle-plugin')

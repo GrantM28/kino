@@ -50,6 +50,8 @@ test('commands go only to players still watching, and a player id stays with its
 test('clients are named from the user agent', () => {
   assert.equal(describeClient('Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:133.0) Gecko/20100101 Firefox/133.0'), 'Firefox on Windows');
   assert.equal(describeClient('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36 Edg/131.0'), 'Edge on Windows');
+  assert.equal(describeClient('KinoApp/0.9.2 (Fire TV)'), 'Kino for Fire TV');
+  assert.equal(describeClient('KinoApp/0.9.2 (Apple TV)'), 'Kino for Apple TV');
   assert.equal(describeClient('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1'), 'Safari on iPhone');
   assert.equal(describeClient('Mozilla/5.0 (Linux; Android 12; BRAVIA 4K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36 KinoTV/0.9.1'), 'Kino for Android TV');
   assert.equal(describeClient(undefined), 'A browser');
