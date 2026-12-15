@@ -5,7 +5,6 @@
  */
 import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { api, clock, type Dashboard, type LibraryKind, type LibraryTask } from '../../api';
-import { Icon } from '../../components/Icon';
 import { Link } from '../../router';
 import { EVENT_LABELS, KIND_LABELS } from './Admin';
 
@@ -57,25 +56,39 @@ function Progress({ done, total }: { done: number; total: number }) {
   );
 }
 
-function Stat({ label, value, note }: { label: string; value: string; note?: string }) {
+/** A section, like the other settings pages: a heading over a rule, then rows. */
+function Section({ title, link, children }: { title: string; link?: { to: string; label: string }; children: React.ReactNode }) {
   return (
-    <div className="dash-stat">
-      <span className="dash-stat-value">{value}</span>
-      <span className="dash-stat-label">{label}</span>
-      {note && <span className="dash-stat-note">{note}</span>}
-    </div>
-  );
-}
-
-function Card({ title, icon, aside, children, wide }: { title: string; icon: Parameters<typeof Icon>[0]['name']; aside?: React.ReactNode; children: React.ReactNode; wide?: boolean }) {
-  return (
-    <section className={wide ? 'dash-card wide' : 'dash-card'}>
-      <header>
-        <h2><Icon name={icon} size={16} /> {title}</h2>
-        {aside}
+    <section className="sheet dash-section">
+      <header className="sheet-head">
+        <h2>{title}</h2>
+        {link && <Link to={link.to} className="sheet-link">{link.label}</Link>}
       </header>
       {children}
     </section>
+  );
+}
+
+/** The totals across the top, read at a glance. */
+function Figures({ data }: { data: Dashboard }) {
+  const totals = data.libraries.reduce((sum, library) => ({ titles: sum.titles + library.titles, episodes: sum.episodes + library.episodes, bytes: sum.bytes + library.bytes, hours: sum.hours + library.hours }), { titles: 0, episodes: 0, bytes: 0, hours: 0 });
+  const figures: [string, string][] = [
+    ['Watching now', count(data.playing.length)],
+    ['Titles', count(totals.titles)],
+    ['Episodes', count(totals.episodes)],
+    ['On disk', bytes(totals.bytes)],
+    ['Hours to watch', count(totals.hours)],
+    ['Users', count(data.users.length)],
+  ];
+  return (
+    <dl className="dash-figures">
+      {figures.map(([label, value]) => (
+        <div key={label} className="dash-figure">
+          <dd>{value}</dd>
+          <dt>{label}</dt>
+        </div>
+      ))}
+    </dl>
   );
 }
 
@@ -84,7 +97,7 @@ function Activity({ data }: { data: Dashboard }) {
   const eta = task ? estimate(task) : null;
   const idle = !task && !waitingScans.length && !waitingLookups.length && !intros.current && !intros.queued && !thumbnails.current && !thumbnails.queued && !conversions;
   return (
-    <Card title="What the server is doing" icon="activity" wide>
+    <Section title="What the server is doing">
       {idle && <p className="muted">Nothing right now. Libraries are up to date.</p>}
       {task && (
         <div className="dash-task">
@@ -113,7 +126,7 @@ function Activity({ data }: { data: Dashboard }) {
         )}
         {conversions > 0 && <li><span className="pill">Running</span> Converting video for {conversions === 1 ? 'one viewer' : `${conversions} viewers`}</li>}
       </ul>
-    </Card>
+    </Section>
   );
 }
 
@@ -121,12 +134,12 @@ type Viewer = Dashboard['playing'][number];
 
 function NowPlaying({ data }: { data: Dashboard }) {
   return (
-    <Card title="Now playing" icon="play" aside={<span className="muted small">{data.playing.length ? `${data.playing.length} watching` : ''}</span>}>
+    <Section title="Now playing">
       {!data.playing.length && <p className="muted">Nobody is watching.</p>}
-      <ul className="dash-list now-playing">
+      <ul className="dash-list viewer-list">
         {data.playing.map(viewer => <ViewerRow key={viewer.player ?? `${viewer.username}-${viewer.itemId}`} viewer={viewer} />)}
       </ul>
-    </Card>
+    </Section>
   );
 }
 
@@ -199,15 +212,8 @@ function ViewerRow({ viewer }: { viewer: Viewer }) {
 }
 
 function Libraries({ data }: { data: Dashboard }) {
-  const totals = data.libraries.reduce((sum, library) => ({ titles: sum.titles + library.titles, episodes: sum.episodes + library.episodes, bytes: sum.bytes + library.bytes, hours: sum.hours + library.hours }), { titles: 0, episodes: 0, bytes: 0, hours: 0 });
   return (
-    <Card title="Libraries" icon="library" wide aside={<Link to="/settings/libraries" className="text-link small">Manage</Link>}>
-      <div className="dash-stats">
-        <Stat label="Titles" value={count(totals.titles)} />
-        <Stat label="Episodes" value={count(totals.episodes)} />
-        <Stat label="On disk" value={bytes(totals.bytes)} />
-        <Stat label="To watch" value={`${count(totals.hours)} h`} />
-      </div>
+    <Section title="Libraries" link={{ to: '/settings/libraries', label: 'Manage' }}>
       <div className="table-wrap">
         <table className="data">
           <thead><tr><th>Library</th><th className="num">Titles</th><th className="num">Size</th><th>Artwork and details</th><th>Last scan</th></tr></thead>
@@ -243,13 +249,13 @@ function Libraries({ data }: { data: Dashboard }) {
       {data.libraries.some(library => library.unmatched) && (
         <p className="muted small">"Not found" titles matched no source. Open one and use <strong>Fix match</strong>, or check how its folder is named.</p>
       )}
-    </Card>
+    </Section>
   );
 }
 
 function Users({ data }: { data: Dashboard }) {
   return (
-    <Card title="Users" icon="users" aside={<Link to="/settings/users" className="text-link small">Manage</Link>}>
+    <Section title="Users" link={{ to: '/settings/users', label: 'Manage' }}>
       <ul className="dash-list">
         {data.users.map(user => (
           <li key={user.id}>
@@ -264,26 +270,27 @@ function Users({ data }: { data: Dashboard }) {
           </li>
         ))}
       </ul>
-    </Card>
+    </Section>
   );
 }
 
 function Server({ data }: { data: Dashboard }) {
   return (
-    <Card title="Server" icon="settings" aside={<Link to="/settings/activity" className="text-link small">Details</Link>}>
-      <div className="dash-stats">
-        <Stat label="Version" value={data.server.version ?? '—'} />
-        <Stat label="Up for" value={duration(Date.now() - data.server.startedAt)} />
-        <Stat label="Memory" value={data.server.memory ? bytes(data.server.memory) : '—'} />
-      </div>
-      <p className="muted small">Node {data.server.node} · {data.server.platform}</p>
-    </Card>
+    <Section title="Server" link={{ to: '/settings/activity', label: 'Details' }}>
+      <dl className="dash-facts">
+        <div><dt>Version</dt><dd>{data.server.version ?? '—'}</dd></div>
+        <div><dt>Up for</dt><dd>{duration(Date.now() - data.server.startedAt)}</dd></div>
+        <div><dt>Memory</dt><dd>{data.server.memory ? bytes(data.server.memory) : '—'}</dd></div>
+        <div><dt>Node</dt><dd>{data.server.node}</dd></div>
+        <div><dt>System</dt><dd>{data.server.platform}</dd></div>
+      </dl>
+    </Section>
   );
 }
 
 function Events({ data }: { data: Dashboard }) {
   return (
-    <Card title="Recent events" icon="shield" aside={<Link to="/settings/log" className="text-link small">All</Link>}>
+    <Section title="Recent events" link={{ to: '/settings/log', label: 'All' }}>
       {!data.events.length && <p className="muted">None yet.</p>}
       <ul className="dash-list">
         {data.events.map(event => (
@@ -295,7 +302,7 @@ function Events({ data }: { data: Dashboard }) {
           </li>
         ))}
       </ul>
-    </Card>
+    </Section>
   );
 }
 
@@ -335,13 +342,18 @@ export function DashboardSettings() {
   if (!data) return error ? <p className="error">{error}</p> : <div className="spinner" />;
   return (
     <div className="dashboard">
-      {error && <p className="error small">Couldn't refresh: {error}</p>}
-      <Activity data={data} />
-      <NowPlaying data={data} />
-      <Users data={data} />
-      <Server data={data} />
-      <Libraries data={data} />
-      <Events data={data} />
+      {error && <p className="error small dash-wide">Couldn't refresh: {error}</p>}
+      <Figures data={data} />
+      <div className="dash-column">
+        <Activity data={data} />
+        <NowPlaying data={data} />
+        <Libraries data={data} />
+      </div>
+      <div className="dash-column">
+        <Users data={data} />
+        <Server data={data} />
+        <Events data={data} />
+      </div>
     </div>
   );
 }

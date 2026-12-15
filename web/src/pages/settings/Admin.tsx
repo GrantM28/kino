@@ -313,7 +313,7 @@ export function UserSettings({ me }: { me: User }) {
 }
 
 export const EVENT_LABELS: Record<string, string> = {
-  setup: 'Server set up', login: 'Signed in', login_failed: 'Failed sign-in', login_blocked: 'Sign-in blocked', logout: 'Signed out',
+  setup: 'Server set up', metadata_edited: 'Details edited', login: 'Signed in', login_failed: 'Failed sign-in', login_blocked: 'Sign-in blocked', logout: 'Signed out',
   two_factor_failed: 'Wrong 2FA code', two_factor_enabled: '2FA on', two_factor_disabled: '2FA off', recovery_code_used: 'Recovery code used',
   password_changed: 'Password changed', password_reset: 'Password reset', user_created: 'User added', user_deleted: 'User deleted',
   user_role_changed: 'Role changed', sessions_revoked: 'Sessions ended', library_added: 'Library added', library_removed: 'Library removed',
@@ -342,9 +342,9 @@ export function SecurityLog() {
             {shown.map(event => (
               <tr key={event.id} className={WARNING_EVENTS.has(event.type) ? 'warn' : ''}>
                 <td className="mono nowrap">{when(event.at)}</td>
-                <td>{EVENT_LABELS[event.type] ?? event.type}</td>
+                <td className="nowrap">{EVENT_LABELS[event.type] ?? event.type}</td>
                 <td>{event.username ?? '—'}</td>
-                <td className="mono">{event.ip ?? '—'}</td>
+                <td className="mono nowrap">{event.ip ?? '—'}</td>
                 <td className="muted">{event.detail ?? ''}</td>
               </tr>
             ))}
