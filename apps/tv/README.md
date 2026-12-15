@@ -6,7 +6,7 @@ It talks to the Kino server's API and plays video in the TV's own player
 
 | Platform | Status |
 | --- | --- |
-| Android TV, Google TV | Builds here and in CI (`kino-tv.apk`) |
+| Android TV, Google TV | `kino-tv.apk`, attached to every Kino release |
 | Fire TV (Fire OS) | The same APK; Fire OS is Android |
 | Apple TV | Builds in CI for the tvOS simulator (unsigned). A real Apple TV needs it signed with an Apple developer account |
 | Fire TV (Vega OS), LG webOS, Samsung Tizen | Planned |
@@ -19,7 +19,16 @@ It talks to the Kino server's API and plays video in the TV's own player
 - The player: plays the file as it is when the TV can decode it (checked against the TV's own decoders),
   and the server's converted stream when not. Subtitles, audio tracks, resume, skip intro, next episode,
   and the dashboard's Now playing (an admin can message or stop it).
-- Live TV: the channel list with what's on, and Up and Down to change channel.
+- Live TV: watch a channel, with Up and Down or the number buttons to change channel.
+
+## Installing
+
+1. Download `kino-tv.apk` from the latest [release](https://github.com/GrantM28/kino/releases/latest).
+2. Copy it to the TV (a USB stick, or an app like *Send Files to TV* or *Downloader*) and open it.
+3. Allow installing apps from that source when the TV asks.
+4. Open Kino, enter your server's address, and sign in.
+
+It replaces the old Kino for Android TV app, which only opened the web app; uninstall that one.
 
 ## Building
 
