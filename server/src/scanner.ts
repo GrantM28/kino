@@ -15,7 +15,7 @@ import path from 'node:path';
 import type { Db } from './db.ts';
 import { transaction } from './db.ts';
 import { nfoCandidates } from './nfo.ts';
-import { parseEpisode, parseSeasonFolder, parseTitle, sortTitle, VIDEO_EXTENSIONS } from './parse.ts';
+import { dateInName, isSpecial, type ParsedEpisode, parseEpisode, parseLooseEpisode, parseSeasonFolder, parseTitle, sortTitle, titleFromName, VIDEO_EXTENSIONS } from './parse.ts';
 import { type MediaInfo, probe } from './probe.ts';
 import { syncSidecars } from './subtitles.ts';
 import { isTrailerFile, syncTrailers } from './trailers.ts';
@@ -147,6 +147,89 @@ function renameUnmatchedShows(db: Db, libraryId: number): void {
   }
 }
 
+/** When a video was published: yt-dlp's `.info.json` beside it, a date in its name, or the file's own date. */
+async function publishedAt(found: FoundFile, siblings: string[]): Promise<number> {
+  const stem = path.parse(found.file).name;
+  const info = siblings.find(name => name === `${stem}.info.json`);
+  if (info) {
+    try {
+      const text = await fs.readFile(path.join(path.dirname(found.file), info), 'utf8');
+      const match = /"upload_date"\s*:\s*"(\d{4})(\d{2})(\d{2})"/.exec(text);
+      if (match) return Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+    } catch {
+      // Unreadable: fall back to the name or the file.
+    }
+  }
+  return dateInName(found.relative.at(-1)!) ?? found.mtime;
+}
+
+/**
+ * Numbers the episodes of a show folder whose names have no S01E01, folder by
+ * folder (a season folder, or the show's own):
+ * - When most of them carry a number (`Pocket Monsters 145`, `Part 2`), that's
+ *   the episode, in the folder's season or season 1; specials go to season 0.
+ * - When few do and the folder has no S01E01 names at all, as with a YouTube
+ *   channel's downloads, they're ordered by when they were published: the year
+ *   is the season (or the season folder's number) and the order the episode.
+ * Anything else, or a number another episode already has, is skipped with a reason.
+ */
+async function numberLooseEpisodes(files: FoundFile[], folders: Map<string, string[]>): Promise<Map<string, ParsedEpisode | { skipped: string }>> {
+  const groups = new Map<string, { strict: Set<string>; loose: FoundFile[] }>();
+  for (const found of files) {
+    if (found.relative.length < 2) continue;
+    const dir = path.dirname(found.file);
+    const group = groups.get(dir) ?? { strict: new Set<string>(), loose: [] };
+    groups.set(dir, group);
+    const strict = parseEpisode(found.relative.at(-1)!);
+    if (strict) group.strict.add(`${strict.season}:${strict.episode}`);
+    else group.loose.push(found);
+  }
+  const numbered = new Map<string, ParsedEpisode | { skipped: string }>();
+  for (const [dir, group] of groups) {
+    if (!group.loose.length) continue;
+    const sample = group.loose[0]!;
+    const seasonFolder = sample.relative.length > 2 ? parseSeasonFolder(sample.relative.at(-2)!) : null;
+    const parsed = group.loose.map(found => ({ found, loose: parseLooseEpisode(found.relative.at(-1)!), special: isSpecial(found.relative.at(-1)!) }));
+    const withNumbers = parsed.filter(entry => entry.loose || entry.special).length;
+    if (!group.strict.size && withNumbers * 2 < parsed.length) {
+      const dated = await Promise.all(group.loose.map(async found => ({ found, at: await publishedAt(found, folders.get(dir) ?? []) })));
+      dated.sort((a, b) => a.at - b.at || a.found.file.localeCompare(b.found.file));
+      const counts = new Map<number, number>();
+      for (const { found, at } of dated) {
+        const season = seasonFolder ?? new Date(at).getUTCFullYear();
+        const episode = (counts.get(season) ?? 0) + 1;
+        counts.set(season, episode);
+        numbered.set(found.file, { season, episode, title: titleFromName(found.relative.at(-1)!) });
+      }
+      continue;
+    }
+    const taken = new Set(group.strict);
+    let specials = 0;
+    // Numbered first, so a special without a number can't take a number one of them has.
+    parsed.sort((a, b) => Number(!a.loose) - Number(!b.loose) || a.found.file.localeCompare(b.found.file));
+    for (const { found, loose, special } of parsed) {
+      const name = found.relative.at(-1)!;
+      const season = special ? 0 : seasonFolder ?? 1;
+      let episode = loose?.episode ?? null;
+      if (special && episode === null) {
+        do episode = ++specials; while (taken.has(`0:${episode}`));
+      }
+      if (episode === null) {
+        numbered.set(found.file, { skipped: 'no episode number in the name' });
+        continue;
+      }
+      const key = `${season}:${episode}`;
+      if (taken.has(key)) {
+        numbered.set(found.file, { skipped: `another file is already ${season === 0 ? 'special' : 'episode'} ${episode}` });
+        continue;
+      }
+      taken.add(key);
+      numbered.set(found.file, { season, episode, title: loose?.title ?? (special ? titleFromName(name) : null) });
+    }
+  }
+  return numbered;
+}
+
 /** Where a scan is: files handled of all found, and the one being read. */
 export type ScanProgress = (done: number, total: number, current: string | null) => void;
 
@@ -162,6 +245,7 @@ export async function scanLibrary(db: Db, library: Library, ffprobePath: string,
     (db.prepare("SELECT id, path, size, mtime, added_at FROM items WHERE library_id = ? AND kind != 'show'").all(library.id) as unknown as ExistingRow[]).map(row => [row.path, row]),
   );
   const result: ScanResult = { added: 0, updated: 0, removed: 0, skipped: [] };
+  const loose = library.kind === 'shows' ? await numberLooseEpisodes(files, folders) : new Map<string, ParsedEpisode | { skipped: string }>();
   const seen = new Set<string>();
   const now = Date.now();
   const setAddedAt = db.prepare('UPDATE items SET added_at = ? WHERE id = ?');
@@ -201,12 +285,14 @@ export async function scanLibrary(db: Db, library: Library, ffprobePath: string,
       result.skipped.push(found.relative.join('/') + ' (episodes go inside a show folder)');
       continue;
     }
-    const episode = parseEpisode(found.relative.at(-1)!);
-    const seasonFromFolder = found.relative.length > 2 ? parseSeasonFolder(found.relative.at(-2)!) : null;
+    const fallback = loose.get(found.file);
+    const strict = parseEpisode(found.relative.at(-1)!);
+    const episode = strict ?? (fallback && 'season' in fallback ? fallback : null);
     if (!episode) {
-      result.skipped.push(found.relative.join('/') + ' (no S01E01-style number in the name)');
+      result.skipped.push(`${found.relative.join('/')} (${fallback && 'skipped' in fallback ? fallback.skipped : 'no episode number in the name'})`);
       continue;
     }
+    const seasonFromFolder = strict && found.relative.length > 2 ? parseSeasonFolder(found.relative.at(-2)!) : null;
     const showFolder = path.join(library.path, found.relative[0]!);
     const showId = ensureShow(db, library.id, showFolder, found.relative[0]!, now);
     const season = seasonFromFolder ?? episode.season;
@@ -228,6 +314,12 @@ export async function scanLibrary(db: Db, library: Library, ffprobePath: string,
   }
 
   transaction(db, () => {
+    // Unchanged files numbered by date move along when an older video arrives.
+    const renumber = db.prepare('UPDATE items SET season = ?, episode = ? WHERE id = ? AND (season IS NOT ? OR episode IS NOT ?)');
+    for (const [file, numbering] of loose) {
+      const row = existing.get(file);
+      if (row && 'season' in numbering) renumber.run(numbering.season, numbering.episode, row.id, numbering.season, numbering.episode);
+    }
     for (const [file, row] of existing) {
       if (!seen.has(file)) {
         db.prepare('DELETE FROM items WHERE id = ?').run(row.id);

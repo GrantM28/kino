@@ -878,6 +878,8 @@ details summary { cursor: pointer; color: var(--muted); }
 .hero .title-logo img { max-height: 140px; }
 .push-right { margin-left: auto; }
 .page-loading { min-height: 40vh; }
+.skipped-groups { list-style: none; padding: 0; margin: 8px 0 0; display: grid; gap: 4px; }
+.skipped-groups ul { margin: 4px 0 6px 18px; }
 .spinner.small { width: 18px; height: 18px; margin: 0; }
 
 /* Edit metadata */

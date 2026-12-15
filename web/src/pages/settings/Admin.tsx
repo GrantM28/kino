@@ -121,7 +121,7 @@ export function LibrarySettings({ metadataEnabled }: { metadataEnabled: boolean 
                         {!!library.lastResult?.skipped.length && (
                           <details>
                             <summary>{library.lastResult.skipped.length} file(s) skipped in the last scan</summary>
-                            <ul className="mono small">{library.lastResult.skipped.slice(0, 50).map(skipped => <li key={skipped}>{skipped}</li>)}</ul>
+                            <SkippedFiles files={library.lastResult.skipped} />
                           </details>
                         )}
                       </td>
@@ -353,5 +353,37 @@ export function SecurityLog() {
       </div>
       <p className="small muted">Kept for 180 days.</p>
     </Section>
+  );
+}
+
+/**
+ * The files a scan skipped, a line per show or folder with how many and why,
+ * opened to list the files themselves.
+ */
+function SkippedFiles({ files }: { files: string[] }) {
+  const groups = new Map<string, { reasons: Map<string, number>; files: string[] }>();
+  for (const line of files) {
+    const reason = /\(([^()]*)\)$/.exec(line)?.[1] ?? '';
+    const file = reason ? line.slice(0, -reason.length - 3) : line;
+    const folder = file.includes('/') ? file.split('/')[0]! : 'Library folder';
+    const group = groups.get(folder) ?? { reasons: new Map<string, number>(), files: [] };
+    groups.set(folder, group);
+    group.reasons.set(reason, (group.reasons.get(reason) ?? 0) + 1);
+    group.files.push(file.slice(folder.length + 1) || file);
+  }
+  return (
+    <ul className="skipped-groups small">
+      {[...groups].sort((a, b) => b[1].files.length - a[1].files.length).map(([folder, group]) => (
+        <li key={folder}>
+          <details>
+            <summary>
+              <strong>{folder}</strong> <span className="muted">{group.files.length} file{group.files.length === 1 ? '' : 's'}: {[...group.reasons.keys()].filter(Boolean).join('; ') || 'skipped'}</span>
+            </summary>
+            <ul className="mono">{group.files.slice(0, 200).map(file => <li key={file}>{file}</li>)}</ul>
+            {group.files.length > 200 && <p className="muted">and {group.files.length - 200} more</p>}
+          </details>
+        </li>
+      ))}
+    </ul>
   );
 }
