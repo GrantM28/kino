@@ -43,6 +43,11 @@ jobs:
               for (const run of JSON.parse(fs.readFileSync("sarif-results/" + file, "utf8")).runs) {
                 for (const result of run.results ?? []) {
                   const where = result.locations?.[0]?.physicalLocation;
+                  // A codeql[rule] comment above the line marks a finding as reviewed: shown, but not a failure.
+                  if (result.suppressions?.length) {
+                    console.log(`::notice file=${where?.artifactLocation?.uri},line=${where?.region?.startLine ?? 1}::Reviewed: ${result.ruleId}: ${result.message.text}`);
+                    continue;
+                  }
                   console.log(`::error file=${where?.artifactLocation?.uri},line=${where?.region?.startLine ?? 1}::${result.ruleId}: ${result.message.text}`);
                   count++;
                 }
