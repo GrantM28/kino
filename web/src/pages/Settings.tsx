@@ -16,6 +16,8 @@ import { ProfileSettings } from './settings/Profile';
 import { SecuritySettings } from './settings/Security';
 import { LiveTvSettings } from './settings/LiveTv';
 import { ConversionSettings, MetadataSettings } from './settings/Server';
+import { HealthSettings } from './settings/Health';
+import { NotificationSettings } from './settings/Notifications';
 
 interface Tab {
   id: string;
@@ -32,12 +34,14 @@ const TABS: Tab[] = [
   { id: 'appearance', label: 'Appearance', icon: 'palette', group: 'you', blurb: 'Theme, accent color, poster size and the rows on Home.' },
   { id: 'playback', label: 'Playback', icon: 'sliders', group: 'you', blurb: 'Quality, languages, subtitles and what plays next.' },
   { id: 'history', label: 'Watch history', icon: 'list', group: 'you', blurb: 'What you have watched, and how much.' },
+  { id: 'notifications', label: 'Notifications', icon: 'info', group: 'you', blurb: 'Notifications on this device for new episodes and finished recordings.' },
   { id: 'security', label: 'Account & security', icon: 'shield', group: 'you', blurb: 'Password, two-step verification and where you are signed in.' },
   { id: 'libraries', label: 'Libraries', icon: 'library', group: 'server', blurb: 'Media folders, scanning, and when Kino looks for new files.' },
   { id: 'metadata', label: 'Metadata', icon: 'database', group: 'server', blurb: 'Where artwork and details come from, API keys, and subtitles online.' },
   { id: 'conversion', label: 'Conversion', icon: 'cpu', group: 'server', blurb: 'Video conversion, seek-bar thumbnails and intro detection.' },
   { id: 'livetv', label: 'Live TV', icon: 'broadcast', group: 'server', blurb: 'Tuners, the TV guide, and which channels show.' },
   { id: 'users', label: 'Users', icon: 'users', group: 'server', blurb: 'Who can sign in, what each person may watch, and admins.' },
+  { id: 'health', label: 'Health', icon: 'alert', group: 'server', blurb: 'Disk space, files that won’t play, failed recordings, the GPU, and backups.' },
   { id: 'log', label: 'Security log', icon: 'key', group: 'server', blurb: 'Sign-ins, failed attempts and changes to accounts and settings.' },
 ];
 
@@ -66,6 +70,8 @@ export function SettingsPage({ user, tab, metadataEnabled, onUserChanged }: { us
     case 'profile': content = <ProfileSettings user={user} onUserChanged={onUserChanged} />; break;
     case 'playback': content = <PlaybackSettings />; break;
     case 'history': content = <HistorySettings me={user} />; break;
+    case 'notifications': content = <NotificationSettings />; break;
+    case 'health': content = <HealthSettings />; break;
     case 'security': content = <SecuritySettings user={user} onUserChanged={onUserChanged} />; break;
     case 'libraries': content = <LibrarySettings metadataEnabled={metadataEnabled} />; break;
     case 'metadata': content = <MetadataSettings />; break;

@@ -27,6 +27,7 @@ import { mediaRoutes } from './routes/media.ts';
 import { profileRoutes } from './routes/profiles.ts';
 import { familyRoutes } from './routes/family.ts';
 import { liveRoutes } from './routes/live.ts';
+import { maintenanceRoutes } from './routes/maintenance.ts';
 import { roomRoutes } from './routes/rooms.ts';
 import { LiveTv } from './live.ts';
 import { RoomService } from './rooms.ts';
@@ -66,8 +67,13 @@ function checkSameSite(req: IncomingMessage): void {
   } else if (origin === 'null' || req.headers['sec-fetch-site'] === 'cross-site') {
     throw new HttpError(403, 'Cross-site request blocked.');
   }
+  // A backup being restored is the one upload sent as itself; like JSON, its type can't be sent cross-site without the browser asking first.
+  if (req.url === '/api/admin/restore' && req.headers['content-type']?.toLowerCase() === BACKUP_TYPE) return;
   if (!req.headers['content-type']?.toLowerCase().startsWith('application/json')) throw new HttpError(415, 'Send JSON.');
 }
+
+/** The content type a backup is uploaded as. */
+export const BACKUP_TYPE = 'application/x-sqlite3';
 
 export function createApp(config: Config): App {
   const db = openDatabase(config.dataDir);
@@ -107,7 +113,11 @@ export function createApp(config: Config): App {
   roomRoutes(context, rooms);
   const live = new LiveTv(db, config, transcoder);
   liveRoutes(context, live);
+  // A restart is a clean stop: Docker's restart policy starts Kino again.
+  maintenanceRoutes(context, () => process.kill(process.pid, 'SIGTERM'));
   live.start();
+  live.onRecorded = recording => void context.push.recordingFinished(recording).catch(() => {});
+  context.push.start();
   router.add('GET', '/healthz', (_req, res) => sendJson(res, 200, { ok: true }));
 
   async function serveWeb(req: IncomingMessage, res: ServerResponse, pathname: string): Promise<void> {
@@ -227,6 +237,7 @@ export function createApp(config: Config): App {
       markers.stop();
       rooms.close();
       live.stop();
+      context.push.stop();
       transcoder.close();
       await new Promise<void>(resolve => {
         server.close(() => resolve());

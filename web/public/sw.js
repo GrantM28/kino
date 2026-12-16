@@ -57,3 +57,33 @@ self.addEventListener('fetch', event => {
     );
   }
 });
+
+// Push notifications: a recording finished, or a new episode of a show you watch.
+self.addEventListener('push', event => {
+  let message = { title: 'Kino', body: '', url: '/' };
+  try {
+    message = { ...message, ...event.data.json() };
+  } catch {
+    // Not one of Kino's; show it plainly.
+  }
+  event.waitUntil(self.registration.showNotification(message.title, {
+    body: message.body,
+    icon: '/icons/icon-192.png',
+    badge: '/icons/icon-192.png',
+    tag: message.tag,
+    data: { url: message.url },
+  }));
+});
+
+// Clicking one opens Kino at the right page, in a window already open if there is one.
+self.addEventListener('notificationclick', event => {
+  event.notification.close();
+  const url = new URL(event.notification.data?.url || '/', self.location.origin).href;
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(windows => {
+      const open = windows.find(client => new URL(client.url).origin === self.location.origin);
+      if (open) return open.focus().then(client => client.navigate(url));
+      return self.clients.openWindow(url);
+    }),
+  );
+});

@@ -9,7 +9,7 @@
  */
 import { randomInt } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { createSession, deviceSession, endSessionByHash, hashToken, SESSION_MAX_AGE_SECONDS, sessionUser, type User, userCount } from './auth.ts';
+import { createSession, deviceSession, endSessionByHash, getUser, hashToken, SESSION_MAX_AGE_SECONDS, sessionUser, type User, userCount } from './auth.ts';
 import type { Config } from './config.ts';
 import type { Db } from './db.ts';
 import { cookieHeader, HttpError, readCookie, type Router } from './http.ts';
@@ -25,6 +25,9 @@ import type { Transcoder } from './transcode.ts';
 import type { TrickplayService } from './trickplay.ts';
 import { Viewers } from './viewers.ts';
 import { Family } from './family.ts';
+import { PushService } from './push.ts';
+import { getItem } from './catalog.ts';
+import { canUseLiveTv } from './live.ts';
 
 export interface PendingTwoFactor {
   userId: number;
@@ -49,6 +52,8 @@ export interface Context {
   viewers: Viewers;
   /** Screen time and watch history. */
   family: Family;
+  /** Push notifications to the installed web app. */
+  push: PushService;
   /** Settings an admin changes in the web app, such as API keys. */
   settings: ServerSettings;
   openSubtitles: OpenSubtitles;
@@ -98,6 +103,10 @@ export function createContext(parts: Pick<Context, 'db' | 'config' | 'router' | 
     charts: new Charts(parts.metadata),
     viewers: new Viewers(),
     family: new Family(parts.db),
+    push: new PushService(db, (userId, itemId) => {
+      const user = getUser(db, userId);
+      return !!user && (itemId === null ? canUseLiveTv(user) : !!getItem(db, user, itemId));
+    }),
     loginByIp: new RateLimiter(10, 15 * 60_000),
     loginByUser: new RateLimiter(20, 15 * 60_000),
     pendingTwoFactor: new Map(),

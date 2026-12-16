@@ -8,9 +8,13 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { applyPendingRestore } from './backup.ts';
 
 /** A migration starting with this runs with foreign keys off (to rebuild a table), then checks them. */
 const NO_FOREIGN_KEYS = '-- no foreign keys';
+
+/** The database version this server brings a database up to. */
+export const schemaVersion = (): number => MIGRATIONS.length;
 
 const MIGRATIONS: string[] = [
   `
@@ -493,6 +497,17 @@ const MIGRATIONS: string[] = [
   );
   CREATE INDEX watch_log_day ON watch_log(user_id, day);
   `,
+  // 26: devices that get push notifications, and which kinds.
+  `
+  CREATE TABLE push_subscriptions (
+    endpoint TEXT PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    p256dh TEXT NOT NULL,
+    auth TEXT NOT NULL,
+    topics TEXT NOT NULL,
+    created_at INTEGER NOT NULL
+  );
+  `,
 ];
 
 
@@ -500,6 +515,7 @@ export type Db = DatabaseSync;
 
 export function openDatabase(dataDir: string): Db {
   fs.mkdirSync(dataDir, { recursive: true });
+  applyPendingRestore(dataDir);
   const db = new DatabaseSync(path.join(dataDir, 'kino.db'));
   db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;');
   // With WAL, NORMAL still never corrupts the database and skips a disk flush on every write; a bigger

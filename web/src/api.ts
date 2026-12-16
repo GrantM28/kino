@@ -545,6 +545,26 @@ export interface Activity {
 
 export type LoginResult = { user: User; preferences: Preferences; twoFactorRequired?: undefined } | { twoFactorRequired: true; ticket: string };
 
+export type HealthStatus = 'ok' | 'info' | 'warn' | 'error';
+
+export interface HealthCheck {
+  id: string;
+  title: string;
+  status: HealthStatus;
+  detail: string;
+  items?: { label: string; note?: string }[];
+}
+
+export interface BackupSummary {
+  version: number;
+  users: number;
+  admins: number;
+  titles: number;
+  libraries: number;
+}
+
+export type PushTopic = 'recordings' | 'episodes';
+
 export class ApiError extends Error {
   status: number;
   constructor(status: number, message: string) {
@@ -848,6 +868,21 @@ export const api = {
   signOutUser: (id: number) => request<{ revoked: number }>('POST', `/api/users/${id}/revoke-sessions`),
   folders: (folder: string | null) => request<{ path: string | null; parent: string | null; folders: { name: string; path: string }[]; truncated: boolean }>('GET', `/api/admin/folders${folder ? `?path=${encodeURIComponent(folder)}` : ''}`),
   events: () => request<SecurityEvent[]>('GET', '/api/admin/events'),
+  health: () => request<{ status: HealthStatus; checks: HealthCheck[]; restorePending: boolean }>('GET', '/api/admin/health'),
+  /** Uploads a backup to restore at the next restart. */
+  restoreBackup: async (file: File): Promise<{ staged: true; summary: BackupSummary }> => {
+    const response = await fetch('/api/admin/restore', { method: 'POST', headers: { 'Content-Type': 'application/x-sqlite3' }, body: file });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new ApiError(response.status, (data as { error?: string }).error ?? 'That backup could not be restored.');
+    return data as { staged: true; summary: BackupSummary };
+  },
+  cancelRestore: () => request<{ ok: true }>('DELETE', '/api/admin/restore'),
+  restartServer: () => request<{ ok: true }>('POST', '/api/admin/restart'),
+  pushKey: () => request<{ publicKey: string; topics: PushTopic[] }>('GET', '/api/push/key'),
+  pushStatus: (endpoint: string) => request<{ topics: PushTopic[] | null }>('POST', '/api/push/status', { endpoint }),
+  pushSubscribe: (subscription: PushSubscriptionJSON, topics: PushTopic[]) => request<{ topics: PushTopic[] }>('POST', '/api/push/subscribe', { subscription, topics }),
+  pushUnsubscribe: (endpoint: string) => request<{ ok: true }>('DELETE', '/api/push/subscribe', { endpoint }),
+  pushTest: () => request<{ sent: number }>('POST', '/api/push/test'),
   activity: () => request<Activity>('GET', '/api/admin/activity'),
   dashboard: () => request<Dashboard>('GET', '/api/admin/dashboard'),
 };
