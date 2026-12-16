@@ -166,6 +166,7 @@ export function Card({ item, wide, onPress, onFocus, preferred, caption: shown }
           </View>
         ) : null}
         {item.progress?.watched && item.kind !== 'show' ? <View style={[styles.watched, { backgroundColor: accentColor() }]}><Text style={styles.watchedMark}>✓</Text></View> : null}
+        {item.newEpisodes ? <View style={[styles.newDot, { backgroundColor: accentColor() }]} /> : null}
         {item.kind === 'show' && item.unwatched ? <View style={[styles.watched, { backgroundColor: accentColor() }]}><Text style={styles.watchedMark}>{item.unwatched}</Text></View> : null}
       </Focusable>
       <Text style={styles.caption} numberOfLines={1}>{caption}</Text>
@@ -296,6 +297,7 @@ const styles = StyleSheet.create({
   caption: { ...type.small, color: colors.soft, marginTop: s(6) },
   track: { position: 'absolute', left: 0, right: 0, bottom: 0, height: s(3), backgroundColor: 'rgba(0,0,0,0.6)' },
   trackFill: { height: '100%' },
+  newDot: { position: 'absolute', top: s(8), left: s(8), width: s(12), height: s(12), borderRadius: s(6), borderWidth: s(2), borderColor: colors.background },
   watched: { position: 'absolute', top: s(5), right: s(5), minWidth: s(16), height: s(16), borderRadius: s(8), alignItems: 'center', justifyContent: 'center', paddingHorizontal: s(3) },
   watchedMark: { color: '#000', fontSize: s(9), fontWeight: '800' },
 });

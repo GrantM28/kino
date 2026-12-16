@@ -454,6 +454,16 @@ const MIGRATIONS: string[] = [
   ALTER TABLE items ADD COLUMN absolute_episode INTEGER;
   ALTER TABLE items ADD COLUMN season_sizes TEXT;
   `,
+  // 23: the audio and subtitle language each profile chose for a show, for every episode of it. NULL: no choice; '' subtitles: off.
+  `
+  CREATE TABLE show_tracks (
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    show_id INTEGER NOT NULL REFERENCES items(id) ON DELETE CASCADE,
+    audio_language TEXT,
+    subtitle_language TEXT,
+    PRIMARY KEY (user_id, show_id)
+  );
+  `,
 ];
 
 

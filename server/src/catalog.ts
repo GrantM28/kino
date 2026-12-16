@@ -346,6 +346,40 @@ export function continueWatching(db: Db, viewer: User, limit = 20): ItemView[] {
   return [...inProgress, ...upNext].slice(0, limit);
 }
 
+/**
+ * Shows the viewer has watched some of that got episodes since they last
+ * watched one, newest first, each with how many of those they haven't seen.
+ */
+export function newEpisodes(db: Db, viewer: User, limit = 20): (ItemView & { newEpisodes: number })[] {
+  const rows = db.prepare(
+    `SELECT e.parent_id AS show_id, COUNT(*) AS fresh, MAX(e.added_at) AS newest
+     FROM items e
+     JOIN (SELECT w.parent_id AS show_id, MAX(p.updated_at) AS at FROM progress p JOIN items w ON w.id = p.item_id
+           WHERE p.user_id = :user AND w.kind = 'episode' GROUP BY w.parent_id) seen ON seen.show_id = e.parent_id
+     LEFT JOIN progress pe ON pe.user_id = :user AND pe.item_id = e.id
+     WHERE e.kind = 'episode' AND e.added_at > seen.at AND (pe.item_id IS NULL OR pe.watched = 0)
+     GROUP BY e.parent_id ORDER BY newest DESC LIMIT :limit`,
+  ).all({ user: viewer.id, limit }) as { show_id: number; fresh: number }[];
+  return rows.flatMap(row => {
+    const show = getItem(db, viewer, row.show_id);
+    return show ? [{ ...show, newEpisodes: row.fresh }] : [];
+  });
+}
+
+/** The audio and subtitle languages a viewer chose for a show (null: no choice; '' subtitles: off). */
+export function showTracks(db: Db, userId: number, showId: number): { audioLanguage: string | null; subtitleLanguage: string | null } | null {
+  const row = db.prepare('SELECT audio_language, subtitle_language FROM show_tracks WHERE user_id = ? AND show_id = ?').get(userId, showId) as { audio_language: string | null; subtitle_language: string | null } | undefined;
+  return row ? { audioLanguage: row.audio_language, subtitleLanguage: row.subtitle_language } : null;
+}
+
+/** Saves a viewer's audio or subtitle language for a show; a field left out keeps what was there. */
+export function setShowTracks(db: Db, userId: number, showId: number, choice: { audioLanguage?: string; subtitleLanguage?: string }): void {
+  db.prepare(
+    `INSERT INTO show_tracks (user_id, show_id, audio_language, subtitle_language) VALUES (:user, :show, :audio, :subtitle)
+     ON CONFLICT (user_id, show_id) DO UPDATE SET audio_language = COALESCE(:audio, audio_language), subtitle_language = COALESCE(:subtitle, subtitle_language)`,
+  ).run({ user: userId, show: showId, audio: choice.audioLanguage ?? null, subtitle: choice.subtitleLanguage ?? null });
+}
+
 export function recentlyAdded(db: Db, viewer: User, kind: 'movie' | 'show', limit = 20): ItemView[] {
   if (kind === 'movie') {
     return (db.prepare(`${SELECT} WHERE i.kind = 'movie'${scopeSql(viewer)} ORDER BY i.added_at DESC LIMIT :limit`).all({ user: viewer.id, limit }) as unknown as Row[]).map(view);

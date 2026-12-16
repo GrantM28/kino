@@ -74,6 +74,8 @@ export interface Item {
   rating: number | null;
   contentRating: string | null;
   inList: boolean;
+  /** On the New episodes row: episodes added since the viewer last watched the show. */
+  newEpisodes?: number;
   favorite?: boolean;
   logo?: string | null;
   unwatched?: number;
@@ -83,6 +85,7 @@ export interface Item {
 export interface Home {
   featured?: Item[];
   continueWatching: Item[];
+  newEpisodes?: Item[];
   recommended?: { note: string; items: Item[] } | null;
   seasonal?: { title: string; note: string; items: Item[] } | null;
   because: { basedOn: { id: number; title: string }; items: Item[] } | null;
@@ -136,6 +139,8 @@ export interface ItemDetail {
   episodes?: Item[];
   similar?: Item[];
   next?: Item | null;
+  /** For an episode: the audio and subtitle languages chosen for its show (null: no choice; '' subtitles: off). */
+  showTracks?: { audioLanguage: string | null; subtitleLanguage: string | null } | null;
   markers?: { intro?: { start: number; end: number }; credits?: { start: number; end: number } };
   subtitles?: SubtitleTrack[];
   audioTracks?: AudioTrack[];
@@ -357,6 +362,7 @@ export const api = {
   search: (query: string) => request<Item[]>('GET', `/api/search?q=${encodeURIComponent(query)}`),
   setInList: (id: number, inList: boolean) => request<{ inList: boolean }>('PUT', `/api/items/${id}/list`, { inList }),
   setFavorite: (id: number, favorite: boolean) => request<{ favorite: boolean }>('PUT', `/api/items/${id}/favorite`, { favorite }),
+  setShowTracks: (id: number, choice: { audioLanguage?: string; subtitleLanguage?: string }) => request<unknown>('PUT', `/api/items/${id}/tracks`, choice),
   setWatched: (id: number, watched: boolean) => request<{ ok: true }>('PUT', `/api/items/${id}/watched`, { watched }),
 
   playback: (id: number, capabilities: Capabilities, quality: Quality, audio: number | null) =>
