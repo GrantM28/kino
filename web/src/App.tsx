@@ -106,6 +106,8 @@ export function App() {
   else if (path.startsWith('/book/')) page = <BookPage key={path} id={id('/book/')} isAdmin={user.isAdmin} />;
   else if (path.startsWith('/item/')) page = <DetailPage key={path} id={id('/item/')} user={user} />;
   else if (path === '/search') page = <SearchPage key={location} />;
+  // A kids profile has no Live TV or settings; those links go Home.
+  else if (user.kids && (path.startsWith('/live') || path.startsWith('/settings'))) page = <HomePage user={user} />;
   else if (path.startsWith('/settings')) page = <SettingsPage user={user} tab={path.split('/')[2] ?? ''} metadataEnabled={status.metadataEnabled} onUserChanged={updated => setStatus({ ...status, user: updated })} />;
   else page = <HomePage user={user} />;
 

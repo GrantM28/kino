@@ -24,6 +24,7 @@ import type { MarkerService } from './markers.ts';
 import type { Transcoder } from './transcode.ts';
 import type { TrickplayService } from './trickplay.ts';
 import { Viewers } from './viewers.ts';
+import { Family } from './family.ts';
 
 export interface PendingTwoFactor {
   userId: number;
@@ -46,6 +47,8 @@ export interface Context {
   charts: Charts;
   /** Who is watching right now, and what an admin asked of their players. */
   viewers: Viewers;
+  /** Screen time and watch history. */
+  family: Family;
   /** Settings an admin changes in the web app, such as API keys. */
   settings: ServerSettings;
   openSubtitles: OpenSubtitles;
@@ -94,6 +97,7 @@ export function createContext(parts: Pick<Context, 'db' | 'config' | 'router' | 
     ...parts,
     charts: new Charts(parts.metadata),
     viewers: new Viewers(),
+    family: new Family(parts.db),
     loginByIp: new RateLimiter(10, 15 * 60_000),
     loginByUser: new RateLimiter(20, 15 * 60_000),
     pendingTwoFactor: new Map(),

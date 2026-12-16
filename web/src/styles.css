@@ -1126,3 +1126,22 @@ html.tv .row-scroll { padding-top: 10px; padding-bottom: 18px; scroll-padding: 0
 html.tv .row-scroll, html.tv .guide, html.tv * { scrollbar-width: none; }
 html.tv .player .icon-button:focus { background: rgba(255, 255, 255, 0.2); outline: 3px solid #fff; }
 html.tv[data-motion='reduce'] .poster-card:focus, html.tv[data-motion='reduce'] .wide-card:focus, html.tv[data-motion='reduce'] .collection-card:focus, html.tv[data-motion='reduce'] .album-card:focus { transform: none; }
+
+/* Watch history */
+.history-figures { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.history-bars { display: grid; grid-template-columns: repeat(14, minmax(0, 1fr)); gap: 6px; height: 140px; align-items: end; }
+.history-bar { height: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: 4px; }
+.history-bar span { width: 100%; min-height: 2px; background: var(--accent); }
+.history-bar small { color: var(--muted); font-size: 0.7rem; }
+.history-top { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; }
+.history-top a { display: flex; gap: 10px; align-items: center; color: inherit; }
+.history-top img, .history-noposter { width: 40px; aspect-ratio: 2 / 3; object-fit: cover; background: var(--surface-2); flex: none; }
+.history-top a > span { display: flex; flex-direction: column; min-width: 0; }
+.history-list { list-style: none; margin: 0; padding: 0; }
+.history-list li { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.history-list a { color: inherit; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.history-list .small { flex: none; }
+
+/* Kids mode: big posters, wide cards to match. */
+.kids-rows { --card-width: clamp(170px, 22vw, 260px); }
+.kids-rows .row h2 { font-size: 1.5rem; }

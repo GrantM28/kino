@@ -479,6 +479,20 @@ const MIGRATIONS: string[] = [
     PRIMARY KEY (user_id, channel_id)
   );
   `,
+  // 25: kids mode, screen-time limits, and the per-day watch log behind them and the stats.
+  `
+  ALTER TABLE users ADD COLUMN kids INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE users ADD COLUMN daily_minutes INTEGER;
+  ALTER TABLE users ADD COLUMN bedtime TEXT;
+  CREATE TABLE watch_log (
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    item_id INTEGER NOT NULL REFERENCES items(id) ON DELETE CASCADE,
+    day TEXT NOT NULL,
+    seconds INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (user_id, item_id, day)
+  );
+  CREATE INDEX watch_log_day ON watch_log(user_id, day);
+  `,
 ];
 
 

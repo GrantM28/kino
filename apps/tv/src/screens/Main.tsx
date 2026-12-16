@@ -39,7 +39,7 @@ export function MainScreen({ active }: { active: boolean }) {
     { tab: { kind: 'home' }, label: 'Home' },
     { tab: { kind: 'search' }, label: 'Search' },
     ...libraries.map(library => ({ tab: { kind: 'library', library } as Tab, label: library.name })),
-    ...(live ? [{ tab: { kind: 'live' } as Tab, label: 'Live TV' }, { tab: { kind: 'recordings' } as Tab, label: 'Recordings' }] : []),
+    ...(live && !nav.session.user.kids ? [{ tab: { kind: 'live' } as Tab, label: 'Live TV' }, { tab: { kind: 'recordings' } as Tab, label: 'Recordings' }] : []),
   ];
   const user = nav.session.user;
 
@@ -56,7 +56,8 @@ export function MainScreen({ active }: { active: boolean }) {
           );
         })}
         <View style={{ flex: 1 }} />
-        <Focusable onPress={() => setTab({ kind: 'account' })} style={styles.avatar} focusedStyle={{ borderColor: colors.text }}>
+        {/* A kids profile has no settings: the avatar switches profile. */}
+        <Focusable onPress={() => (user.kids ? nav.switchProfile() : setTab({ kind: 'account' }))} style={styles.avatar} focusedStyle={{ borderColor: colors.text }}>
           <AvatarBadge color={user.avatar.color} emoji={user.avatar.emoji} name={user.username} size={26} />
         </Focusable>
       </View>
@@ -101,7 +102,15 @@ function HomeTab({ active }: { active: boolean }) {
     wasActive.current = active;
   }, [active, load]);
 
-  const rows = useMemo<HomeRowData[]>(() => (!home ? [] : [
+  const kids = !!nav.session.user.kids;
+  // A kids profile's Home is the same few rows, with big posters.
+  const rows = useMemo<HomeRowData[]>(() => (!home ? [] : kids ? [
+    { title: 'Keep watching', items: home.continueWatching, wide: true },
+    { title: 'My list', items: home.myList },
+    { title: 'Favorites', items: home.favorites ?? [] },
+    { title: 'Movies', items: home.recentMovies },
+    { title: 'Shows', items: home.recentShows },
+  ].filter(row => row.items.length) : [
     { title: 'Continue watching', items: home.continueWatching, wide: true },
     { title: 'New episodes', items: home.newEpisodes ?? [] },
     ...(home.because ? [{ title: `Because you watched ${home.because.basedOn.title}`, items: home.because.items }] : []),
@@ -111,7 +120,7 @@ function HomeTab({ active }: { active: boolean }) {
     { title: 'Favorites', items: home.favorites ?? [] },
     { title: 'Recently added movies', items: home.recentMovies },
     { title: 'Recently added shows', items: home.recentShows },
-  ].filter(row => row.items.length)), [home]);
+  ].filter(row => row.items.length)), [home, kids]);
 
   if (error && !home) return <Problem message={error} onRetry={load} />;
   if (!home) return <Loading />;
@@ -121,7 +130,7 @@ function HomeTab({ active }: { active: boolean }) {
       {nav.session.preferences.showHero !== false ? <Stage first={home.featured?.[0] ?? home.continueWatching[0] ?? home.recentMovies[0] ?? null} connect={connectStage} /> : null}
       {rows.length ? (
         <RowScroller>
-          {rows.map(row => <Row key={row.title} title={row.title} items={row.items} wide={row.wide} onOpen={open} onFocusItem={onFocusItem} />)}
+          {rows.map(row => <Row key={row.title} title={row.title} items={row.items} wide={row.wide} big={kids} onOpen={open} onFocusItem={onFocusItem} />)}
         </RowScroller>
       ) : <Text style={[type.body, { marginLeft: edge.horizontal }]}>Nothing here yet. Add a library in Kino's settings in a browser.</Text>}
     </View>

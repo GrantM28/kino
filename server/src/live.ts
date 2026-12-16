@@ -161,7 +161,7 @@ interface ActiveRecording {
 
 /** Live TV is for unrestricted profiles; broadcast TV has no ratings to check. */
 export function canUseLiveTv(user: User): boolean {
-  return user.isAdmin || (!user.maxRating && !user.libraries);
+  return user.isAdmin || (!user.maxRating && !user.libraries && !user.kids);
 }
 
 export class LiveTvError extends Error {

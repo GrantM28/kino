@@ -269,13 +269,16 @@ export function mediaRoutes(ctx: Context): void {
     if (!playableFile(db, id)) throw new HttpError(404, 'Not found.');
     requireAccess(user, id);
     saveProgress(db, user.id, id, position, duration);
+    ctx.family.record(user.id, id, body.paused !== true);
+    // Out of screen time (or into bedtime): the player stops and says why.
+    const timeUp = ctx.family.screenTime(user.id).message;
     // Players since 0.9.1 send an id, so the dashboard can tell them apart and send them a stop or a message.
     const player = playerId(body.player);
     const key = player ?? `legacy-${user.id}-${id}`;
     // At the very end the viewing is over; while the credits play it still counts.
     if (duration && position >= duration - 2) {
       ctx.viewers.leave(key);
-      sendJson(res, 200, { ok: true, command: null });
+      sendJson(res, 200, { ok: true, command: null, timeUp });
       return;
     }
     const command = ctx.viewers.report({
@@ -290,7 +293,7 @@ export function mediaRoutes(ctx: Context): void {
       address: ctx.ip(req),
       stream: streamId(body.stream),
     });
-    sendJson(res, 200, { ok: true, command: player ? command : null });
+    sendJson(res, 200, { ok: true, command: player ? command : null, timeUp });
   });
 
   router.add('PUT', '/api/items/:id/watched', async (req, res, params) => {
@@ -312,6 +315,8 @@ export function mediaRoutes(ctx: Context): void {
     const body = await readJson(req);
     const quality = QUALITIES.includes(body.quality as Quality) ? (body.quality as Quality) : 'auto';
     const audio = Number.isInteger(body.audio) && (body.audio as number) >= 0 ? (body.audio as number) : null;
+    const screenTime = ctx.family.screenTime(user.id);
+    if (screenTime.blocked) throw new HttpError(403, screenTime.message!);
     const decision = decidePlayback(file.path, file.info, { capabilities: cleanCapabilities(body.capabilities), quality, audio });
     // And the next episode's, while this one plays.
     const following = nextEpisode(db, user, file.id);

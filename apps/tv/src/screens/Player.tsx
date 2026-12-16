@@ -66,7 +66,7 @@ export function PlayerScreen({ id, start }: { id: number; start: number }) {
   const [subtitle, setSubtitle] = useState<string>('off');
   const [audio, setAudio] = useState<number | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [stopped, setStopped] = useState<PlayerCommand | null>(null);
+  const [stopped, setStopped] = useState<(PlayerCommand & { timeUp?: boolean }) | null>(null);
   const [seekTarget, setSeekTarget] = useState<number | null>(null);
   const [quality, setQuality] = useState<Quality>(preferences.quality);
   const [speed, setSpeed] = useState(1);
@@ -151,7 +151,8 @@ export function PlayerScreen({ id, start }: { id: number; start: number }) {
     if (!durationRef.current || at < 1) return;
     try {
       const reply = await api.saveProgress(id, at, durationRef.current, { player: playerId.current, paused: pausedRef.current, stream: playbackRef.current?.sessionId ?? null });
-      const command = reply.command;
+      // Out of screen time: stop, as an admin's stop does, and say why.
+      const command = reply.timeUp ? { kind: 'stop' as const, text: reply.timeUp, from: '', timeUp: true } : reply.command;
       if (command?.kind === 'message') {
         setNotice(`${command.from}: ${command.text}`);
         setTimeout(() => setNotice(null), 12_000);
@@ -345,9 +346,9 @@ export function PlayerScreen({ id, start }: { id: number; start: number }) {
   if (stopped) {
     return (
       <View style={[styles.screen, styles.center]}>
-        <Text style={type.title}>Playback stopped</Text>
-        <Text style={[type.body, { marginTop: s(8) }]}>{stopped.from} stopped this playback.</Text>
-        {stopped.text ? <Text style={[type.heading, { marginTop: s(14), maxWidth: s(520), textAlign: 'center' }]}>“{stopped.text}”</Text> : null}
+        <Text style={type.title}>{stopped.timeUp ? "Time's up" : 'Playback stopped'}</Text>
+        <Text style={[type.body, { marginTop: s(8) }]}>{stopped.timeUp ? stopped.text : `${stopped.from} stopped this playback.`}</Text>
+        {stopped.text && !stopped.timeUp ? <Text style={[type.heading, { marginTop: s(14), maxWidth: s(520), textAlign: 'center' }]}>“{stopped.text}”</Text> : null}
         <View style={{ marginTop: s(24) }}><Button label="OK" onPress={nav.pop} preferred primary /></View>
       </View>
     );

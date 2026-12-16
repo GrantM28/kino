@@ -13,6 +13,40 @@ export interface User {
   avatar: Avatar;
   /** Switching to this profile on a shared device needs a PIN. */
   pin: boolean;
+  /** A kids profile: a simpler home with big posters, and no Live TV or settings. */
+  kids?: boolean;
+  /** Screen time: minutes a day, or null for no limit. */
+  dailyMinutes?: number | null;
+  /** Screen time: "HH:MM-HH:MM" when nothing plays, or null. */
+  bedtime?: string | null;
+}
+
+export interface ScreenTime {
+  dailyMinutes: number | null;
+  bedtime: string | null;
+  usedMinutes: number;
+  remainingMinutes: number | null;
+  blocked: 'daily' | 'bedtime' | null;
+  message: string | null;
+}
+
+export interface WatchStats {
+  todaySeconds: number;
+  weekSeconds: number;
+  monthSeconds: number;
+  days: { day: string; seconds: number }[];
+  top: { id: number; title: string; kind: string; poster: string | null; seconds: number }[];
+  /** When an admin looks at someone else's. */
+  screenTime?: ScreenTime;
+}
+
+export interface HistoryEntry {
+  itemId: number;
+  watchedAt: number;
+  position: number;
+  duration: number | null;
+  watched: boolean;
+  item: Item;
 }
 
 export interface Avatar {
@@ -771,7 +805,7 @@ export const api = {
   item: (id: number) => request<ItemDetail>('GET', `/api/items/${id}`),
   search: (query: string) => request<Item[]>('GET', `/api/search?q=${encodeURIComponent(query)}`),
   saveProgress: (id: number, position: number, duration: number | null, player?: { player: string; paused: boolean; stream: string | null }) =>
-    request<{ ok: true; command?: PlayerCommand | null }>('PUT', `/api/items/${id}/progress`, { position, duration, ...player }),
+    request<{ ok: true; command?: PlayerCommand | null; timeUp?: string | null }>('PUT', `/api/items/${id}/progress`, { position, duration, ...player }),
   /** Stops someone's playback, or shows them a message; admins only. */
   controlPlayer: (player: string, action: 'stop' | 'message', text: string) => request<{ ok: true }>('POST', `/api/admin/playing/${encodeURIComponent(player)}`, { action, text }),
   setWatched: (id: number, watched: boolean) => request<{ ok: true }>('PUT', `/api/items/${id}/watched`, { watched }),
@@ -806,7 +840,10 @@ export const api = {
 
   users: () => request<User[]>('GET', '/api/users'),
   addUser: (username: string, password: string, isAdmin: boolean) => request<User>('POST', '/api/users', { username, password, isAdmin }),
-  updateUser: (id: number, changes: { isAdmin?: boolean; password?: string; resetTwoFactor?: boolean; maxRating?: string | null; libraries?: number[] | null }) => request<User>('PATCH', `/api/users/${id}`, changes),
+  screenTime: () => request<ScreenTime>('GET', '/api/account/screen-time'),
+  watchStats: (userId?: number) => request<WatchStats>('GET', userId ? `/api/users/${userId}/stats` : '/api/account/stats'),
+  watchHistory: (userId?: number, before?: number) => request<HistoryEntry[]>('GET', `${userId ? `/api/users/${userId}/history` : '/api/account/history'}${before ? `?before=${before}` : ''}`),
+  updateUser: (id: number, changes: { isAdmin?: boolean; password?: string; resetTwoFactor?: boolean; maxRating?: string | null; libraries?: number[] | null; kids?: boolean; dailyMinutes?: number | null; bedtime?: string | null }) => request<User>('PATCH', `/api/users/${id}`, changes),
   removeUser: (id: number) => request<{ ok: true }>('DELETE', `/api/users/${id}`),
   signOutUser: (id: number) => request<{ revoked: number }>('POST', `/api/users/${id}/revoke-sessions`),
   folders: (folder: string | null) => request<{ path: string | null; parent: string | null; folders: { name: string; path: string }[]; truncated: boolean }>('GET', `/api/admin/folders${folder ? `?path=${encodeURIComponent(folder)}` : ''}`),

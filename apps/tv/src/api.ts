@@ -19,6 +19,8 @@ export interface User {
   isAdmin: boolean;
   avatar: Avatar;
   pin: boolean;
+  /** A kids profile: a simpler Home with big posters, and no Live TV or settings. */
+  kids?: boolean;
 }
 
 export interface Profile {
@@ -404,7 +406,7 @@ export const api = {
   playback: (id: number, capabilities: Capabilities, quality: Quality, audio: number | null) =>
     request<PlaybackInfo>('POST', `/api/items/${id}/playback`, { capabilities, quality, audio }, 60000),
   saveProgress: (id: number, position: number, duration: number | null, player: { player: string; paused: boolean; stream: string | null }) =>
-    request<{ ok: true; command?: PlayerCommand | null }>('PUT', `/api/items/${id}/progress`, { position, duration, ...player }),
+    request<{ ok: true; command?: PlayerCommand | null; timeUp?: string | null }>('PUT', `/api/items/${id}/progress`, { position, duration, ...player }),
   stopTranscode: (sessionId: string) => request<{ ok: true }>('DELETE', `/api/transcode/${sessionId}`),
 
   mediaInfo: (id: number) => request<MediaInfo>('GET', `/api/items/${id}/media-info`),

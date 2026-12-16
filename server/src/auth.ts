@@ -41,6 +41,12 @@ export interface User {
   avatar: Avatar;
   /** Whether switching to this profile on a shared device needs a PIN. */
   pin: boolean;
+  /** A kids profile: a simpler home, big posters, and no Live TV or settings. */
+  kids: boolean;
+  /** Screen time: minutes a day, or null for no limit. */
+  dailyMinutes: number | null;
+  /** Screen time: "HH:MM-HH:MM" when nothing plays, or null. */
+  bedtime: string | null;
 }
 
 export interface Avatar {
@@ -96,9 +102,12 @@ interface UserRow {
   library_access: string | null;
   avatar: string | null;
   pin_hash: string | null;
+  kids: number;
+  daily_minutes: number | null;
+  bedtime: string | null;
 }
 
-const USER_COLUMNS = 'id, username, password_hash, is_admin, totp_secret, max_rating, library_access, avatar, pin_hash';
+const USER_COLUMNS = 'id, username, password_hash, is_admin, totp_secret, max_rating, library_access, avatar, pin_hash, kids, daily_minutes, bedtime';
 
 function parseLibraries(json: string | null): number[] | null {
   if (!json) return null;
@@ -120,6 +129,9 @@ const toUser = (row: UserRow): User => ({
   libraries: row.is_admin === 1 ? null : parseLibraries(row.library_access),
   avatar: parseAvatar(row.avatar, row.id),
   pin: !!row.pin_hash,
+  kids: row.is_admin !== 1 && row.kids === 1,
+  dailyMinutes: row.is_admin === 1 ? null : row.daily_minutes,
+  bedtime: row.is_admin === 1 ? null : row.bedtime,
 });
 export const hashToken = (token: string): string => createHash('sha256').update(token).digest('hex');
 
@@ -194,7 +206,7 @@ export async function createUser(db: Db, username: string, password: string, isA
   const now = Date.now();
   const result = db.prepare('INSERT INTO users (username, password_hash, is_admin, created_at, password_changed_at) VALUES (?, ?, ?, ?, ?)').run(username, hash, isAdmin ? 1 : 0, now, now);
   const id = Number(result.lastInsertRowid);
-  return { id, username, isAdmin, twoFactor: false, maxRating: null, libraries: null, avatar: defaultAvatar(id), pin: false };
+  return { id, username, isAdmin, twoFactor: false, maxRating: null, libraries: null, avatar: defaultAvatar(id), pin: false, kids: false, dailyMinutes: null, bedtime: null };
 }
 
 export function getUser(db: Db, id: number): User | null {
@@ -208,6 +220,11 @@ export function listUsers(db: Db): User[] {
 
 export function deleteUser(db: Db, id: number): void {
   db.prepare('DELETE FROM users WHERE id = ?').run(id);
+}
+
+/** Kids mode and screen time for a profile; values are validated by the caller. */
+export function setFamily(db: Db, id: number, family: { kids: boolean; dailyMinutes: number | null; bedtime: string | null }): void {
+  db.prepare('UPDATE users SET kids = ?, daily_minutes = ?, bedtime = ? WHERE id = ?').run(family.kids ? 1 : 0, family.dailyMinutes, family.bedtime, id);
 }
 
 /** Sets what a non-admin user may see; values are validated by the caller. */

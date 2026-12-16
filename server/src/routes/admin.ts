@@ -4,12 +4,13 @@
  * cannot be left without anyone able to manage it.
  */
 import {
-  adminCount, createUser, deleteUser, getUser, listUsers, passwordProblem, revokeSessions, saveTwoFactor, setAdmin, setPassword, setRestrictions, usernameProblem,
+  adminCount, createUser, deleteUser, getUser, listUsers, passwordProblem, revokeSessions, saveTwoFactor, setAdmin, setPassword, setFamily, setRestrictions, usernameProblem,
 } from '../auth.ts';
 import { RATING_LIMITS } from '../access.ts';
 import { VERSION } from '../version.ts';
 import { SettingError } from '../settings.ts';
 import type { Context } from '../context.ts';
+import { BEDTIME } from '../family.ts';
 import { HttpError, readJson, sendJson } from '../http.ts';
 import { listEvents, logEvent } from '../security.ts';
 import type { LibraryKind } from '../scanner.ts';
@@ -73,6 +74,25 @@ export function adminRoutes(ctx: Context): void {
       logEvent(db, 'user_access_changed', {
         userId: admin.id, username: admin.username, ip,
         detail: `${target.username}: ${maxRating ? `up to ${maxRating}` : 'any rating'}, ${allowed ? `${allowed.length} libraries` : 'all libraries'}`,
+      });
+    }
+    if (body.kids !== undefined || body.dailyMinutes !== undefined || body.bedtime !== undefined) {
+      const current = getUser(db, target.id)!;
+      if (current.isAdmin) throw new HttpError(400, "Admins can't have kids mode or screen time.");
+      const family = { kids: current.kids, dailyMinutes: current.dailyMinutes, bedtime: current.bedtime };
+      if (body.kids !== undefined) family.kids = body.kids === true;
+      if (body.dailyMinutes !== undefined) {
+        if (body.dailyMinutes !== null && (!Number.isInteger(body.dailyMinutes) || (body.dailyMinutes as number) < 5 || (body.dailyMinutes as number) > 1440)) throw new HttpError(400, 'A daily limit is 5 minutes to 24 hours.');
+        family.dailyMinutes = body.dailyMinutes as number | null;
+      }
+      if (body.bedtime !== undefined) {
+        if (body.bedtime !== null && (typeof body.bedtime !== 'string' || !BEDTIME.test(body.bedtime))) throw new HttpError(400, 'A bedtime is two times, like 20:30-07:00.');
+        family.bedtime = body.bedtime as string | null;
+      }
+      setFamily(db, target.id, family);
+      logEvent(db, 'user_access_changed', {
+        userId: admin.id, username: admin.username, ip,
+        detail: `${target.username}: ${family.kids ? 'kids mode' : 'no kids mode'}, ${family.dailyMinutes ? `${family.dailyMinutes} min a day` : 'no daily limit'}, ${family.bedtime ? `bedtime ${family.bedtime}` : 'no bedtime'}`,
       });
     }
     if (body.resetTwoFactor === true) {

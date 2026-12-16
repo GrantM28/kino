@@ -135,12 +135,14 @@ function watchedPart(item: Item): number | null {
 
 export const POSTER_WIDTH = s(104);
 export const WIDE_WIDTH = s(200);
+/** How much bigger cards are on a kids profile's Home. */
+export const BIG = 1.45;
 
 /** A title as a poster, or as a wide still for episodes and Continue watching. */
-export function Card({ item, wide, onPress, onFocus, preferred, caption: shown }: { item: Item; wide?: boolean; onPress: () => void; onFocus?: () => void; preferred?: boolean; caption?: string }) {
+export function Card({ item, wide, big, onPress, onFocus, preferred, caption: shown }: { item: Item; wide?: boolean; big?: boolean; onPress: () => void; onFocus?: () => void; preferred?: boolean; caption?: string }) {
   const image = wide ? item.backdrop ?? item.poster : item.poster ?? item.backdrop;
-  const width = wide ? WIDE_WIDTH : POSTER_WIDTH;
-  const height = wide ? Math.round(WIDE_WIDTH * 9 / 16) : Math.round(POSTER_WIDTH * 1.5);
+  const width = Math.round((wide ? WIDE_WIDTH : POSTER_WIDTH) * (big ? BIG : 1));
+  const height = wide ? Math.round(width * 9 / 16) : Math.round(width * 1.5);
   const part = watchedPart(item);
   const caption = shown ?? (item.kind === 'episode' && wide
     ? `${item.showTitle ?? ''} · S${item.season} E${item.episode}`
@@ -178,19 +180,19 @@ export function Card({ item, wide, onPress, onFocus, preferred, caption: shown }
  * A card in a row or grid. Memoised, with the item passed to stable callbacks,
  * so moving focus re-renders the two cards involved and nothing else.
  */
-export const ItemCard = memo(function ItemCardView({ item, wide, onOpen, onFocusItem }: { item: Item; wide?: boolean; onOpen: (item: Item) => void; onFocusItem?: (item: Item) => void }) {
-  return <Card item={item} wide={wide} onPress={() => onOpen(item)} onFocus={onFocusItem ? () => onFocusItem(item) : undefined} />;
+export const ItemCard = memo(function ItemCardView({ item, wide, big, onOpen, onFocusItem }: { item: Item; wide?: boolean; big?: boolean; onOpen: (item: Item) => void; onFocusItem?: (item: Item) => void }) {
+  return <Card item={item} wide={wide} big={big} onPress={() => onOpen(item)} onFocus={onFocusItem ? () => onFocusItem(item) : undefined} />;
 });
 
 const itemKey = (item: Item) => String(item.id);
 
-export const Row = memo(function RowView({ title, note, items, wide, onOpen, onFocusItem, more }: { title: string; note?: string; items: Item[]; wide?: boolean; onOpen: (item: Item) => void; onFocusItem?: (item: Item) => void; more?: { label: string; onPress: () => void } }) {
-  const renderItem = useCallback(({ item }: { item: Item }) => <ItemCard item={item} wide={wide} onOpen={onOpen} onFocusItem={onFocusItem} />, [wide, onOpen, onFocusItem]);
+export const Row = memo(function RowView({ title, note, items, wide, big, onOpen, onFocusItem, more }: { title: string; note?: string; items: Item[]; wide?: boolean; big?: boolean; onOpen: (item: Item) => void; onFocusItem?: (item: Item) => void; more?: { label: string; onPress: () => void } }) {
+  const renderItem = useCallback(({ item }: { item: Item }) => <ItemCard item={item} wide={wide} big={big} onOpen={onOpen} onFocusItem={onFocusItem} />, [wide, big, onOpen, onFocusItem]);
   // Every card in a row is the same width, so the list never has to measure one to know where it goes.
   const getItemLayout = useCallback((_: unknown, index: number) => {
-    const length = (wide ? WIDE_WIDTH : POSTER_WIDTH) + s(14);
+    const length = Math.round((wide ? WIDE_WIDTH : POSTER_WIDTH) * (big ? BIG : 1)) + s(14);
     return { length, offset: edge.horizontal + length * index, index };
-  }, [wide]);
+  }, [wide, big]);
   if (!items.length) return null;
   return (
     <View style={{ marginBottom: s(18) }}>

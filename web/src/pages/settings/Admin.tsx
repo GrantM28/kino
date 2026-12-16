@@ -161,15 +161,43 @@ export function LibrarySettings({ metadataEnabled }: { metadataEnabled: boolean 
 const RATING_LIMITS = ['G', 'PG', 'PG-13', 'R', 'NC-17'];
 
 /** What a member may see: all libraries or some, and an optional highest age rating. */
-function AccessEditor({ user, libraries, onSave, onCancel }: { user: User; libraries: Library[]; onSave: (maxRating: string | null, allowed: number[] | null) => void; onCancel: () => void }) {
+/** Choices for a daily screen-time allowance, in minutes (0: no limit). */
+const DAILY_LIMITS = [0, 30, 60, 90, 120, 180, 240];
+
+type Access = { maxRating: string | null; libraries: number[] | null; kids: boolean; dailyMinutes: number | null; bedtime: string | null };
+
+function AccessEditor({ user, libraries, onSave, onCancel }: { user: User; libraries: Library[]; onSave: (access: Access) => void; onCancel: () => void }) {
   const [maxRating, setMaxRating] = useState(user.maxRating ?? '');
+  const [kids, setKids] = useState(!!user.kids);
+  const [daily, setDaily] = useState(user.dailyMinutes ?? 0);
+  const [bedtimeOn, setBedtimeOn] = useState(!!user.bedtime);
+  const [bedFrom, setBedFrom] = useState(user.bedtime?.split('-')[0] ?? '20:30');
+  const [bedTo, setBedTo] = useState(user.bedtime?.split('-')[1] ?? '07:00');
   const [all, setAll] = useState(user.libraries === null);
   const [allowed, setAllowed] = useState<number[]>(user.libraries ?? libraries.map(library => library.id));
   return (
     <form className="access-editor" onSubmit={(event: FormEvent) => {
       event.preventDefault();
-      onSave(maxRating || null, all ? null : allowed);
+      onSave({ maxRating: maxRating || null, libraries: all ? null : allowed, kids, dailyMinutes: daily || null, bedtime: bedtimeOn ? `${bedFrom}-${bedTo}` : null });
     }}>
+      <Row label="Kids mode" note="A simpler Home with big posters, and no Live TV or settings.">
+        <label className="check"><input type="checkbox" checked={kids} onChange={event => setKids(event.target.checked)} /> Kids profile</label>
+      </Row>
+      <Row label="Daily limit" note="Watching stops once it's used up, and starts again the next day." htmlFor={`daily-${user.id}`}>
+        <select id={`daily-${user.id}`} value={daily} onChange={event => setDaily(Number(event.target.value))}>
+          {(DAILY_LIMITS.includes(daily) ? DAILY_LIMITS : [...DAILY_LIMITS, daily].sort((a, b) => a - b)).map(minutes => (
+            <option key={minutes} value={minutes}>{minutes ? (minutes % 60 ? `${minutes} minutes` : `${minutes / 60} hour${minutes === 60 ? '' : 's'}`) : 'No limit'}</option>
+          ))}
+        </select>
+      </Row>
+      <Row label="Bedtime" note="Nothing plays between these times, in the server's time zone.">
+        <span className="status-line">
+          <label className="check"><input type="checkbox" checked={bedtimeOn} onChange={event => setBedtimeOn(event.target.checked)} /> From</label>
+          <input type="time" value={bedFrom} disabled={!bedtimeOn} onChange={event => setBedFrom(event.target.value)} aria-label="Bedtime starts" required={bedtimeOn} />
+          <span>to</span>
+          <input type="time" value={bedTo} disabled={!bedtimeOn} onChange={event => setBedTo(event.target.value)} aria-label="Bedtime ends" required={bedtimeOn} />
+        </span>
+      </Row>
       <Row label="Highest rating" note={maxRating ? 'Unrated titles are hidden too.' : 'TV ratings follow the matching film rating.'} htmlFor={`rating-${user.id}`}>
         <select id={`rating-${user.id}`} value={maxRating} onChange={event => setMaxRating(event.target.value)}>
           <option value="">No limit</option>
@@ -195,7 +223,13 @@ function AccessEditor({ user, libraries, onSave, onCancel }: { user: User; libra
 
 function describeAccess(user: User, libraries: Library[]): string {
   if (user.isAdmin) return 'Everything';
-  const parts = [user.maxRating ? `Up to ${user.maxRating}` : 'Any rating', user.libraries ? `${user.libraries.length} of ${libraries.length} libraries` : 'all libraries'];
+  const parts = [
+    ...(user.kids ? ['Kids'] : []),
+    user.maxRating ? `Up to ${user.maxRating}` : 'Any rating',
+    user.libraries ? `${user.libraries.length} of ${libraries.length} libraries` : 'all libraries',
+    ...(user.dailyMinutes ? [`${user.dailyMinutes} min a day`] : []),
+    ...(user.bedtime ? [`bed ${user.bedtime.replace('-', '–')}`] : []),
+  ];
   return parts.join(', ');
 }
 
@@ -210,13 +244,14 @@ function UserRow({ user, me, libraries, onChanged, onError }: { user: User; me: 
       <tr>
         <td><strong>{user.username}</strong>{isMe && <span className="muted"> (you)</span>}</td>
         <td>{user.isAdmin ? 'Admin' : 'Member'}</td>
-        <td className={user.maxRating || user.libraries ? '' : 'muted'}>{describeAccess(user, libraries)}</td>
+        <td className={user.maxRating || user.libraries || user.kids || user.dailyMinutes || user.bedtime ? '' : 'muted'}>{describeAccess(user, libraries)}</td>
         <td>{user.twoFactor ? <span className="status on">On</span> : <span className="status">Off</span>}</td>
         <td className="right">
           {!isMe && (
             <Actions>
               <button className="link-button" onClick={() => act(() => api.updateUser(user.id, { isAdmin: !user.isAdmin }))}>{user.isAdmin ? 'Make member' : 'Make admin'}</button>
               {!user.isAdmin && <button className="link-button" onClick={() => setEditingAccess(!editingAccess)}>Access</button>}
+              <Link className="link-button" to={`/settings/history?user=${user.id}`}>History</Link>
               <button className="link-button" onClick={() => setResetting(!resetting)}>Password</button>
               {user.twoFactor && <button className="link-button" onClick={() => confirm(`Turn off two-step verification for ${user.username}? Only if they lost their phone and recovery codes.`) && act(() => api.updateUser(user.id, { resetTwoFactor: true }))}>Reset 2FA</button>}
               <button className="link-button" onClick={() => act(() => api.signOutUser(user.id))}>Sign out</button>
@@ -229,8 +264,8 @@ function UserRow({ user, me, libraries, onChanged, onError }: { user: User; me: 
         <tr className="detail-row">
           <td colSpan={5}>
             <AccessEditor user={user} libraries={libraries} onCancel={() => setEditingAccess(false)}
-              onSave={(maxRating, allowed) => act(async () => {
-                await api.updateUser(user.id, { maxRating, libraries: allowed });
+              onSave={access => act(async () => {
+                await api.updateUser(user.id, access);
                 setEditingAccess(false);
               })} />
           </td>
