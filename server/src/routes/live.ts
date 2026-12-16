@@ -13,6 +13,13 @@ export function liveRoutes(ctx: Context, live: LiveTv): void {
     if (!canUseLiveTv(user)) throw new HttpError(403, 'Live TV is not available on this profile.');
     return user;
   };
+  /** Watching needs screen time left. */
+  const watcher = (req: Parameters<Context['requireUser']>[0]): User => {
+    const user = viewer(req);
+    const screenTime = ctx.family.screenTime(user.id);
+    if (screenTime.blocked) throw new HttpError(403, screenTime.message!);
+    return user;
+  };
   /** Live TV errors carry their own status. */
   const guard = async <T>(work: () => Promise<T> | T): Promise<T> => {
     try {
@@ -129,12 +136,12 @@ export function liveRoutes(ctx: Context, live: LiveTv): void {
   // ---- Watching ---------------------------------------------------------------------
 
   router.add('POST', '/api/live/channels/:id/watch', async (req, res, params) => {
-    viewer(req);
+    watcher(req);
     sendJson(res, 200, await guard(() => live.watch(ctx.idParam(params.id))));
   });
 
   router.add('POST', '/api/live/recordings/:id/play', async (req, res, params) => {
-    viewer(req);
+    watcher(req);
     sendJson(res, 200, await guard(() => live.playRecording(ctx.idParam(params.id))));
   });
 

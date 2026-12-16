@@ -91,7 +91,7 @@ export function NavBar({ user, onSignedOut, onAddProfile }: { user: User; onSign
           <Icon name={LIBRARY_ICONS[library.kind]} size={17} /> {library.name}
         </Link>
       ))}
-      {hasLive && <Link to="/live" className={path.startsWith('/live') ? 'active' : ''}><Icon name="broadcast" size={17} /> Live TV</Link>}
+      {hasLive && !user.kids && <Link to="/live" className={path.startsWith('/live') ? 'active' : ''}><Icon name="broadcast" size={17} /> Live TV</Link>}
       {hasCollections && <Link to="/collections" className={path.startsWith('/collection') ? 'active' : ''}><Icon name="library" size={17} /> Collections</Link>}
     </>
   );
@@ -116,15 +116,15 @@ export function NavBar({ user, onSignedOut, onAddProfile }: { user: User; onSign
               <Avatar avatar={user.avatar} name={user.username} size={36} />
               <span>
                 <strong>{user.username}</strong>
-                <span className="muted small">{user.isAdmin ? 'Admin' : 'Member'}{user.twoFactor ? ' · 2FA on' : ''}</span>
+                <span className="muted small">{user.isAdmin ? 'Admin' : user.kids ? 'Kids' : 'Member'}{user.twoFactor ? ' · 2FA on' : ''}</span>
               </span>
             </div>
             <button role="menuitem" onClick={() => void switchProfile(false)}><Icon name="users" size={17} /> Switch profile</button>
-            <button role="menuitem" onClick={() => void switchProfile(true)}><Icon name="plus" size={17} /> Add profile</button>
+            {!user.kids && <button role="menuitem" onClick={() => void switchProfile(true)}><Icon name="plus" size={17} /> Add profile</button>}
             <span className="menu-rule" aria-hidden="true" />
-            <Link to="/settings/profile"><Icon name="user" size={17} /> Profile</Link>
-            {/* Everything else lives in the tabs there: appearance, playback, account, and the server's settings. */}
-            {user.isAdmin
+            {/* A kids profile has no settings. Everyone else's live in the tabs there: appearance, playback, account, and the server's settings. */}
+            {!user.kids && <Link to="/settings/profile"><Icon name="user" size={17} /> Profile</Link>}
+            {user.kids ? null : user.isAdmin
               ? <Link to="/settings/dashboard"><Icon name="activity" size={17} /> Dashboard</Link>
               : <Link to="/settings/appearance"><Icon name="settings" size={17} /> Settings</Link>}
             {!isInstalled() && (installable || isIos()) && (

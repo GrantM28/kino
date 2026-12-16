@@ -210,7 +210,7 @@ export function PlayerPage({ id, isAdmin }: { id: number; isAdmin: boolean }) {
   const [muted, setMuted] = useState(false);
   const playerIdRef = useRef(newPlayerId());
   /** An admin stopped this playback; the player shows who and why. */
-  const [stopped, setStopped] = useState<PlayerCommand | null>(null);
+  const [stopped, setStopped] = useState<(PlayerCommand & { timeUp?: boolean }) | null>(null);
   const stoppedRef = useRef(false);
   /** The browser wouldn't start the video with sound, so it started muted; one click turns the sound on. */
   const [soundBlocked, setSoundBlocked] = useState(false);
@@ -445,13 +445,14 @@ export function PlayerPage({ id, isAdmin }: { id: number; isAdmin: boolean }) {
       paused: element.paused,
       stream: playbackRef.current?.sessionId ?? null,
     }).then(reply => {
-      const command = reply.command;
+      // Out of screen time, the server says so and the player stops like an admin's stop.
+      const command = reply.timeUp ? { kind: 'stop' as const, text: reply.timeUp, from: '', timeUp: true } : reply.command;
       if (!command) return;
       if (command.kind === 'message') {
         setNotice(`${command.from}: ${command.text}`);
         return;
       }
-      // Stopped by an admin: let go of the stream, and say so.
+      // Stopped by an admin (or screen time): let go of the stream, and say so.
       stoppedRef.current = true;
       setStopped(command);
       const current = video.current;
@@ -872,9 +873,18 @@ export function PlayerPage({ id, isAdmin }: { id: number; isAdmin: boolean }) {
       {stopped && (
         <div className="player-stopped" role="alertdialog" aria-label="Playback stopped">
           <div>
-            <h2>Playback stopped</h2>
-            <p>{stopped.from} stopped this playback.</p>
-            {stopped.text && <blockquote>{stopped.text}</blockquote>}
+            {stopped.timeUp ? (
+              <>
+                <h2>Time's up</h2>
+                <p>{stopped.text}</p>
+              </>
+            ) : (
+              <>
+                <h2>Playback stopped</h2>
+                <p>{stopped.from} stopped this playback.</p>
+                {stopped.text && <blockquote>{stopped.text}</blockquote>}
+              </>
+            )}
             <button className="primary" onClick={exit} autoFocus>OK</button>
           </div>
         </div>

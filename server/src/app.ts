@@ -25,6 +25,7 @@ import { adminRoutes } from './routes/admin.ts';
 import { editingRoutes } from './routes/editing.ts';
 import { mediaRoutes } from './routes/media.ts';
 import { profileRoutes } from './routes/profiles.ts';
+import { familyRoutes } from './routes/family.ts';
 import { liveRoutes } from './routes/live.ts';
 import { roomRoutes } from './routes/rooms.ts';
 import { LiveTv } from './live.ts';
@@ -100,6 +101,7 @@ export function createApp(config: Config): App {
   mediaRoutes(context);
   editingRoutes(context);
   profileRoutes(context);
+  familyRoutes(context);
   audioRoutes(context);
   const rooms = new RoomService(db);
   roomRoutes(context, rooms);

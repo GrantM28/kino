@@ -63,6 +63,9 @@ function Hero({ items }: { items: Item[] }) {
   );
 }
 
+/** A kids profile's Home: the same few rows always, with big posters. */
+const KIDS_ROWS: HomeRow[] = ['continue', 'mylist', 'favorites', 'recentMovies', 'recentShows'];
+
 export function HomePage({ user }: { user: User }) {
   const { preferences } = usePreferences();
   const [home, setHome] = useState<Home | null>(null);
@@ -157,7 +160,7 @@ export function HomePage({ user }: { user: User }) {
   return (
     <>
       {preferences.showHero && featured.length > 0 ? <Hero items={featured} /> : <div className="hero-spacer" />}
-      <div className="rows">{preferences.homeRows.map(row => rows[row])}</div>
+      <div className={user.kids ? 'rows kids-rows' : 'rows'}>{(user.kids ? KIDS_ROWS : preferences.homeRows).map(row => rows[row])}</div>
     </>
   );
 }

@@ -9,6 +9,7 @@ import type { User } from '../api';
 import { Icon, type IconName } from '../components/Icon';
 import { Link } from '../router';
 import { LibrarySettings, SecurityLog, UserSettings } from './settings/Admin';
+import { HistorySettings } from './settings/History';
 import { DashboardSettings } from './settings/Dashboard';
 import { AppearanceSettings, PlaybackSettings } from './settings/Personal';
 import { ProfileSettings } from './settings/Profile';
@@ -30,6 +31,7 @@ const TABS: Tab[] = [
   { id: 'profile', label: 'Profile', icon: 'user', group: 'you', blurb: 'Your name and avatar, and a PIN for your profile.' },
   { id: 'appearance', label: 'Appearance', icon: 'palette', group: 'you', blurb: 'Theme, accent color, poster size and the rows on Home.' },
   { id: 'playback', label: 'Playback', icon: 'sliders', group: 'you', blurb: 'Quality, languages, subtitles and what plays next.' },
+  { id: 'history', label: 'Watch history', icon: 'list', group: 'you', blurb: 'What you have watched, and how much.' },
   { id: 'security', label: 'Account & security', icon: 'shield', group: 'you', blurb: 'Password, two-step verification and where you are signed in.' },
   { id: 'libraries', label: 'Libraries', icon: 'library', group: 'server', blurb: 'Media folders, scanning, and when Kino looks for new files.' },
   { id: 'metadata', label: 'Metadata', icon: 'database', group: 'server', blurb: 'Where artwork and details come from, API keys, and subtitles online.' },
@@ -63,6 +65,7 @@ export function SettingsPage({ user, tab, metadataEnabled, onUserChanged }: { us
     case 'dashboard': content = <DashboardSettings />; break;
     case 'profile': content = <ProfileSettings user={user} onUserChanged={onUserChanged} />; break;
     case 'playback': content = <PlaybackSettings />; break;
+    case 'history': content = <HistorySettings me={user} />; break;
     case 'security': content = <SecuritySettings user={user} onUserChanged={onUserChanged} />; break;
     case 'libraries': content = <LibrarySettings metadataEnabled={metadataEnabled} />; break;
     case 'metadata': content = <MetadataSettings />; break;
