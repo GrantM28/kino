@@ -179,6 +179,9 @@ export interface MediaInfo {
 }
 
 /** A subtitle file found online, from the server's OpenSubtitles search. */
+/** Names of the subtitle languages offered, by their two-letter code. */
+export const LANGUAGE_NAMES: Record<string, string> = { en: 'English', es: 'Spanish', fr: 'French', de: 'German', it: 'Italian', pt: 'Portuguese', nl: 'Dutch', sv: 'Swedish', da: 'Danish', no: 'Norwegian', fi: 'Finnish', pl: 'Polish', ru: 'Russian', ja: 'Japanese', ko: 'Korean', zh: 'Chinese', ar: 'Arabic', hi: 'Hindi', tr: 'Turkish' };
+
 export interface OnlineSubtitle {
   fileId: number;
   language: string;
@@ -382,6 +385,7 @@ export const api = {
   /** Saves some of the account's preferences; the server returns all of them. */
   savePreferences: (changes: Partial<Preferences>) => request<Preferences>('PUT', '/api/account/preferences', changes),
   profiles: () => request<Profile[]>('GET', '/api/profiles'),
+  setPin: (password: string, pin: string | null) => request<User>('PUT', '/api/account/pin', { password, pin }),
   switchProfile: (userId: number, pin?: string) => request<{ ok: true }>('POST', '/api/profiles/switch', { userId, pin }),
   leaveProfile: () => request<{ ok: true }>('POST', '/api/profiles/leave'),
 

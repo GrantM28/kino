@@ -188,6 +188,8 @@ export function mediaRoutes(ctx: Context): void {
     if (!item) throw new HttpError(404, 'Not found.');
     const file = item.kind === 'show' ? null : playableFile(db, item.id);
     const info = file?.info ?? null;
+    // Someone looking at a title may well play it: have its seek previews ready by then.
+    if (file) ctx.trickplay.status(file);
     sendJson(res, 200, {
       item,
       ...itemExtras(db, item.showId ?? item.id),
@@ -311,6 +313,10 @@ export function mediaRoutes(ctx: Context): void {
     const quality = QUALITIES.includes(body.quality as Quality) ? (body.quality as Quality) : 'auto';
     const audio = Number.isInteger(body.audio) && (body.audio as number) >= 0 ? (body.audio as number) : null;
     const decision = decidePlayback(file.path, file.info, { capabilities: cleanCapabilities(body.capabilities), quality, audio });
+    // And the next episode's, while this one plays.
+    const following = nextEpisode(db, user, file.id);
+    const followingFile = following ? playableFile(db, following.id) : null;
+    if (followingFile) ctx.trickplay.status(followingFile);
     if (decision.mode === 'direct' || !file.info) {
       sendJson(res, 200, { mode: 'direct', url: `/api/items/${file.id}/stream`, reasons: [], audio: decision.audioOrder });
       return;
