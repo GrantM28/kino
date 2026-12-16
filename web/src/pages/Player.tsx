@@ -283,7 +283,8 @@ export function PlayerPage({ id, isAdmin }: { id: number; isAdmin: boolean }) {
       // In a room the room's clock says where to start.
       resumeAt.current = roomId ? null : !startOver && progress && !progress.watched && progress.position > 5 ? progress.position : 0;
       const tracks = loaded.subtitles ?? [];
-      const wanted = preferences.subtitleLanguage;
+      // What was chosen for this show wins over the viewer's general setting ('' means off for this show).
+      const wanted = loaded.showTracks?.subtitleLanguage ?? preferences.subtitleLanguage;
       const match = wanted ? tracks.find(track => track.language?.split('-')[0] === wanted.split('-')[0] && !track.forced) : undefined;
       const forced = tracks.find(track => track.forced);
       setSubtitle(match ? String(match.id) : forced ? String(forced.id) : 'off');
@@ -304,7 +305,7 @@ export function PlayerPage({ id, isAdmin }: { id: number; isAdmin: boolean }) {
   useEffect(() => {
     if (!detail) return;
     // The viewer's audio language, when the file has it and doesn't already play it by default.
-    const wanted = preferences.audioLanguage.split('-')[0];
+    const wanted = (detail.showTracks?.audioLanguage ?? preferences.audioLanguage).split('-')[0];
     const preferred = wanted ? detail.audioTracks?.find(track => track.language?.split('-')[0] === wanted) : undefined;
     const audioOrder = preferred && !preferred.isDefault ? preferred.order : null;
     if (audioOrder !== null) setAudio(audioOrder);
@@ -615,7 +616,9 @@ export function PlayerPage({ id, isAdmin }: { id: number; isAdmin: boolean }) {
     resumePlaying.current = !!video.current && !video.current.paused;
     setAudio(order);
     const language = detail?.audioTracks?.find(track => track.order === order)?.language;
-    if (language) void update({ audioLanguage: language }).catch(() => {});
+    // In a show the choice is kept for its other episodes; for a movie it becomes the general setting.
+    if (language && detail?.item.kind === 'episode') void api.setShowTracks(detail.item.id, { audioLanguage: language }).catch(() => {});
+    else if (language) void update({ audioLanguage: language }).catch(() => {});
     requestPlayback({ audio: order, quality }).catch(caught => {
       // Keep playing what already works; say why the switch didn't happen.
       resumeAt.current = null;
@@ -659,8 +662,10 @@ export function PlayerPage({ id, isAdmin }: { id: number; isAdmin: boolean }) {
     // The menu stays open: timing and look are set there next.
     setSubtitle(value);
     const track = detail?.subtitles?.find(candidate => String(candidate.id) === value);
-    if (value === 'off') void update({ subtitleLanguage: '' }).catch(() => {});
-    else if (track?.language && !track.forced) void update({ subtitleLanguage: track.language }).catch(() => {});
+    const language = value === 'off' ? '' : track?.language && !track.forced ? track.language : null;
+    if (language === null) return;
+    if (detail?.item.kind === 'episode') void api.setShowTracks(detail.item.id, { subtitleLanguage: language }).catch(() => {});
+    else void update({ subtitleLanguage: language }).catch(() => {});
   };
 
   useEffect(() => {

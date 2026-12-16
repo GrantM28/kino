@@ -127,6 +127,7 @@ export function HomePage({ user }: { user: User }) {
 
   const rows: Record<HomeRow, ReactElement | null> = {
     continue: home.continueWatching.length ? <Row key="continue" title="Continue watching">{home.continueWatching.map(item => <WideCard key={item.id} item={item} />)}</Row> : null,
+    newEpisodes: home.newEpisodes?.length ? <Row key="newEpisodes" title="New episodes">{home.newEpisodes.map(item => <PosterCard key={item.id} item={item} sub={`${item.newEpisodes} new episode${item.newEpisodes === 1 ? '' : 's'}`} />)}</Row> : null,
     recentMovies: home.recentMovies.length ? <Row key="recentMovies" title="Recently added movies">{home.recentMovies.map(item => <PosterCard key={item.id} item={item} sub={addedLabel(item)} />)}</Row> : null,
     liveNow: live.length ? <Row key="liveNow" title="On now" link={{ to: '/live', label: 'Guide' }}>{live.map(channel => <LiveCard key={channel.id} channel={channel} />)}</Row> : null,
     listening: listening.books.length ? <Row key="listening" title="Continue listening">{listening.books.map(book => <BookCard key={book.id} book={book} sub={book.author ?? undefined} />)}</Row> : null,

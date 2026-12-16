@@ -37,7 +37,12 @@ export interface Profile {
 }
 
 export type Theme = 'midnight' | 'oled' | 'slate' | 'light';
-export type HomeRow = 'continue' | 'listening' | 'liveNow' | 'because' | 'recommended' | 'seasonal' | 'favorites' | 'mylist' | 'recentMovies' | 'recentShows' | 'recentMusic' | 'genres';
+export interface ShowTracks {
+  audioLanguage: string | null;
+  subtitleLanguage: string | null;
+}
+
+export type HomeRow = 'continue' | 'newEpisodes' | 'listening' | 'liveNow' | 'because' | 'recommended' | 'seasonal' | 'favorites' | 'mylist' | 'recentMovies' | 'recentShows' | 'recentMusic' | 'genres';
 export type Quality = 'auto' | 'original' | '1080p' | '720p' | '480p';
 
 export interface Preferences {
@@ -88,6 +93,8 @@ export interface Item {
   /** The title's name as artwork, shown in place of the title text. */
   logo?: string | null;
   unwatched?: number;
+  /** On the New episodes row: episodes added since the viewer last watched the show. */
+  newEpisodes?: number;
   episodeCount?: number;
 }
 
@@ -240,6 +247,7 @@ export interface Home {
   /** A random handful with backdrops for the banner, different on every visit. */
   featured?: Item[];
   continueWatching: Item[];
+  newEpisodes?: Item[];
   recommended?: { note: string; items: Item[] } | null;
   seasonal?: { title: string; note: string; items: Item[] } | null;
   because: { basedOn: { id: number; title: string }; items: Item[] } | null;
@@ -365,6 +373,8 @@ export interface ItemDetail {
   similar?: Item[];
   collection?: Collection | null;
   next?: Item | null;
+  /** For an episode: the audio and subtitle languages chosen for its show (null: no choice; '' subtitles: off). */
+  showTracks?: ShowTracks | null;
   /** Where the intro and end credits are, when the server found them. */
   markers?: { intro?: { start: number; end: number }; credits?: { start: number; end: number } };
   /** Trailer files beside the media, and a YouTube trailer the metadata sources named. */
@@ -754,6 +764,7 @@ export const api = {
   collection: (id: number) => request<Collection>('GET', `/api/collections/${id}`),
   person: (id: number) => request<Person>('GET', `/api/people/${id}`),
   setInList: (id: number, inList: boolean) => request<{ inList: boolean }>('PUT', `/api/items/${id}/list`, { inList }),
+  setShowTracks: (id: number, choice: { audioLanguage?: string; subtitleLanguage?: string }) => request<ShowTracks>('PUT', `/api/items/${id}/tracks`, choice),
   setFavorite: (id: number, favorite: boolean) => request<{ favorite: boolean }>('PUT', `/api/items/${id}/favorite`, { favorite }),
   refreshItem: (id: number) => request<{ ok: true }>('POST', `/api/items/${id}/refresh`),
   editable: (id: number) => request<Editable>('GET', `/api/items/${id}/edit`),

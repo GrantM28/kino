@@ -113,11 +113,12 @@ export function PlayerScreen({ id, start }: { id: number; start: number }) {
     api.item(id).then(loaded => {
       setDetail(loaded);
       const tracks = loaded.subtitles ?? [];
-      const wanted = preferences.subtitleLanguage.split('-')[0];
+      // What was chosen for this show wins over the general setting ('' means off for this show).
+      const wanted = (loaded.showTracks?.subtitleLanguage ?? preferences.subtitleLanguage).split('-')[0];
       const match = wanted ? tracks.find(track => track.language?.split('-')[0] === wanted && !track.forced) : undefined;
       const forced = tracks.find(track => track.forced);
       setSubtitle(match ? String(match.id) : forced ? String(forced.id) : 'off');
-      const wantedAudio = preferences.audioLanguage.split('-')[0];
+      const wantedAudio = (loaded.showTracks?.audioLanguage ?? preferences.audioLanguage).split('-')[0];
       const preferred = wantedAudio ? loaded.audioTracks?.find(track => track.language?.split('-')[0] === wantedAudio) : undefined;
       const order = preferred && !preferred.isDefault ? preferred.order : null;
       setAudio(order);
@@ -485,7 +486,15 @@ export function PlayerScreen({ id, start }: { id: number; start: number }) {
           <ChoiceList
             options={[{ key: 'off', label: 'Off' }, ...tracks.map(track => ({ key: String(track.id), label: track.label, note: track.forced ? 'Forced' : undefined }))]}
             chosen={subtitle}
-            onChoose={key => { setSubtitle(key); setPanel(null); showControls(); }}
+            onChoose={key => {
+              setSubtitle(key);
+              setPanel(null);
+              showControls();
+              // In a show, the choice is kept for its other episodes.
+              const track = tracks.find(candidate => String(candidate.id) === key);
+              const language = key === 'off' ? '' : track?.language && !track.forced ? track.language : null;
+              if (item?.kind === 'episode' && language !== null) api.setShowTracks(item.id, { subtitleLanguage: language }).catch(() => {});
+            }}
           />
         </Sheet>
       ) : null}
@@ -499,6 +508,8 @@ export function PlayerScreen({ id, start }: { id: number; start: number }) {
               setPanel(null);
               if (String(order) === currentAudio) return;
               setAudio(order);
+              const language = audioTracks.find(track => track.order === order)?.language;
+              if (item?.kind === 'episode' && language) api.setShowTracks(item.id, { audioLanguage: language }).catch(() => {});
               // The server picks the audio track, so the stream starts again with it, from here.
               requestPlayback({ audio: order, from: positionRef.current }).catch(problem => setError(problem.message));
             }}

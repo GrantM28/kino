@@ -11,7 +11,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   theme: 'midnight',
   accent: '#f5a300',
   cardSize: 'medium',
-  homeRows: ['continue', 'because', 'recommended', 'seasonal', 'favorites', 'mylist', 'recentMovies', 'recentShows', 'genres'],
+  homeRows: ['continue', 'newEpisodes', 'because', 'recommended', 'seasonal', 'favorites', 'mylist', 'recentMovies', 'recentShows', 'genres'],
   showHero: true,
   autoplayNext: true,
   subtitleLanguage: '',

@@ -101,6 +101,7 @@ function HomeTab({ active }: { active: boolean }) {
 
   const rows = useMemo<HomeRowData[]>(() => (!home ? [] : [
     { title: 'Continue watching', items: home.continueWatching, wide: true },
+    { title: 'New episodes', items: home.newEpisodes ?? [] },
     ...(home.because ? [{ title: `Because you watched ${home.because.basedOn.title}`, items: home.because.items }] : []),
     ...(home.recommended ? [{ title: 'Recommended for you', items: home.recommended.items }] : []),
     ...(home.seasonal ? [{ title: home.seasonal.title, items: home.seasonal.items }] : []),

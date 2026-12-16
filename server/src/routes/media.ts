@@ -7,7 +7,7 @@ import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
-  allTitles, becauseYouWatched, byGenre, favorites, featured, canSeePerson, collectionFor, getCollection, listCollections, continueWatching, getPerson, personPhoto, episodes, genreCounts, getItem, itemExtras, libraryItems, myList, nextEpisode, playableFile, recentlyAdded, saveProgress, search,
+  allTitles, newEpisodes, setShowTracks, showTracks, becauseYouWatched, byGenre, favorites, featured, canSeePerson, collectionFor, getCollection, listCollections, continueWatching, getPerson, personPhoto, episodes, genreCounts, getItem, itemExtras, libraryItems, myList, nextEpisode, playableFile, recentlyAdded, saveProgress, search,
   setInList, setWatched, similar,
 } from '../catalog.ts';
 import { canAccess, canSeeLibrary } from '../access.ts';
@@ -78,6 +78,7 @@ export function mediaRoutes(ctx: Context): void {
     sendJson(res, 200, {
       featured: featured(db, user),
       continueWatching: continueWatching(db, user),
+      newEpisodes: newEpisodes(db, user),
       because: becauseYouWatched(db, user),
       myList: myList(db, user, 30),
       favorites: favorites(db, user, 30),
@@ -163,6 +164,24 @@ export function mediaRoutes(ctx: Context): void {
     sendJson(res, 200, collection);
   });
 
+  /** Remembers the audio or subtitle language picked while watching a show, for its other episodes. */
+  router.add('PUT', '/api/items/:id/tracks', async (req, res, params) => {
+    const { user } = ctx.requireUser(req);
+    const item = getItem(db, user, ctx.idParam(params.id));
+    if (!item) throw new HttpError(404, 'Not found.');
+    const showId = item.kind === 'show' ? item.id : item.showId;
+    if (!showId) throw new HttpError(400, 'Only shows remember audio and subtitles.');
+    const body = await readJson(req);
+    const language = (value: unknown, allowOff: boolean) => {
+      if (value === undefined) return undefined;
+      if (typeof value !== 'string' || !(/^[a-z]{2,3}(-[A-Z]{2})?$/.test(value) || (allowOff && value === ''))) throw new HttpError(400, 'Give a language code such as en or ja.');
+      return value;
+    };
+    const choice = { audioLanguage: language(body.audioLanguage, false), subtitleLanguage: language(body.subtitleLanguage, true) };
+    setShowTracks(db, user.id, showId, choice);
+    sendJson(res, 200, showTracks(db, user.id, showId));
+  });
+
   router.add('GET', '/api/items/:id', (req, res, params) => {
     const { user } = ctx.requireUser(req);
     const item = getItem(db, user, ctx.idParam(params.id));
@@ -176,6 +195,7 @@ export function mediaRoutes(ctx: Context): void {
       similar: item.kind === 'episode' ? undefined : similar(db, user, item.id),
       collection: item.kind === 'movie' ? collectionFor(db, user, item.id) : undefined,
       next: item.kind === 'episode' ? nextEpisode(db, user, item.id) : undefined,
+      showTracks: item.kind === 'episode' && item.showId ? showTracks(db, user.id, item.showId) : undefined,
       markers: item.kind === 'episode' ? ctx.markers.markers(item.id) : undefined,
       trailers: item.kind === 'episode' ? undefined : trailersOf(db, item.id),
       subtitles: item.kind === 'show' ? undefined : [

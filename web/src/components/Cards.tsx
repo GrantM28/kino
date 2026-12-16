@@ -28,6 +28,7 @@ export function PosterCard({ item, sub }: { item: Item; sub?: string }) {
         {item.poster ? <img src={item.poster} alt="" loading="lazy" /> : <Placeholder title={item.title} />}
         {watched && <span className="badge watched" title="Watched"><Icon name="check" size={13} /></span>}
         {item.kind === 'show' && !!item.unwatched && !watched && <span className="badge count" title="Unwatched episodes">{item.unwatched}</span>}
+        {!!item.newEpisodes && <span className="new-dot" title="New episodes" />}
         {percent !== null && <div className="progress"><div style={{ width: `${percent}%` }} /></div>}
       </div>
       <div className="card-title">{item.title}</div>
