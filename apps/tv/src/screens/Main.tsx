@@ -1,6 +1,6 @@
 /**
  * Kino's main screen: a bar of tabs along the top (Home, Search, each movie
- * and TV library, Live TV, and the profile) over the chosen tab.
+ * and TV library, Live TV, Recordings, and the profile) over the chosen tab.
  */
 import React, { forwardRef, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Image, StyleSheet, Text, View } from 'react-native';
@@ -10,10 +10,11 @@ import { absolute, api, runtime, type Discover, type Home, type Item, type Libra
 import { Focusable } from '../components/Focusable';
 import { AccountTab } from './Settings';
 import { LiveTab } from './Guide';
+import { RecordingsTab } from './Recordings';
 import { AvatarBadge, Fade, Field, ItemCard, Loading, POSTER_WIDTH, Problem, Row, RowScroller } from '../components/ui';
 import { accentColor, colors, edge, s, type } from '../theme';
 
-type Tab = { kind: 'home' } | { kind: 'search' } | { kind: 'library'; library: Library } | { kind: 'live' } | { kind: 'account' };
+type Tab = { kind: 'home' } | { kind: 'search' } | { kind: 'library'; library: Library } | { kind: 'live' } | { kind: 'recordings' } | { kind: 'account' };
 
 const tabKey = (tab: Tab) => (tab.kind === 'library' ? `library-${tab.library.id}` : tab.kind);
 
@@ -38,7 +39,7 @@ export function MainScreen({ active }: { active: boolean }) {
     { tab: { kind: 'home' }, label: 'Home' },
     { tab: { kind: 'search' }, label: 'Search' },
     ...libraries.map(library => ({ tab: { kind: 'library', library } as Tab, label: library.name })),
-    ...(live ? [{ tab: { kind: 'live' } as Tab, label: 'Live TV' }] : []),
+    ...(live ? [{ tab: { kind: 'live' } as Tab, label: 'Live TV' }, { tab: { kind: 'recordings' } as Tab, label: 'Recordings' }] : []),
   ];
   const user = nav.session.user;
 
@@ -64,6 +65,7 @@ export function MainScreen({ active }: { active: boolean }) {
         {tab.kind === 'search' ? <SearchTab /> : null}
         {tab.kind === 'library' ? <LibraryTab key={tab.library.id} library={tab.library} /> : null}
         {tab.kind === 'live' ? <LiveTab active={active} /> : null}
+        {tab.kind === 'recordings' ? <RecordingsTab active={active} /> : null}
         {tab.kind === 'account' ? <AccountTab /> : null}
       </View>
     </View>

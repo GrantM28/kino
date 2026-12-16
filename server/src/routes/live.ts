@@ -95,15 +95,22 @@ export function liveRoutes(ctx: Context, live: LiveTv): void {
   router.add('GET', '/api/live/channels', (req, res) => {
     const user = viewer(req);
     const all = new URL(req.url ?? '/', 'http://local').searchParams.get('all') === '1' && user.isAdmin;
-    sendJson(res, 200, live.channels(all));
+    sendJson(res, 200, live.channels(all, user.id));
+  });
+
+  router.add('PUT', '/api/live/channels/:id/favorite', async (req, res, params) => {
+    const user = viewer(req);
+    const body = await readJson(req);
+    await guard(() => live.setFavorite(user.id, ctx.idParam(params.id), body.favorite === true));
+    sendJson(res, 200, { favorite: body.favorite === true });
   });
 
   router.add('GET', '/api/live/guide', (req, res) => {
-    viewer(req);
+    const user = viewer(req);
     const params = new URL(req.url ?? '/', 'http://local').searchParams;
     const from = Number(params.get('from')) || Date.now() - 30 * 60_000;
     const hours = Math.min(48, Math.max(1, Number(params.get('hours')) || 6));
-    const channels = live.channels();
+    const channels = live.channels(false, user.id);
     sendJson(res, 200, { from, to: from + hours * 3600_000, channels, programs: live.programs(from, from + hours * 3600_000, channels.map(channel => channel.id)) });
   });
 
@@ -170,6 +177,25 @@ export function liveRoutes(ctx: Context, live: LiveTv): void {
   router.add('DELETE', '/api/live/recordings/:id', async (req, res, params) => {
     viewer(req);
     await guard(() => live.removeRecording(ctx.idParam(params.id)));
+    sendJson(res, 200, { ok: true });
+  });
+
+  router.add('PATCH', '/api/live/rules/:id', async (req, res, params) => {
+    viewer(req);
+    const body = await readJson(req);
+    const number = (value: unknown) => (value === undefined ? undefined : Number(value));
+    await guard(() => live.updateRule(ctx.idParam(params.id), {
+      startEarly: number(body.startEarly),
+      endLate: number(body.endLate),
+      keep: body.keep === null ? null : number(body.keep),
+      deleteWatched: typeof body.deleteWatched === 'boolean' ? body.deleteWatched : undefined,
+    }));
+    sendJson(res, 200, live.rules().find(rule => rule.id === ctx.idParam(params.id)));
+  });
+
+  router.add('POST', '/api/live/recordings/:id/watched', async (req, res, params) => {
+    viewer(req);
+    await guard(() => live.markWatched(ctx.idParam(params.id)));
     sendJson(res, 200, { ok: true });
   });
 

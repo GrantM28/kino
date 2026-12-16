@@ -464,6 +464,21 @@ const MIGRATIONS: string[] = [
     PRIMARY KEY (user_id, show_id)
   );
   `,
+  // 24: per-rule padding and clean-up, padding copied to each recording, when a recording was watched, and favorite channels.
+  `
+  ALTER TABLE recording_rules ADD COLUMN start_early INTEGER;
+  ALTER TABLE recording_rules ADD COLUMN end_late INTEGER;
+  ALTER TABLE recording_rules ADD COLUMN keep INTEGER;
+  ALTER TABLE recording_rules ADD COLUMN delete_watched INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE recordings ADD COLUMN start_early INTEGER;
+  ALTER TABLE recordings ADD COLUMN end_late INTEGER;
+  ALTER TABLE recordings ADD COLUMN watched_at INTEGER;
+  CREATE TABLE channel_favorites (
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    channel_id INTEGER NOT NULL REFERENCES channels(id) ON DELETE CASCADE,
+    PRIMARY KEY (user_id, channel_id)
+  );
+  `,
 ];
 
 

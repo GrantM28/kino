@@ -12,7 +12,9 @@
  * Recordings copy the stream as it is to a file, from a minute before the
  * program to two minutes after. They win over live viewing: when every tuner
  * is busy, the stream that has been watched longest is stopped to free one.
- * Series rules record every showing of a title, or only new ones.
+ * Series rules record every showing of a title, or only new ones, with their
+ * own padding, and can keep only the newest few or delete what's been watched.
+ * A live stream keeps its last 30 minutes, so viewers can pause and rewind.
  *
  * Live TV is for unrestricted profiles: broadcast TV carries no ratings Kino
  * could check against a profile's limit.
@@ -42,8 +44,15 @@ const IDLE_MS = 45_000;
 const START_TIMEOUT_MS = 30_000;
 const GUIDE_REFRESH_MS = 4 * 3600_000;
 const GUIDE_DAYS = 2;
-const RECORD_EARLY_MS = 60_000;
-const RECORD_LATE_MS = 120_000;
+/** Minutes a recording starts early and ends late unless its rule says otherwise. */
+const DEFAULT_START_EARLY = 1;
+const DEFAULT_END_LATE = 2;
+/** The longest padding a rule may ask for. */
+const MAX_PADDING_MINUTES = 180;
+/** How far back a live stream can be rewound. */
+const REWIND_MINUTES = 30;
+/** A watched recording that its rule deletes stays this long first, in case someone is still finishing it. */
+const WATCHED_GRACE_MS = 24 * 3600_000;
 const MAX_LOGO_BYTES = 2 << 20;
 
 export interface TunerView {
@@ -82,6 +91,8 @@ export interface ChannelView {
   logo: string | null;
   group: string | null;
   hidden: boolean;
+  /** One of the viewer's favorite channels. */
+  favorite: boolean;
   now: ProgramView | null;
   next: ProgramView | null;
 }
@@ -101,6 +112,10 @@ export interface RecordingView {
   status: 'scheduled' | 'recording' | 'done' | 'failed' | 'cancelled';
   size: number | null;
   error: string | null;
+  /** Minutes it starts early and ends late. */
+  startEarly: number;
+  endLate: number;
+  watched: boolean;
 }
 
 export interface RuleView {
@@ -110,6 +125,20 @@ export interface RuleView {
   channelName: string | null;
   newOnly: boolean;
   upcoming: number;
+  /** Minutes its recordings start early and end late. */
+  startEarly: number;
+  endLate: number;
+  /** Keep only this many of its newest recordings (null: all). */
+  keep: number | null;
+  /** Delete its recordings a day after they've been watched. */
+  deleteWatched: boolean;
+}
+
+export interface RuleSettings {
+  startEarly?: number;
+  endLate?: number;
+  keep?: number | null;
+  deleteWatched?: boolean;
 }
 
 interface StreamSession {
@@ -414,21 +443,29 @@ export class LiveTv {
 
   // ---- Channels and the guide ---------------------------------------------------
 
-  channels(includeHidden = false): ChannelView[] {
+  channels(includeHidden = false, userId: number | null = null): ChannelView[] {
     const now = this.now();
     const rows = this.db.prepare(`SELECT id, number, name, grp, hidden FROM channels ${includeHidden ? '' : 'WHERE hidden = 0'} ORDER BY sort_key, number, name`).all() as { id: number; number: string; name: string; grp: string | null; hidden: number }[];
     const current = this.programs(now, now + 1, rows.map(row => row.id));
     const upcoming = this.db.prepare('SELECT channel_id, MIN(start) AS start FROM programs WHERE start > ? GROUP BY channel_id').all(now) as { channel_id: number; start: number }[];
     const nextStart = new Map(upcoming.map(row => [row.channel_id, row.start]));
     const logos = fs.existsSync(this.logoDir) ? fs.readdirSync(this.logoDir) : [];
+    const favorites = new Set(userId === null ? [] : (this.db.prepare('SELECT channel_id FROM channel_favorites WHERE user_id = ?').all(userId) as { channel_id: number }[]).map(row => row.channel_id));
     return rows.map(row => {
       const start = nextStart.get(row.id);
       const next = start ? this.programs(start, start + 1, [row.id]).find(program => program.start === start) ?? null : null;
       return {
-        id: row.id, number: row.number, name: row.name, group: row.grp, hidden: row.hidden === 1, logo: this.logoFor(row.id, logos),
+        id: row.id, number: row.number, name: row.name, group: row.grp, hidden: row.hidden === 1, logo: this.logoFor(row.id, logos), favorite: favorites.has(row.id),
         now: current.find(program => program.channelId === row.id) ?? null, next,
       };
     });
+  }
+
+  /** A viewer's favorite channels, which the guide can show alone. */
+  setFavorite(userId: number, channelId: number, favorite: boolean): void {
+    if (!this.db.prepare('SELECT 1 FROM channels WHERE id = ?').get(channelId)) throw new LiveTvError(404, 'Channel not found.');
+    if (favorite) this.db.prepare('INSERT OR IGNORE INTO channel_favorites (user_id, channel_id) VALUES (?, ?)').run(userId, channelId);
+    else this.db.prepare('DELETE FROM channel_favorites WHERE user_id = ? AND channel_id = ?').run(userId, channelId);
   }
 
   setHidden(channelId: number, hidden: boolean): void {
@@ -578,11 +615,39 @@ export class LiveTv {
   recordings(): RecordingView[] {
     return (this.db.prepare("SELECT * FROM recordings WHERE status != 'cancelled' ORDER BY CASE WHEN status IN ('scheduled', 'recording') THEN 0 ELSE 1 END, CASE WHEN status IN ('scheduled', 'recording') THEN start ELSE -start END LIMIT 500").all() as {
       id: number; channel_id: number | null; channel_name: string; rule_id: number | null; title: string; subtitle: string | null; description: string | null; season: number | null; episode: number | null;
-      start: number; end: number; status: RecordingView['status']; size: number | null; error: string | null;
+      start: number; end: number; status: RecordingView['status']; size: number | null; error: string | null; start_early: number | null; end_late: number | null; watched_at: number | null;
     }[]).map(row => ({
       id: row.id, channelId: row.channel_id, channelName: row.channel_name, ruleId: row.rule_id, title: row.title, subtitle: row.subtitle, description: row.description,
       season: row.season, episode: row.episode, start: row.start, end: row.end, status: row.status, size: row.size, error: row.error,
+      startEarly: row.start_early ?? DEFAULT_START_EARLY, endLate: row.end_late ?? DEFAULT_END_LATE, watched: row.watched_at !== null,
     }));
+  }
+
+  /** Marks a recording watched, for rules that delete what's been watched. */
+  markWatched(id: number): void {
+    if (!this.db.prepare('UPDATE recordings SET watched_at = COALESCE(watched_at, ?) WHERE id = ?').run(this.now(), id).changes) throw new LiveTvError(404, 'Recording not found.');
+  }
+
+  /**
+   * Deletes what rules no longer want: beyond the newest `keep` finished
+   * recordings of a rule, and, for rules that say so, ones watched over a day ago.
+   */
+  cleanUp(): void {
+    const rules = this.db.prepare('SELECT id, keep, delete_watched FROM recording_rules WHERE keep IS NOT NULL OR delete_watched = 1').all() as { id: number; keep: number | null; delete_watched: number }[];
+    for (const rule of rules) {
+      const extra = rule.keep === null ? [] : this.db.prepare("SELECT id FROM recordings WHERE rule_id = ? AND status = 'done' ORDER BY start DESC LIMIT -1 OFFSET ?").all(rule.id, rule.keep) as { id: number }[];
+      const watched = rule.delete_watched ? this.db.prepare("SELECT id FROM recordings WHERE rule_id = ? AND status = 'done' AND watched_at IS NOT NULL AND watched_at < ?").all(rule.id, this.now() - WATCHED_GRACE_MS) as { id: number }[] : [];
+      for (const { id } of [...extra, ...watched]) {
+        // One being played back right now waits for the next round.
+        if ([...this.sessions.values()].some(session => 'recordingId' in session.source && session.source.recordingId === id)) continue;
+        try {
+          this.removeRecording(id);
+          console.log(`[live] Recording ${id} deleted by its rule's clean-up.`);
+        } catch {
+          // Already gone.
+        }
+      }
+    }
   }
 
   /** Schedules one showing. */
@@ -593,9 +658,10 @@ export class LiveTv {
     if (program.end < this.now()) throw new LiveTvError(400, 'That showing has already ended.');
     const existing = this.db.prepare("SELECT id FROM recordings WHERE channel_id = ? AND start = ? AND status IN ('scheduled', 'recording')").get(channelId, start) as { id: number } | undefined;
     if (existing) return existing.id;
+    const rule = ruleId === null ? undefined : this.db.prepare('SELECT start_early, end_late FROM recording_rules WHERE id = ?').get(ruleId) as { start_early: number | null; end_late: number | null } | undefined;
     return Number(this.db.prepare(
-      "INSERT INTO recordings (channel_id, channel_name, rule_id, title, subtitle, description, season, episode, start, end, status, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'scheduled', ?, ?)",
-    ).run(channelId, program.channel_name, ruleId, program.title, program.subtitle, program.description, program.season, program.episode, start, program.end, userId, this.now()).lastInsertRowid);
+      "INSERT INTO recordings (channel_id, channel_name, rule_id, title, subtitle, description, season, episode, start, end, status, created_by, created_at, start_early, end_late) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'scheduled', ?, ?, ?, ?)",
+    ).run(channelId, program.channel_name, ruleId, program.title, program.subtitle, program.description, program.season, program.episode, start, program.end, userId, this.now(), rule?.start_early ?? null, rule?.end_late ?? null).lastInsertRowid);
   }
 
   /** Cancels a scheduled recording, stops one in progress (keeping what it has), or deletes a finished one and its file. */
@@ -623,12 +689,32 @@ export class LiveTv {
 
   rules(): RuleView[] {
     return (this.db.prepare(
-      `SELECT r.id, r.title, r.channel_id, c.name AS channel_name, r.new_only,
+      `SELECT r.id, r.title, r.channel_id, c.name AS channel_name, r.new_only, r.start_early, r.end_late, r.keep, r.delete_watched,
          (SELECT COUNT(*) FROM recordings x WHERE x.rule_id = r.id AND x.status = 'scheduled') AS upcoming
        FROM recording_rules r LEFT JOIN channels c ON c.id = r.channel_id ORDER BY r.title`,
-    ).all() as { id: number; title: string; channel_id: number | null; channel_name: string | null; new_only: number; upcoming: number }[]).map(row => ({
+    ).all() as { id: number; title: string; channel_id: number | null; channel_name: string | null; new_only: number; upcoming: number; start_early: number | null; end_late: number | null; keep: number | null; delete_watched: number }[]).map(row => ({
       id: row.id, title: row.title, channelId: row.channel_id, channelName: row.channel_name, newOnly: row.new_only === 1, upcoming: row.upcoming,
+      startEarly: row.start_early ?? DEFAULT_START_EARLY, endLate: row.end_late ?? DEFAULT_END_LATE, keep: row.keep, deleteWatched: row.delete_watched === 1,
     }));
+  }
+
+  /** Changes a rule's padding (which its scheduled showings follow) and clean-up. */
+  updateRule(id: number, settings: RuleSettings): void {
+    const minutes = (value: number | undefined) => {
+      if (value === undefined) return undefined;
+      if (!Number.isInteger(value) || value < 0 || value > MAX_PADDING_MINUTES) throw new LiveTvError(400, `Padding is 0 to ${MAX_PADDING_MINUTES} minutes.`);
+      return value;
+    };
+    const startEarly = minutes(settings.startEarly);
+    const endLate = minutes(settings.endLate);
+    if (settings.keep !== undefined && settings.keep !== null && (!Number.isInteger(settings.keep) || settings.keep < 1 || settings.keep > 1000)) throw new LiveTvError(400, 'Keep 1 to 1000 recordings, or all of them.');
+    if (!this.db.prepare('SELECT 1 FROM recording_rules WHERE id = ?').get(id)) throw new LiveTvError(404, 'Rule not found.');
+    if (startEarly !== undefined) this.db.prepare('UPDATE recording_rules SET start_early = ? WHERE id = ?').run(startEarly, id);
+    if (endLate !== undefined) this.db.prepare('UPDATE recording_rules SET end_late = ? WHERE id = ?').run(endLate, id);
+    if (settings.keep !== undefined) this.db.prepare('UPDATE recording_rules SET keep = ? WHERE id = ?').run(settings.keep, id);
+    if (settings.deleteWatched !== undefined) this.db.prepare('UPDATE recording_rules SET delete_watched = ? WHERE id = ?').run(settings.deleteWatched ? 1 : 0, id);
+    this.db.prepare("UPDATE recordings SET start_early = (SELECT start_early FROM recording_rules WHERE id = ?), end_late = (SELECT end_late FROM recording_rules WHERE id = ?) WHERE rule_id = ? AND status = 'scheduled'").run(id, id, id);
+    this.cleanUp();
   }
 
   addRule(title: string, channelId: number | null, newOnly: boolean, userId: number): number {
@@ -671,8 +757,12 @@ export class LiveTv {
   /** Starts recordings that are due and finishes ones that are over. */
   async runSchedule(): Promise<void> {
     const now = this.now();
-    const due = this.db.prepare("SELECT r.id, r.channel_id, r.title, r.subtitle, r.season, r.episode, r.start, r.end, c.stream_url, c.tuner_id FROM recordings r JOIN channels c ON c.id = r.channel_id WHERE r.status = 'scheduled' AND r.start - ? <= ? AND r.end > ? ORDER BY r.start").all(RECORD_EARLY_MS, now, now) as {
-      id: number; channel_id: number; title: string; subtitle: string | null; season: number | null; episode: number | null; start: number; end: number; stream_url: string; tuner_id: number;
+    const due = this.db.prepare(
+      `SELECT r.id, r.channel_id, r.title, r.subtitle, r.season, r.episode, r.start, r.end, COALESCE(r.end_late, ?) AS end_late, c.stream_url, c.tuner_id
+       FROM recordings r JOIN channels c ON c.id = r.channel_id
+       WHERE r.status = 'scheduled' AND r.start - COALESCE(r.start_early, ?) * 60000 <= ? AND r.end > ? ORDER BY r.start`,
+    ).all(DEFAULT_END_LATE, DEFAULT_START_EARLY, now, now) as {
+      id: number; channel_id: number; title: string; subtitle: string | null; season: number | null; episode: number | null; start: number; end: number; end_late: number; stream_url: string; tuner_id: number;
     }[];
     for (const recording of due) {
       const limit = this.tunerLimit(recording.tuner_id);
@@ -684,12 +774,13 @@ export class LiveTv {
     }
     // Showings that were never started (the server was off) are marked missed.
     this.db.prepare("UPDATE recordings SET status = 'failed', error = 'Kino wasn''t running when this was on.' WHERE status = 'scheduled' AND end <= ?").run(now);
+    this.cleanUp();
   }
 
-  private startRecording(recording: { id: number; title: string; subtitle: string | null; season: number | null; episode: number | null; start: number; end: number; stream_url: string; tuner_id: number }): void {
+  private startRecording(recording: { id: number; title: string; subtitle: string | null; season: number | null; episode: number | null; start: number; end: number; end_late: number; stream_url: string; tuner_id: number }): void {
     const file = recordingPath(this.recordingsDir, recording);
     fs.mkdirSync(path.dirname(file), { recursive: true });
-    const seconds = Math.max(10, Math.ceil((recording.end + RECORD_LATE_MS - this.now()) / 1000));
+    const seconds = Math.max(10, Math.ceil((recording.end + recording.end_late * 60_000 - this.now()) / 1000));
     const process = spawn(this.config.ffmpegPath, recordArgs(recording.stream_url, file, seconds), { stdio: ['ignore', 'ignore', 'pipe'], windowsHide: true });
     let errors = '';
     process.stderr?.on('data', (chunk: Buffer) => {
@@ -757,7 +848,8 @@ export function liveArgs(options: { encoder: Parameters<typeof encoderArgs>[0]; 
     '-sn', '-dn', '-map_metadata', '-1', '-max_muxing_queue_size', '2048',
     '-f', 'hls', '-hls_time', String(LIVE_SEGMENT_SECONDS),
     ...(options.live
-      ? ['-hls_list_size', '20', '-hls_flags', 'delete_segments+independent_segments+temp_file+omit_endlist']
+      // The playlist keeps the last half hour, so a viewer can pause or rewind that far.
+      ? ['-hls_list_size', String(REWIND_MINUTES * 60 / LIVE_SEGMENT_SECONDS), '-hls_flags', 'delete_segments+independent_segments+temp_file+omit_endlist']
       : ['-hls_list_size', '0', '-hls_playlist_type', 'event', '-hls_flags', 'independent_segments+temp_file']),
     '-hls_segment_type', 'mpegts',
     '-hls_segment_filename', path.join(options.dir, 'seg%d.ts'),

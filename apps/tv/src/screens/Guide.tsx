@@ -8,9 +8,11 @@
  * except Up from the first channel, which goes back to the tabs.
  *
  * OK on what's on now watches the channel; OK on something later, or holding
- * OK on anything, offers recording. Number buttons jump to a channel, and
- * Back brings the guide back to now.
+ * OK on anything, offers recording, starring the channel, and showing only
+ * starred channels. Number buttons jump to a channel, and Back brings the
+ * guide back to now.
  */
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Image, StyleSheet, Text, TVFocusGuideView, useTVEventHandler, View, type LayoutChangeEvent } from 'react-native';
 import { useBack, useNav } from '../../App';
@@ -32,6 +34,9 @@ const HEADER = s(22);
 
 /** A showing in the grid, or a stretch with nothing in the guide. */
 type Cell = LiveProgram & { gap?: boolean };
+
+/** Remembers on this TV whether the guide shows only favorite channels. */
+const FAVORITES_KEY = 'kino.guideFavorites';
 
 const floorSlot = (time: number) => Math.floor(time / SLOT) * SLOT;
 
@@ -104,6 +109,10 @@ export function LiveTab({ active }: { active: boolean }) {
   const [notice, setNotice] = useState('');
   const [typed, setTyped] = useState('');
   const typedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [favoritesOnly, setFavoritesOnly] = useState(false);
+  useEffect(() => {
+    AsyncStorage.getItem(FAVORITES_KEY).then(value => setFavoritesOnly(value === '1'), () => {});
+  }, []);
 
   const load = useCallback(() => {
     const time = Date.now();
@@ -136,7 +145,11 @@ export function LiveTab({ active }: { active: boolean }) {
   useEffect(() => () => { if (typedTimer.current) clearTimeout(typedTimer.current); }, []);
 
   const cells = useMemo(() => (guide ? cellsFor(guide) : new Map<number, Cell[]>()), [guide]);
-  const channels = useMemo(() => guide?.channels ?? [], [guide]);
+  const hasFavorites = useMemo(() => !!guide?.channels.some(entry => entry.favorite), [guide]);
+  const channels = useMemo(() => {
+    const all = guide?.channels ?? [];
+    return favoritesOnly && hasFavorites ? all.filter(entry => entry.favorite) : all;
+  }, [guide, favoritesOnly, hasFavorites]);
   const base = floorSlot(now);
   const lastWindow = guide ? Math.max(base, floorSlot(guide.to - SPAN)) : base;
   const visibleRows = Math.max(1, Math.floor((size.height - HEADER) / ROW));
@@ -240,6 +253,26 @@ export function LiveTab({ active }: { active: boolean }) {
     }, problem => setNotice(`Couldn't record that: ${problem.message}`));
   };
 
+  const toggleFavorite = () => {
+    if (!options) return;
+    const target = options.channel;
+    const favorite = !target.favorite;
+    setOptions(null);
+    setGuide(current => current && { ...current, channels: current.channels.map(entry => (entry.id === target.id ? { ...entry, favorite } : entry)) });
+    api.setChannelFavorite(target.id, favorite).then(
+      () => setNotice(favorite ? `${target.name} is in your favorites.` : `${target.name} is out of your favorites.`),
+      problem => { setNotice(`Couldn't change that: ${problem.message}`); load(); },
+    );
+  };
+
+  const showFavorites = (on: boolean) => {
+    setOptions(null);
+    setFavoritesOnly(on);
+    setRow(0);
+    setFirstRow(0);
+    AsyncStorage.setItem(FAVORITES_KEY, on ? '1' : '0').catch(() => {});
+  };
+
   const cancel = () => {
     if (!options?.cell.recordingId) return;
     const showing = options.cell;
@@ -267,6 +300,12 @@ export function LiveTab({ active }: { active: boolean }) {
       ? [{ key: 'cancel', label: "Don't record", icon: 'close' as const }]
       : [{ key: 'once', label: 'Record this showing' }, { key: 'series', label: 'Record every episode', note: 'Every showing on this channel' }]),
     ...(options.cell.start > Date.now() ? [{ key: 'watch', label: `Watch ${options.channel.name} now`, icon: 'play' as const }] : []),
+    options.channel.favorite
+      ? { key: 'unfavorite', label: `Remove ${options.channel.name} from favorites`, icon: 'heartFilled' as const }
+      : { key: 'favorite', label: `Add ${options.channel.name} to favorites`, icon: 'heart' as const },
+    ...(favoritesOnly && hasFavorites
+      ? [{ key: 'all', label: 'Show all channels' }]
+      : hasFavorites || !options.channel.favorite ? [{ key: 'favoritesOnly', label: 'Show only favorite channels', note: hasFavorites ? undefined : 'Add one first' }] : []),
   ] : [];
 
   return (
@@ -329,6 +368,9 @@ export function LiveTab({ active }: { active: boolean }) {
                 setOptions(null);
                 watch(options.channel);
               } else if (key === 'cancel') cancel();
+              else if (key === 'favorite' || key === 'unfavorite') toggleFavorite();
+              else if (key === 'favoritesOnly') { if (hasFavorites) showFavorites(true); }
+              else if (key === 'all') showFavorites(false);
               else record(key === 'series');
             }}
           />
@@ -376,7 +418,7 @@ function Details({ channel, cell, now, notice }: { channel?: LiveChannel; cell?:
         ) : cell.gap ? null : (
           <Text style={styles.statusText}>STARTS IN {duration(cell.start - now).toUpperCase()}</Text>
         )}
-        <Text style={styles.hint}>{live || cell.gap ? 'OK to watch · hold OK to record' : 'OK to record'}</Text>
+        <Text style={styles.hint}>{live || cell.gap ? 'OK to watch · hold OK for more' : 'OK to record · hold OK for more'}</Text>
       </View>
     </View>
   );
@@ -395,7 +437,7 @@ const GuideRow = React.memo(function GuideRowView({ channel, cells, selected, fo
   return (
     <View style={styles.row}>
       <View style={[styles.channel, selected && { borderLeftColor: accentColor(), backgroundColor: colors.surface }]}>
-        <Text style={[styles.channelNumber, selected && { color: colors.text }]} numberOfLines={1}>{channel.number}</Text>
+        <Text style={[styles.channelNumber, selected && { color: colors.text }]} numberOfLines={1}>{channel.number}{channel.favorite ? <Text style={{ color: accentColor() }}> ♥</Text> : null}</Text>
         {channel.logo
           ? <Image source={{ uri: absolute(channel.logo) }} style={styles.channelLogo} resizeMode="contain" />
           : <Text style={[styles.channelName, selected && { color: colors.text }]} numberOfLines={2}>{channel.name}</Text>}
