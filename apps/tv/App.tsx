@@ -10,7 +10,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { BackHandler, StatusBar, StyleSheet, TVEventControl, View } from 'react-native';
-import { api, checkServer, normalizeAddress, server, setServer, setUnauthorizedHandler, type Item, type LiveChannel, type Preferences, type User } from './src/api';
+import { api, checkServer, normalizeAddress, server, setServer, setUnauthorizedHandler, type Item, type LiveChannel, type LiveRecording, type Preferences, type User } from './src/api';
 import { FocusMemory } from './src/components/Focusable';
 import { Splash } from './src/components/Splash';
 import { Loading } from './src/components/ui';
@@ -31,7 +31,8 @@ export type Route =
   | { name: 'title'; id: number }
   | { name: 'person'; id: number }
   | { name: 'player'; id: number; start: number }
-  | { name: 'livePlayer'; channel: LiveChannel; channels: LiveChannel[] };
+  | { name: 'livePlayer'; channel: LiveChannel; channels: LiveChannel[] }
+  | { name: 'recordingPlayer'; recording: LiveRecording };
 
 interface Session {
   user: User;
@@ -287,6 +288,8 @@ function RouteView({ route, active }: { route: Route; active: boolean }) {
       return <PlayerScreen id={route.id} start={route.start} />;
     case 'livePlayer':
       return <LivePlayerScreen channel={route.channel} channels={route.channels} />;
+    case 'recordingPlayer':
+      return <LivePlayerScreen recording={route.recording} />;
   }
 }
 

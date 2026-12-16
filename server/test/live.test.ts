@@ -80,6 +80,7 @@ test('live streams are deinterlaced, never upscaled, and recordings copy the str
   assert.equal(args[args.indexOf('-preset') + 1], 'superfast', 'a live channel is converted with a lighter preset, to keep up');
   assert.equal(args[args.indexOf('-hls_time') + 1], '2');
   assert.ok(args.includes('aresample=async=1:first_pts=0'), 'the sound is kept in step with the clock');
+  assert.equal(args[args.indexOf('-hls_list_size') + 1], '900', 'the last half hour stays, to pause and rewind');
   const playback = liveArgs({ encoder: 'libx264', renderDevice: '', input: '/rec/a.ts', dir: '/tmp/x', live: false });
   assert.ok(!playback.includes('-reconnect') && playback.includes('event'), 'a recording plays back as a growing VOD playlist');
   assert.equal(playback[playback.indexOf('-preset') + 1], 'veryfast', 'a recording converts faster than real time anyway');
@@ -189,6 +190,84 @@ test('a series rule records each new episode once, and showings that were missed
 
     live.removeRule(live.rules()[0]!.id);
     assert.equal(live.recordings().filter(recording => recording.status === 'scheduled').length, 0, "removing a rule cancels the showings it scheduled");
+  } finally {
+    live.stop();
+    db.close();
+    await tuner.close();
+  }
+});
+
+test('series padding moves when recording starts, and clean-up keeps the newest few and deletes what was watched', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'kino-live-'));
+  const tuner = await fakeTuner();
+  const now = Date.now();
+  tuner.setGuide(xmltv(now));
+  const { db, live } = service(root);
+  try {
+    await live.addTuner({ kind: 'hdhomerun', url: tuner.base, guideUrl: `${tuner.base}/guide.xml`, name: 'Antenna' });
+    const ruleId = live.addRule('quiz night', null, false, 1);
+    assert.deepEqual(live.rules().map(rule => [rule.startEarly, rule.endLate, rule.keep, rule.deleteWatched]), [[1, 2, null, false]], 'a minute early and two late, keeping everything');
+
+    // Round One starts in half an hour: not due with a minute's padding, due with 45.
+    await live.runSchedule();
+    const roundOne = () => live.recordings().find(recording => recording.subtitle === 'Round One')!;
+    assert.equal(roundOne().status, 'scheduled');
+    live.updateRule(ruleId, { startEarly: 45, endLate: 10 });
+    assert.deepEqual([roundOne().startEarly, roundOne().endLate], [45, 10], 'scheduled showings follow the rule');
+    await live.runSchedule();
+    assert.notEqual(roundOne().status, 'scheduled', 'it starts 45 minutes early');
+    // There's no ffmpeg here, so it fails at once; let that settle.
+    for (let tries = 0; roundOne().status === 'recording' && tries < 50; tries++) await new Promise(resolve => setTimeout(resolve, 20));
+    assert.throws(() => live.updateRule(ruleId, { startEarly: 500 }), /0 to 180/);
+    assert.throws(() => live.updateRule(ruleId, { keep: 0 }), /1 to 1000/);
+
+    // Four finished episodes on disk; the rule keeps the newest two.
+    const folder = path.join(root, 'recordings', 'Quiz Night');
+    fs.mkdirSync(folder, { recursive: true });
+    const done = [1, 2, 3, 4].map(day => {
+      const file = path.join(folder, `day-${day}.ts`);
+      fs.writeFileSync(file, 'x');
+      return Number(db.prepare("INSERT INTO recordings (channel_id, channel_name, rule_id, title, start, end, status, path, size, created_at) VALUES (NULL, 'x', ?, 'Quiz Night', ?, ?, 'done', ?, 1, 0)").run(ruleId, now - (10 - day) * 24 * HOUR, now - (10 - day) * 24 * HOUR + HOUR, file).lastInsertRowid);
+    });
+    live.updateRule(ruleId, { keep: 2 });
+    const left = () => live.recordings().filter(recording => recording.status === 'done').map(recording => recording.id).sort();
+    assert.deepEqual(left(), [done[2], done[3]]);
+    assert.ok(!fs.existsSync(path.join(folder, 'day-1.ts')) && fs.existsSync(path.join(folder, 'day-4.ts')), 'their files go too');
+
+    // Delete once watched: a day after watching, not straight away.
+    live.updateRule(ruleId, { keep: null, deleteWatched: true });
+    live.markWatched(done[3]!);
+    assert.equal(live.recordings().find(recording => recording.id === done[3])!.watched, true);
+    live.cleanUp();
+    assert.deepEqual(left(), [done[2], done[3]], 'just watched, so kept for now');
+    db.prepare('UPDATE recordings SET watched_at = ? WHERE id = ?').run(now - 25 * HOUR, done[3]!);
+    live.cleanUp();
+    assert.deepEqual(left(), [done[2]]);
+    assert.throws(() => live.markWatched(999_999), /not found/);
+  } finally {
+    live.stop();
+    db.close();
+    await tuner.close();
+  }
+});
+
+test('favorite channels are each viewer\'s own', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'kino-live-'));
+  const tuner = await fakeTuner();
+  tuner.setGuide(xmltv(Date.now()));
+  const { db, live } = service(root);
+  try {
+    await live.addTuner({ kind: 'hdhomerun', url: tuner.base, guideUrl: `${tuner.base}/guide.xml`, name: 'Antenna' });
+    db.prepare("INSERT INTO users (id, username, password_hash, is_admin, created_at) VALUES (2, 'kid', 'x', 0, 0)").run();
+    const [news, movies] = live.channels();
+    live.setFavorite(1, movies!.id, true);
+    live.setFavorite(1, movies!.id, true);
+    assert.deepEqual(live.channels(false, 1).map(channel => channel.favorite), [false, true]);
+    assert.deepEqual(live.channels(false, 2).map(channel => channel.favorite), [false, false], "someone else's favorites aren't yours");
+    live.setFavorite(1, movies!.id, false);
+    assert.deepEqual(live.channels(false, 1).map(channel => channel.favorite), [false, false]);
+    assert.ok(news);
+    assert.throws(() => live.setFavorite(1, 999_999, true), /not found/);
   } finally {
     live.stop();
     db.close();

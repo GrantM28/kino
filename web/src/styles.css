@@ -1058,6 +1058,12 @@ body.has-now-playing .page { padding-bottom: 110px; }
 .guide-row { display: flex; border-bottom: 1px solid var(--line); min-width: max-content; }
 .guide-row:last-child { border-bottom: none; }
 .guide-channel { position: sticky; left: 0; z-index: 2; width: 200px; flex: none; display: flex; align-items: center; padding: 8px 12px; background: var(--surface-2); border: none; border-right: 1px solid var(--line); border-radius: 0; text-align: left; color: var(--text); }
+.guide-channel .guide-watch { flex: 1; min-width: 0; display: flex; align-items: center; padding: 0; background: none; border: none; color: inherit; text-align: left; }
+.guide-star { flex: none; padding: 4px; background: none; border: none; color: var(--muted); opacity: 0.35; }
+.guide-row:hover .guide-star, .guide-star:focus-visible { opacity: 1; }
+.guide-star.on { color: var(--accent); opacity: 1; }
+.rule-padding { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; font-size: 0.85rem; }
+.rule-padding select { padding: 2px 4px; font-size: 0.85rem; }
 button.guide-channel:hover { background: var(--surface-3); }
 .guide-track { position: relative; height: 58px; flex: none; }
 .guide-times { position: sticky; top: 0; z-index: 3; background: var(--surface-2); }

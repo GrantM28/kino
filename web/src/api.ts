@@ -595,6 +595,8 @@ export interface LiveChannel {
   logo: string | null;
   group: string | null;
   hidden: boolean;
+  /** One of this viewer's favorite channels. */
+  favorite?: boolean;
   now: LiveProgram | null;
   next: LiveProgram | null;
 }
@@ -621,6 +623,10 @@ export interface LiveRecording {
   status: 'scheduled' | 'recording' | 'done' | 'failed' | 'cancelled';
   size: number | null;
   error: string | null;
+  /** Minutes it starts early and ends late. */
+  startEarly: number;
+  endLate: number;
+  watched: boolean;
 }
 
 export interface LiveRule {
@@ -630,6 +636,13 @@ export interface LiveRule {
   channelName: string | null;
   newOnly: boolean;
   upcoming: number;
+  /** Minutes its recordings start early and end late. */
+  startEarly: number;
+  endLate: number;
+  /** Keep only this many of the newest recordings (null: all). */
+  keep: number | null;
+  /** Delete recordings a day after they've been watched. */
+  deleteWatched: boolean;
 }
 
 export type AudioKind = 'album' | 'book';
@@ -701,6 +714,9 @@ export const api = {
     request<{ id: number; ruleId: number | null }>('POST', '/api/live/recordings', { channelId, start, ...(series ? { series: true, ...series } : {}) }),
   removeRecording: (id: number) => request<{ ok: true }>('DELETE', `/api/live/recordings/${id}`),
   removeRule: (id: number) => request<{ ok: true }>('DELETE', `/api/live/rules/${id}`),
+  updateRule: (id: number, settings: Partial<Pick<LiveRule, 'startEarly' | 'endLate' | 'keep' | 'deleteWatched'>>) => request<LiveRule>('PATCH', `/api/live/rules/${id}`, settings),
+  markRecordingWatched: (id: number) => request<{ ok: true }>('POST', `/api/live/recordings/${id}/watched`),
+  setChannelFavorite: (id: number, favorite: boolean) => request<{ favorite: boolean }>('PUT', `/api/live/channels/${id}/favorite`, { favorite }),
   status: () => request<Status>('GET', '/api/status'),
   setup: (username: string, password: string, setupCode: string) => request<{ user: User; preferences: Preferences }>('POST', '/api/setup', { username, password, setupCode }),
   login: (username: string, password: string) => request<LoginResult>('POST', '/api/login', { username, password }),

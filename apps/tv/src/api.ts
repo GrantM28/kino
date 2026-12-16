@@ -244,8 +244,40 @@ export interface LiveChannel {
   number: string;
   name: string;
   logo: string | null;
+  /** One of this viewer's favorite channels. */
+  favorite?: boolean;
   now: LiveProgram | null;
   next: LiveProgram | null;
+}
+
+export interface LiveRecording {
+  id: number;
+  channelId: number | null;
+  channelName: string;
+  ruleId: number | null;
+  title: string;
+  subtitle: string | null;
+  description: string | null;
+  season: number | null;
+  episode: number | null;
+  start: number;
+  end: number;
+  status: 'scheduled' | 'recording' | 'done' | 'failed' | 'cancelled';
+  size: number | null;
+  error: string | null;
+  watched?: boolean;
+}
+
+export interface LiveRule {
+  id: number;
+  title: string;
+  channelName: string | null;
+  newOnly: boolean;
+  upcoming: number;
+  startEarly?: number;
+  endLate?: number;
+  keep?: number | null;
+  deleteWatched?: boolean;
 }
 
 export type LoginResult = { user: User; preferences: Preferences; twoFactorRequired?: undefined } | { twoFactorRequired: true; ticket: string };
@@ -388,6 +420,12 @@ export const api = {
   record: (channelId: number, start: number, series = false) => request<{ id: number; ruleId: number | null }>('POST', '/api/live/recordings', { channelId, start, series }),
   cancelRecording: (id: number) => request<{ ok: true }>('DELETE', `/api/live/recordings/${id}`),
   watchChannel: (id: number) => request<{ sessionId: string; playlist: string }>('POST', `/api/live/channels/${id}/watch`, {}, 60000),
+  setChannelFavorite: (id: number, favorite: boolean) => request<{ favorite: boolean }>('PUT', `/api/live/channels/${id}/favorite`, { favorite }),
+  recordings: () => request<{ recordings: LiveRecording[]; rules: LiveRule[] }>('GET', '/api/live/recordings'),
+  playRecording: (id: number) => request<{ sessionId: string; playlist: string }>('POST', `/api/live/recordings/${id}/play`, {}, 60000),
+  markRecordingWatched: (id: number) => request<{ ok: true }>('POST', `/api/live/recordings/${id}/watched`, {}),
+  updateRule: (id: number, settings: { startEarly?: number; endLate?: number; keep?: number | null; deleteWatched?: boolean }) => request<LiveRule>('PATCH', `/api/live/rules/${id}`, settings),
+  removeRule: (id: number) => request<{ ok: true }>('DELETE', `/api/live/rules/${id}`),
   stopLiveSession: (id: string) => request<{ ok: true }>('DELETE', `/api/live/sessions/${id}`),
 };
 

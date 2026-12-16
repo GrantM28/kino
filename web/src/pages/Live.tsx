@@ -104,6 +104,7 @@ function Guide() {
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<LiveProgram[] | null>(null);
   const [now, setNow] = useState(Date.now());
+  const [favoritesOnly, setFavoritesOnly] = useState(() => localStorage.getItem('kino.guideFavorites') === '1');
   const from = Math.floor(now / SLOT_MS) * SLOT_MS + offset * 3 * 3600_000;
 
   const load = useCallback(() => api.liveGuide(from, GUIDE_HOURS).then(next => { setGuide(next); setError(''); }, caught => setError((caught as Error).message)), [from]);
@@ -134,6 +135,17 @@ function Guide() {
     return <p className="muted">No channels yet. An admin can add an HDHomeRun tuner or an IPTV playlist in <Link to="/settings/livetv" className="text-link">Settings › Live TV</Link>.</p>;
   }
 
+  const toggleFavorite = (channel: LiveChannel) => {
+    const favorite = !channel.favorite;
+    setGuide(current => current && { ...current, channels: current.channels.map(entry => (entry.id === channel.id ? { ...entry, favorite } : entry)) });
+    api.setChannelFavorite(channel.id, favorite).catch(caught => { setError((caught as Error).message); void load(); });
+  };
+  const showFavorites = (on: boolean) => {
+    setFavoritesOnly(on);
+    localStorage.setItem('kino.guideFavorites', on ? '1' : '0');
+  };
+  const hasFavorites = guide.channels.some(channel => channel.favorite);
+  const shown = favoritesOnly && hasFavorites ? guide.channels.filter(channel => channel.favorite) : guide.channels;
   const slots = Array.from({ length: GUIDE_HOURS * 2 }, (_, index) => from + index * SLOT_MS);
   const width = GUIDE_HOURS * 60 * PX_PER_MIN;
   const x = (time: number) => Math.max(0, Math.min(width, ((time - from) / 60_000) * PX_PER_MIN));
@@ -146,6 +158,10 @@ function Guide() {
           <button disabled={offset === 0} onClick={() => setOffset(0)}>Now</button>
           <button disabled={offset >= 14} onClick={() => setOffset(offset + 1)} aria-label="Later"><Icon name="forward" size={16} /></button>
           <span className="muted">{day(from)}, {clock(from)} – {clock(from + GUIDE_HOURS * 3600_000)}</span>
+          <div className="segmented" role="radiogroup" aria-label="Channels">
+            <button role="radio" aria-checked={!favoritesOnly || !hasFavorites} className={!favoritesOnly || !hasFavorites ? 'active' : ''} onClick={() => showFavorites(false)}>All</button>
+            <button role="radio" aria-checked={favoritesOnly && hasFavorites} className={favoritesOnly && hasFavorites ? 'active' : ''} disabled={!hasFavorites} title={hasFavorites ? undefined : 'Star channels to list them here'} onClick={() => showFavorites(true)}>Favorites</button>
+          </div>
         </div>
         <form className="guide-search" onSubmit={search} role="search">
           <input value={query} onChange={event => { setQuery(event.target.value); if (!event.target.value) setResults(null); }} placeholder="Search the guide" aria-label="Search the guide" />
@@ -178,11 +194,16 @@ function Guide() {
               {now >= from && now < from + GUIDE_HOURS * 3600_000 && <i className="guide-now" style={{ left: x(now) }} />}
             </div>
           </div>
-          {guide.channels.map(channel => (
+          {shown.map(channel => (
             <div className="guide-row" role="row" key={channel.id}>
-              <button className="guide-channel" onClick={() => navigate(`/live/watch/${channel.id}`)} title={`Watch ${channel.name}`}>
-                <ChannelBadge channel={channel} />
-              </button>
+              <div className="guide-channel">
+                <button className="guide-watch" onClick={() => navigate(`/live/watch/${channel.id}`)} title={`Watch ${channel.name}`}>
+                  <ChannelBadge channel={channel} />
+                </button>
+                <button className={`guide-star${channel.favorite ? ' on' : ''}`} onClick={() => toggleFavorite(channel)} aria-pressed={!!channel.favorite} title={channel.favorite ? 'Remove from favorites' : 'Add to favorites'}>
+                  <Icon name="heart" size={14} />
+                </button>
+              </div>
               <div className="guide-track" style={{ width }}>
                 {(byChannel.get(channel.id) ?? []).map(program => {
                   const left = x(program.start);
@@ -259,6 +280,11 @@ function ProgramSheet({ program, channel, onClose, onChanged }: { program: LiveP
 
 // ---- Recordings ------------------------------------------------------------------------
 
+/** Choices for how early a series starts and how late it ends, in minutes. */
+const PADDING = [0, 1, 2, 5, 10, 15, 30, 60];
+/** Choices for how many recordings a series keeps (0: all). */
+const KEEP = [0, 1, 3, 5, 10, 20];
+
 const STATUS_LABELS: Record<LiveRecording['status'], string> = { scheduled: 'Scheduled', recording: 'Recording', done: 'Recorded', failed: 'Failed', cancelled: 'Cancelled' };
 
 function Recordings() {
@@ -286,11 +312,12 @@ function Recordings() {
       </td>
       <td>{day(recording.start)}<div className="muted small">{span(recording)}</div></td>
       <td>{recording.channelName}</td>
-      <td>{recording.status === 'recording' ? <span className="status on"><Icon name="record" size={9} className="rec-dot" /> Recording</span> : STATUS_LABELS[recording.status]}{recording.size ? <div className="muted small">{size(recording.size)}</div> : null}</td>
+      <td>{recording.status === 'recording' ? <span className="status on"><Icon name="record" size={9} className="rec-dot" /> Recording</span> : STATUS_LABELS[recording.status]}{recording.watched && <div className="muted small">Watched</div>}{recording.size ? <div className="muted small">{size(recording.size)}</div> : null}</td>
       <td className="right">
         <span className="text-actions">
           {(recording.status === 'done' || recording.status === 'recording') && <button className="link-button" onClick={() => navigate(`/live/recording/${recording.id}`)}>Play</button>}
           {recording.status === 'done' && <a className="link-button" href={`/api/live/recordings/${recording.id}/file`} download>Download</a>}
+          {recording.status === 'done' && !recording.watched && <button className="link-button" onClick={() => void act(() => api.markRecordingWatched(recording.id))}>Mark watched</button>}
           <button className="link-button danger" onClick={() => {
             const ask = recording.status === 'scheduled' ? null : recording.status === 'recording' ? `Stop recording ${recording.title}? What's recorded so far is kept.` : `Delete the recording of ${recording.title}? The file is deleted too.`;
             if (!ask || confirm(ask)) void act(() => api.removeRecording(recording.id));
@@ -319,14 +346,26 @@ function Recordings() {
         <div className="sheet-head"><h2>Series</h2></div>
         <div className="table-wrap">
           <table className="data">
-            <thead><tr><th>Title</th><th>Channel</th><th>Episodes</th><th className="num">Coming up</th><th /></tr></thead>
+            <thead><tr><th>Title</th><th>Channel</th><th>Episodes</th><th>Padding</th><th>Keep</th><th className="num">Coming up</th><th /></tr></thead>
             <tbody>
-              {!data.rules.length && <tr><td colSpan={5} className="muted">No series. Use “Record series” on a program to record every episode.</td></tr>}
+              {!data.rules.length && <tr><td colSpan={7} className="muted">No series. Use “Record series” on a program to record every episode.</td></tr>}
               {data.rules.map(rule => (
                 <tr key={rule.id}>
                   <td><strong>{rule.title}</strong></td>
                   <td>{rule.channelName ?? 'Any channel'}</td>
                   <td>{rule.newOnly ? 'New only' : 'All'}</td>
+                  <td>
+                    <span className="rule-padding">
+                      <label>Start <select value={rule.startEarly} onChange={event => void act(() => api.updateRule(rule.id, { startEarly: Number(event.target.value) }))} aria-label={`Start ${rule.title} early`}>{PADDING.map(minutes => <option key={minutes} value={minutes}>{minutes ? `${minutes} min early` : 'on time'}</option>)}</select></label>
+                      <label>End <select value={rule.endLate} onChange={event => void act(() => api.updateRule(rule.id, { endLate: Number(event.target.value) }))} aria-label={`End ${rule.title} late`}>{PADDING.map(minutes => <option key={minutes} value={minutes}>{minutes ? `${minutes} min late` : 'on time'}</option>)}</select></label>
+                    </span>
+                  </td>
+                  <td>
+                    <span className="rule-padding">
+                      <select value={rule.keep ?? 0} onChange={event => void act(() => api.updateRule(rule.id, { keep: Number(event.target.value) || null }))} aria-label={`How many ${rule.title} recordings to keep`}>{KEEP.map(count => <option key={count} value={count}>{count ? `Newest ${count}` : 'All'}</option>)}</select>
+                      <label className="check"><input type="checkbox" checked={rule.deleteWatched} onChange={event => void act(() => api.updateRule(rule.id, { deleteWatched: event.target.checked }))} /> Delete once watched</label>
+                    </span>
+                  </td>
                   <td className="num">{rule.upcoming}</td>
                   <td className="right"><button className="link-button danger" onClick={() => confirm(`Stop recording ${rule.title}? Scheduled episodes are cancelled; recorded ones stay.`) && void act(() => api.removeRule(rule.id))}>Remove</button></td>
                 </tr>
@@ -353,6 +392,17 @@ export function LivePlayer({ channelId, recordingId }: { channelId?: number; rec
   const [error, setError] = useState('');
   const [starting, setStarting] = useState(true);
   const [recording, setRecording] = useState<LiveRecording | null>(null);
+  // A recording played to its last tenth counts as watched, for series that delete what's been watched.
+  const watchedSent = useRef(false);
+  const markWatched = () => {
+    const element = video.current;
+    if (!recordingId || watchedSent.current || !element || !recording || recording.status !== 'done') return;
+    const length = (recording.end - recording.start) / 1000;
+    if (length > 0 && element.currentTime >= length * 0.9) {
+      watchedSent.current = true;
+      api.markRecordingWatched(recordingId).catch(() => {});
+    }
+  };
   const [showInfo, setShowInfo] = useState(true);
   const channel = channels.find(entry => entry.id === channelId) ?? null;
 
@@ -438,7 +488,7 @@ export function LivePlayer({ channelId, recordingId }: { channelId?: number; rec
   const program = channel?.now ?? null;
   return (
     <div className="player live-player show-controls" onMouseMove={() => setShowInfo(true)}>
-      <video ref={video} className="player-video" playsInline controls onPlaying={() => setStarting(false)} onWaiting={() => setStarting(true)} />
+      <video ref={video} className="player-video" playsInline controls onPlaying={() => setStarting(false)} onWaiting={() => setStarting(true)} onTimeUpdate={markWatched} />
       {starting && !error && <div className="player-center"><div className="spinner" /></div>}
       {error && <div className="player-center live-error"><p>{error}</p><button onClick={() => navigate(recordingId ? '/live/recordings' : '/live')}>Back to the guide</button></div>}
       <div className={`live-top${showInfo ? '' : ' hidden'}`}>
