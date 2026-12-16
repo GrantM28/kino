@@ -449,6 +449,11 @@ const MIGRATIONS: string[] = [
   CREATE INDEX progress_updated ON progress(updated_at);
   CREATE INDEX items_added ON items(kind, added_at);
   `,
+  // 22: episodes numbered straight through (anime's "145"), placed in a season by the show's season sizes from its source.
+  `
+  ALTER TABLE items ADD COLUMN absolute_episode INTEGER;
+  ALTER TABLE items ADD COLUMN season_sizes TEXT;
+  `,
 ];
 
 

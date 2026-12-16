@@ -115,6 +115,8 @@ export interface Provider {
   lookup?(kind: Kind, ids: ExternalIds): Promise<string | null>;
   /** Episode titles, descriptions and stills for the given seasons of a show. */
   episodes?(id: string, seasons: number[]): Promise<EpisodeDetails[]>;
+  /** How many episodes each regular season of a show has (specials left out), to place episodes numbered straight through. */
+  seasonSizes?(id: string): Promise<Record<number, number>>;
   /** Details for a person this source credited in a cast. */
   person?(id: string): Promise<PersonDetails | null>;
   /** A ranked list of titles, `pages` of 20. */

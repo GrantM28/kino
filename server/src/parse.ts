@@ -20,6 +20,23 @@ export interface ParsedEpisode {
   season: number;
   episode: number;
   title: string | null;
+  /** For an episode numbered straight through the show (`Pocket Monsters 145`): that number. */
+  absolute?: number;
+}
+
+/**
+ * Places an episode numbered straight through the show in its season, by how
+ * many episodes each season has: with seasons of 48 and 45, episode 50 is
+ * season 2 episode 2. Past the last known season, it stays as it is.
+ */
+export function placeAbsolute(absolute: number, sizes: Record<number, number> | null): { season: number; episode: number } {
+  let left = absolute;
+  for (const season of Object.keys(sizes ?? {}).map(Number).sort((a, b) => a - b)) {
+    const size = sizes![season]!;
+    if (left <= size) return { season, episode: left };
+    left -= size;
+  }
+  return { season: 1, episode: absolute };
 }
 
 // Release-name tokens; everything from the first one on is noise, not title.

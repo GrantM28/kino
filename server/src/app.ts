@@ -90,6 +90,7 @@ export function createApp(config: Config): App {
     transcoder.activity().length > 0 || !!db.prepare('SELECT 1 FROM progress WHERE updated_at > ? LIMIT 1').get(Date.now() - 45_000);
   markers.busy = watching;
   libraries.audio = { ffmpegPath: config.ffmpegPath, artDir: path.join(config.dataDir, 'audio-art') };
+  libraries.watchFolders();
   const router = new Router();
   const openSubtitles = new OpenSubtitles(db, config.openSubtitlesKey, VERSION);
   const context = createContext({ db, config, router, libraries, metadata, transcoder, trickplay, keyframes, markers, settings, openSubtitles });
