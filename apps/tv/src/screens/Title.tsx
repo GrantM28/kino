@@ -7,6 +7,7 @@ import { Image, StyleSheet, Text, View } from 'react-native';
 import { FlatList, ScrollView } from '../components/Scroll';
 import { useBack, useNav } from '../../App';
 import { absolute, api, clock, episodeCode, runtime, type Item, type ItemDetail, type MediaInfo, type OnlineSubtitle } from '../api';
+import { LANGUAGE_NAMES } from '../api';
 import { Focusable } from '../components/Focusable';
 import { Button, Card, ChoiceList, Fade, IconButton, Loading, Problem, Row, RowScroller, Sheet, WIDE_WIDTH } from '../components/ui';
 import { initials } from './Person';
@@ -249,7 +250,6 @@ function MediaInfoSheet({ id }: { id: number }) {
   );
 }
 
-const LANGUAGE_NAMES: Record<string, string> = { en: 'English', es: 'Spanish', fr: 'French', de: 'German', it: 'Italian', pt: 'Portuguese', nl: 'Dutch', sv: 'Swedish', da: 'Danish', no: 'Norwegian', fi: 'Finnish', pl: 'Polish', ru: 'Russian', ja: 'Japanese', ko: 'Korean', zh: 'Chinese', ar: 'Arabic', hi: 'Hindi', tr: 'Turkish' };
 
 /**
  * The ⋯ menu's Subtitles: the tracks there already, and subtitles found online

@@ -6,15 +6,15 @@
  * Appearance, Playback and Subtitles are the Kino account's preferences, the
  * same ones the web app's settings change. This TV is kept on the device.
  */
-import React, { useEffect, useState } from 'react';
-import { Platform, StyleSheet, Text, View } from 'react-native';
+import React, { useEffect, useRef, useState } from 'react';
+import { Platform, StyleSheet, Text, View, type TextInput } from 'react-native';
 import { useBack, useNav } from '../../App';
-import { server, type Capabilities, type Preferences, type Quality } from '../api';
+import { api, server, type Capabilities, type Preferences, type Quality } from '../api';
 import { capabilities } from '../device';
 import { loadDeviceSettings, saveDeviceSettings, type DeviceSettings } from '../deviceSettings';
 import { Focusable } from '../components/Focusable';
 import { Icon, type IconName } from '../components/Icon';
-import { AvatarBadge, ChoiceList, Sheet, type Choice } from '../components/ui';
+import { AvatarBadge, Button, ChoiceList, Field, Sheet, type Choice } from '../components/ui';
 import { accentColor, colors, edge, s, type } from '../theme';
 import { APP_BUILD, APP_COMMIT, APP_VERSION } from '../version';
 
@@ -72,6 +72,9 @@ function languageName(code: string, none: string): string {
   return LANGUAGES.find(([key]) => key === code.split('-')[0])?.[1] ?? code;
 }
 
+/** Choices for when the screensaver comes on, in minutes (0: never). */
+const SCREENSAVER = [0, 2, 5, 10, 15, 30];
+
 type Picking = { title: string; options: Choice[]; chosen: string; onChoose: (key: string) => void };
 
 export function AccountTab() {
@@ -81,11 +84,17 @@ export function AccountTab() {
   const [section, setSection] = useState<Section>('profile');
   const [picking, setPicking] = useState<Picking | null>(null);
   const [problem, setProblem] = useState('');
+  const [hasPin, setHasPin] = useState(user.pin);
+  const [editingPin, setEditingPin] = useState(false);
 
   useBack(() => {
     setPicking(null);
     return true;
   }, picking !== null);
+  useBack(() => {
+    setEditingPin(false);
+    return true;
+  }, editingPin);
 
   const save = (changes: Partial<Preferences>) => {
     setProblem('');
@@ -132,6 +141,7 @@ export function AccountTab() {
           <>
             <Heading title="Profile" note="Everyone who has signed in on this TV can switch to their profile here." />
             <Action label="Switch profile" icon="users" onPress={nav.switchProfile} />
+            <Setting label="PIN" note="Asked for when switching to your profile, on this TV and everywhere else." value={hasPin ? 'On' : 'Off'} onPress={() => setEditingPin(true)} />
             <Action label="Sign out" icon="logout" onPress={nav.signOut} />
             <Action label="Change server" icon="server" note={server()} onPress={nav.changeServer} />
           </>
@@ -209,6 +219,7 @@ export function AccountTab() {
         {problem ? <Text style={[type.small, { color: colors.danger, marginTop: s(10) }]}>{problem}</Text> : null}
       </View>
 
+      {editingPin ? <PinSheet hasPin={hasPin} onDone={pin => { setHasPin(pin); setEditingPin(false); }} /> : null}
       {picking ? (
         <Sheet title={picking.title}>
           <ChoiceList options={picking.options} chosen={picking.chosen} onChoose={picking.onChoose} />
@@ -218,10 +229,45 @@ export function AccountTab() {
   );
 }
 
+/** Sets, changes or removes the profile's PIN; the account password confirms it. */
+function PinSheet({ hasPin, onDone }: { hasPin: boolean; onDone: (hasPin: boolean) => void }) {
+  const [password, setPassword] = useState('');
+  const [pin, setPin] = useState('');
+  const [message, setMessage] = useState('');
+  const [busy, setBusy] = useState(false);
+  const pinField = useRef<TextInput>(null);
+  const submit = (next: string | null) => {
+    if (!password) return setMessage('Enter your password first.');
+    if (next !== null && !/^\d{4,8}$/.test(next)) return setMessage('A PIN is 4 to 8 digits.');
+    setBusy(true);
+    setMessage('');
+    api.setPin(password, next).then(updated => onDone(updated.pin), problem => {
+      setMessage(problem.message);
+      setBusy(false);
+    });
+  };
+  return (
+    <Sheet title={hasPin ? 'Change or remove your PIN' : 'Set a PIN'}>
+      <Field label="Your password" value={password} onChangeText={setPassword} secureTextEntry returnKeyType="next" onSubmitEditing={() => pinField.current?.focus()} hasTVPreferredFocus />
+      <Field ref={pinField} label={hasPin ? 'New PIN' : 'PIN (4 to 8 digits)'} value={pin} onChangeText={text => setPin(text.replace(/\D/g, '').slice(0, 8))} keyboardType="number-pad" secureTextEntry onSubmitEditing={() => submit(pin)} />
+      {message ? <Text style={[type.small, { color: colors.danger, marginBottom: s(8) }]}>{message}</Text> : null}
+      <View style={{ flexDirection: 'row', marginTop: s(6) }}>
+        <Button label={hasPin ? 'Change PIN' : 'Set PIN'} primary disabled={busy} onPress={() => submit(pin)} />
+        {hasPin ? <Button label="Remove PIN" disabled={busy} onPress={() => submit(null)} /> : null}
+      </View>
+    </Sheet>
+  );
+}
+
 /** This TV's own settings, and what it can play without the server converting. */
 function DeviceSection() {
   const [settings, setSettings] = useState<DeviceSettings | null>(null);
   const [plays, setPlays] = useState<Capabilities | null>(null);
+  const [picking, setPicking] = useState(false);
+  useBack(() => {
+    setPicking(false);
+    return true;
+  }, picking);
   useEffect(() => {
     loadDeviceSettings().then(setSettings);
     capabilities().then(setPlays, () => {});
@@ -237,6 +283,21 @@ function DeviceSection() {
     <>
       <Heading title="This TV" note="Kept on this TV only." />
       <Toggle label="Launch animation" note="The Kino logo when the app opens." on={settings?.launchAnimation ?? true} onChange={launchAnimation => change({ launchAnimation })} />
+      <Setting
+        label="Screensaver"
+        note="Artwork from your library drifts across the screen when no button has been pressed for a while. Never while something plays."
+        value={settings ? (settings.screensaverMinutes ? `After ${settings.screensaverMinutes} min` : 'Off') : '…'}
+        onPress={() => setPicking(true)}
+      />
+      {picking && settings ? (
+        <Sheet title="Screensaver">
+          <ChoiceList
+            options={SCREENSAVER.map(minutes => ({ key: String(minutes), label: minutes ? `After ${minutes} minutes` : 'Off' }))}
+            chosen={String(settings.screensaverMinutes)}
+            onChoose={key => { setPicking(false); change({ screensaverMinutes: Number(key) }); }}
+          />
+        </Sheet>
+      ) : null}
       <Text style={[styles.subheading, { marginTop: s(18) }]}>PLAYS WITHOUT CONVERTING</Text>
       <Info label="Video" value={names(plays?.videoCodecs)} />
       <Info label="Audio" value={names(plays?.audioCodecs)} />

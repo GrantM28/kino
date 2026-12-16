@@ -18,7 +18,7 @@ import { Image, StyleSheet, Text, useTVEventHandler, View } from 'react-native';
 import { ScrollView } from '../components/Scroll';
 import Video, { SelectedTrackType, TextTrackType, type OnLoadData, type VideoRef } from 'react-native-video';
 import { useBack, useNav } from '../../App';
-import { absolute, api, clock, episodeCode, newPlayerId, type Item, type ItemDetail, type PlaybackInfo, type PlayerCommand, type Quality, type TrickplayManifest } from '../api';
+import { absolute, api, clock, episodeCode, newPlayerId, type Item, type ItemDetail, type PlaybackInfo, type OnlineSubtitle, type PlayerCommand, type Quality, type TrickplayManifest, LANGUAGE_NAMES } from '../api';
 import { Focusable } from '../components/Focusable';
 import { Button, ChoiceList, IconButton, Loading, Sheet } from '../components/ui';
 import { capabilities } from '../device';
@@ -40,7 +40,7 @@ const QUALITIES: { key: Quality; label: string }[] = [
 const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2];
 const speedLabel = (speed: number) => (speed === 1 ? 'Normal' : `${speed}×`);
 
-type Panel = 'subtitles' | 'audio' | 'episodes' | 'settings' | 'quality' | 'speed' | 'info' | null;
+type Panel = 'subtitles' | 'findSubtitles' | 'audio' | 'episodes' | 'settings' | 'quality' | 'speed' | 'info' | null;
 
 /** "Ends at 10:42 PM": when the rest would finish at this speed. */
 function endsAt(seconds: number): string {
@@ -371,6 +371,8 @@ export function PlayerScreen({ id, start }: { id: number; start: number }) {
   const part = duration ? Math.min(1, shown / duration) : 0;
   const playedPart = duration ? Math.min(1, position / duration) : 0;
   const audioTracks = detail?.audioTracks ?? [];
+  // The show's own subtitle language first (when it isn't Off), then the profile's.
+  const findLanguage = (item?.showTracks?.subtitleLanguage || preferences.subtitleLanguage || 'en').split('-')[0];
   const currentAudio = String(audio ?? audioTracks.find(track => track.isDefault)?.order ?? '');
   const hint = (text: string) => () => setLabel(text);
 
@@ -471,7 +473,7 @@ export function PlayerScreen({ id, start }: { id: number; start: number }) {
               <IconButton icon="refresh" label="Start over" onPress={() => { video.current?.seek(0); setPosition(0); showControls(); }} onFocus={hint('Start over')} />
               {next ? <IconButton icon="next" label="Next episode" onPress={playNext} onFocus={hint(`Next: ${episodeCode(next)} · ${next.title}`)} /> : null}
               <View style={{ flex: 1 }} />
-              {tracks.length ? <IconButton icon="subtitles" label="Subtitles" on={subtitle !== 'off'} onPress={() => setPanel('subtitles')} onFocus={hint('Subtitles')} /> : null}
+              <IconButton icon="subtitles" label="Subtitles" on={subtitle !== 'off'} onPress={() => setPanel('subtitles')} onFocus={hint('Subtitles')} />
               {audioTracks.length > 1 ? <IconButton icon="audio" label="Audio" onPress={() => setPanel('audio')} onFocus={hint('Audio')} /> : null}
               {item?.kind === 'episode' ? <IconButton icon="list" label="Episodes" onPress={openEpisodes} onFocus={hint('Episodes')} /> : null}
               <IconButton icon="settings" label="Settings" onPress={() => setPanel('settings')} onFocus={hint('Quality, speed and playback info')} />
@@ -484,9 +486,14 @@ export function PlayerScreen({ id, start }: { id: number; start: number }) {
       {panel === 'subtitles' ? (
         <Sheet title="Subtitles">
           <ChoiceList
-            options={[{ key: 'off', label: 'Off' }, ...tracks.map(track => ({ key: String(track.id), label: track.label, note: track.forced ? 'Forced' : undefined }))]}
+            options={[
+              { key: 'off', label: 'Off' },
+              ...tracks.map(track => ({ key: String(track.id), label: track.label, note: track.forced ? 'Forced' : undefined })),
+              { key: 'find', label: `Find ${LANGUAGE_NAMES[findLanguage] ?? findLanguage} subtitles online`, icon: 'download' as const },
+            ]}
             chosen={subtitle}
             onChoose={key => {
+              if (key === 'find') return setPanel('findSubtitles');
               setSubtitle(key);
               setPanel(null);
               showControls();
@@ -497,6 +504,20 @@ export function PlayerScreen({ id, start }: { id: number; start: number }) {
             }}
           />
         </Sheet>
+      ) : null}
+      {panel === 'findSubtitles' && item ? (
+        <FindSubtitles
+          id={item.id}
+          language={findLanguage}
+          onAdded={async added => {
+            // The new track is loaded with the video, so it starts again from here with it on.
+            const loaded = await api.item(id);
+            setDetail(loaded);
+            setSubtitle(String(added));
+            setPanel(null);
+            await requestPlayback({ audio, from: positionRef.current });
+          }}
+        />
       ) : null}
       {panel === 'audio' ? (
         <Sheet title="Audio">
@@ -588,6 +609,43 @@ function Fact({ label, value }: { label: string; value: string }) {
 }
 
 /** The frame at the scrub position, from the server's preview sheets, above the seek bar. */
+/** Subtitles found online in a language; choosing one adds it to the title and turns it on. */
+function FindSubtitles({ id, language, onAdded }: { id: number; language: string; onAdded: (trackId: number) => Promise<void> }) {
+  const [found, setFound] = useState<OnlineSubtitle[] | null>(null);
+  const [message, setMessage] = useState<string | null>('Searching…');
+  const [busy, setBusy] = useState(true);
+  useEffect(() => {
+    api.searchSubtitles(id, language).then(results => {
+      setFound(results);
+      setMessage(results.length ? null : `No ${LANGUAGE_NAMES[language] ?? language} subtitles found online.`);
+    }, problem => setMessage(problem.message)).finally(() => setBusy(false));
+  }, [id, language]);
+  return (
+    <Sheet title={`${LANGUAGE_NAMES[language] ?? language} subtitles`} wide>
+      {message ? <Text style={[type.body, { marginBottom: s(10) }]}>{message}</Text> : null}
+      {found?.length ? (
+        <ChoiceList
+          options={found.slice(0, 30).map(result => ({
+            key: String(result.fileId),
+            label: result.release || 'Subtitles',
+            note: [result.exactMatch ? 'Matches this file' : null, result.hearingImpaired ? 'SDH' : null, `${result.downloads.toLocaleString()} downloads`].filter(Boolean).join(' · '),
+            icon: 'download' as const,
+          }))}
+          onChoose={key => {
+            if (busy) return;
+            setBusy(true);
+            setMessage('Downloading…');
+            api.downloadSubtitles(id, Number(key), language).then(added => onAdded(added.id), problem => {
+              setMessage(problem.message);
+              setBusy(false);
+            });
+          }}
+        />
+      ) : null}
+    </Sheet>
+  );
+}
+
 function Preview({ manifest, id, time, part }: { manifest: TrickplayManifest | null; id: number; time: number; part: number }) {
   const width = s(176);
   const left = `${Math.min(88, Math.max(4, part * 100))}%` as const;

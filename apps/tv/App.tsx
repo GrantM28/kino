@@ -16,6 +16,7 @@ import { Splash } from './src/components/Splash';
 import { Loading } from './src/components/ui';
 import { ConnectScreen, OfflineScreen, SetupNeededScreen } from './src/screens/Connect';
 import { LivePlayerScreen } from './src/screens/LivePlayer';
+import { Screensaver } from './src/components/Screensaver';
 import { MainScreen } from './src/screens/Main';
 import { PersonScreen } from './src/screens/Person';
 import { PlayerScreen } from './src/screens/Player';
@@ -272,9 +273,13 @@ function Kino({ session, onSwitchProfile, onSignOut, onChangeServer, onPreferenc
           </FocusMemory.Provider>
         );
       })}
+      <Screensaver allowed={!PLAYING.has(stack[stack.length - 1].route.name)} />
     </NavContext.Provider>
   );
 }
+
+/** Screens that play something, where the screensaver never comes on. */
+const PLAYING = new Set<Route['name']>(['player', 'livePlayer']);
 
 function RouteView({ route, active }: { route: Route; active: boolean }) {
   switch (route.name) {
