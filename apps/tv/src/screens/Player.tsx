@@ -372,7 +372,7 @@ export function PlayerScreen({ id, start }: { id: number; start: number }) {
   const playedPart = duration ? Math.min(1, position / duration) : 0;
   const audioTracks = detail?.audioTracks ?? [];
   // The show's own subtitle language first (when it isn't Off), then the profile's.
-  const findLanguage = (item?.showTracks?.subtitleLanguage || preferences.subtitleLanguage || 'en').split('-')[0];
+  const findLanguage = (detail?.showTracks?.subtitleLanguage || preferences.subtitleLanguage || 'en').split('-')[0];
   const currentAudio = String(audio ?? audioTracks.find(track => track.isDefault)?.order ?? '');
   const hint = (text: string) => () => setLabel(text);
 
