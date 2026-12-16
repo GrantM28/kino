@@ -28,7 +28,7 @@ import type { Db } from './db.ts';
 import { bestFrame } from './frames.ts';
 import { outputExtension, reencodeImage } from './images.ts';
 import { type NfoData, readNfo } from './nfo.ts';
-import { parseEpisode, parseTitle, sortTitle } from './parse.ts';
+import { parseEpisode, parseTitle, placeAbsolute, sortTitle } from './parse.ts';
 import { tmdbProvider } from './providers/tmdb.ts';
 import { tvmazeProvider } from './providers/tvmaze.ts';
 import { bestCandidate, type Candidate, type ChartEntry, type ChartName, type Details, type ExternalIds, type ImageOption, type Kind, NetworkError, normalizeGenres, politeFetch, type Provider, type SourceName } from './providers/types.ts';
@@ -210,7 +210,9 @@ export class MetadataService {
     if (localBackdrop) this.setImage(item.id, 'backdrop', await this.copyLocal(localBackdrop, `${item.id}-backdrop`));
     const nfo = await readNfo(item.kind, item.path, ownFolder);
 
-    const found = await this.find(item, nfo?.ids);
+    // A YouTube channel's downloads, numbered by year, aren't on TMDB; any match by name would be a different show.
+    const channel = item.kind === 'show' && !item.match_locked && !nfo && this.isDatedShow(item.id);
+    const found = channel ? null : await this.find(item, nfo?.ids);
     if (!found) {
       // An earlier automatic match that no longer holds is undone, not kept.
       if (item.metadata_source && !item.match_locked) this.clear(item, !!localPoster, !!localBackdrop);
@@ -219,6 +221,7 @@ export class MetadataService {
         if (nfo.cast.length) await this.linkCast(item.id, 'nfo', nfo.cast);
       }
       if (item.kind === 'show') await this.applyEpisodeNfos(item.id);
+      if (item.kind === 'show') await this.thumbnailsBesideVideos(item.id);
       await this.artworkFromVideo(item);
       return;
     }
@@ -232,7 +235,43 @@ export class MetadataService {
     if (!localBackdrop && details.backdropUrl) await this.saveImage(item.id, 'backdrop', details.backdropUrl, `${item.id}-backdrop`);
     if (item.kind === 'show' && provider.episodes) await this.refreshEpisodes(item.id, provider, details.id);
     if (item.kind === 'show') await this.applyEpisodeNfos(item.id);
+    if (item.kind === 'show') await this.thumbnailsBesideVideos(item.id);
     await this.artworkFromVideo(item);
+  }
+
+  /** Whether every episode of a show is numbered by year, as a YouTube channel's downloads are. */
+  private isDatedShow(showId: number): boolean {
+    const row = this.db.prepare("SELECT COUNT(*) AS episodes, SUM(season >= 1900) AS dated FROM items WHERE parent_id = ? AND kind = 'episode'").get(showId) as { episodes: number; dated: number | null };
+    return row.episodes > 0 && row.dated === row.episodes;
+  }
+
+  /**
+   * Pictures saved beside episodes (yt-dlp's `--write-thumbnail` writes
+   * `Video [id].webp` next to `Video [id].mp4`): each becomes its episode's
+   * still, and a show with no poster takes its first episode's as poster and
+   * backdrop.
+   */
+  private async thumbnailsBesideVideos(showId: number): Promise<void> {
+    const episodes = this.db.prepare("SELECT id, path, poster FROM items WHERE parent_id = ? AND kind = 'episode' AND path IS NOT NULL ORDER BY season, episode").all(showId) as { id: number; path: string; poster: string | null }[];
+    const listings = new Map<string, Map<string, string>>();
+    let first: string | null = null;
+    for (const episode of episodes) {
+      const dir = path.dirname(episode.path);
+      if (!listings.has(dir)) {
+        const names = await fs.readdir(dir).catch(() => [] as string[]);
+        listings.set(dir, new Map(names.map(name => [name.toLowerCase(), name])));
+      }
+      const stem = path.parse(episode.path).name.toLowerCase();
+      const extension = IMAGE_EXTENSIONS.find(candidate => listings.get(dir)!.has(stem + candidate));
+      if (!extension) continue;
+      const file = path.join(dir, listings.get(dir)!.get(stem + extension)!);
+      first ??= file;
+      if (!episode.poster) this.setImage(episode.id, 'poster', await this.copyLocal(file, `${episode.id}-thumb`));
+    }
+    if (!first) return;
+    const show = this.db.prepare('SELECT poster, backdrop FROM items WHERE id = ?').get(showId) as { poster: string | null; backdrop: string | null };
+    if (!show.poster) this.setImage(showId, 'poster', await this.copyLocal(first, `${showId}-poster`));
+    if (!show.backdrop) this.setImage(showId, 'backdrop', await this.copyLocal(first, `${showId}-backdrop`));
   }
 
   /**
@@ -382,6 +421,18 @@ export class MetadataService {
   }
 
   private async refreshEpisodes(showId: number, provider: Provider, sourceId: string): Promise<void> {
+    // Episodes numbered straight through (anime's "145") go to their real season.
+    if (provider.seasonSizes && this.db.prepare("SELECT 1 FROM items WHERE parent_id = ? AND kind = 'episode' AND absolute_episode IS NOT NULL LIMIT 1").get(showId)) {
+      const sizes = await provider.seasonSizes(sourceId);
+      if (Object.keys(sizes).length) {
+        this.db.prepare('UPDATE items SET season_sizes = ? WHERE id = ?').run(JSON.stringify(sizes), showId);
+        const place = this.db.prepare('UPDATE items SET season = ?, episode = ? WHERE id = ?');
+        for (const row of this.db.prepare("SELECT id, absolute_episode FROM items WHERE parent_id = ? AND kind = 'episode' AND absolute_episode IS NOT NULL").all(showId) as { id: number; absolute_episode: number }[]) {
+          const { season, episode } = placeAbsolute(row.absolute_episode, sizes);
+          place.run(season, episode, row.id);
+        }
+      }
+    }
     const seasons = (this.db.prepare("SELECT DISTINCT season FROM items WHERE parent_id = ? AND kind = 'episode'").all(showId) as { season: number }[]).map(row => row.season);
     for (const episode of await provider.episodes!(sourceId, seasons)) {
       const rows = this.db.prepare("SELECT id, title FROM items WHERE parent_id = ? AND kind = 'episode' AND season = ? AND episode = ?").all(showId, episode.season, episode.episode) as { id: number; title: string }[];

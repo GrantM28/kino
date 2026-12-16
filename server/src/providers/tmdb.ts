@@ -254,5 +254,15 @@ export function tmdbProvider(key: string): Provider {
       }
       return result;
     },
+
+    async seasonSizes(id: string): Promise<Record<number, number>> {
+      if (!/^\d{1,12}$/.test(id)) return {};
+      const data = (await request(`/tv/${id}`)) as { seasons?: { season_number?: number; episode_count?: number }[] } | null;
+      const sizes: Record<number, number> = {};
+      for (const season of data?.seasons ?? []) {
+        if (Number.isInteger(season.season_number) && season.season_number! > 0 && Number.isInteger(season.episode_count) && season.episode_count! > 0) sizes[season.season_number!] = season.episode_count!;
+      }
+      return sizes;
+    },
   };
 }

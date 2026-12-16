@@ -15,7 +15,7 @@ import path from 'node:path';
 import type { Db } from './db.ts';
 import { transaction } from './db.ts';
 import { nfoCandidates } from './nfo.ts';
-import { dateInName, isSpecial, type ParsedEpisode, parseEpisode, parseLooseEpisode, parseSeasonFolder, parseTitle, sortTitle, titleFromName, VIDEO_EXTENSIONS } from './parse.ts';
+import { dateInName, isSpecial, type ParsedEpisode, parseEpisode, parseLooseEpisode, parseSeasonFolder, parseTitle, placeAbsolute, sortTitle, titleFromName, VIDEO_EXTENSIONS } from './parse.ts';
 import { type MediaInfo, probe } from './probe.ts';
 import { syncSidecars } from './subtitles.ts';
 import { isTrailerFile, syncTrailers } from './trailers.ts';
@@ -68,32 +68,92 @@ export function fileAddedAt(stat: { birthtimeMs: number; mtimeMs: number }, now 
   return Math.floor(Math.min(created ?? modified ?? now, now));
 }
 
-/** Every video under `root`, plus the file names in each folder that held one (for finding subtitles). */
-async function walk(root: string): Promise<{ files: FoundFile[]; folders: Map<string, string[]> }> {
+/**
+ * What a folder held at the last scan. A folder's modification time changes
+ * whenever a file or folder in it is added, removed or renamed, so while it
+ * stands still its listing and its videos' sizes and dates are reused instead
+ * of being read again: a rescan of a large, unchanged library reads one date
+ * per folder.
+ */
+export interface FolderSnapshot {
+  mtime: number;
+  names: string[];
+  folders: string[];
+  videos: FoundFile[];
+}
+export type FolderCache = Map<string, FolderSnapshot>;
+
+/** Folders read at once while walking a library. */
+const WALK_CONCURRENCY = 16;
+
+/**
+ * Every video under `root`, plus the file names in each folder that held one
+ * (for finding subtitles). Folders are read several at a time; with a cache,
+ * unchanged folders are taken from it (see {@link FolderSnapshot}).
+ */
+async function walk(root: string, cache: FolderCache | null = null): Promise<{ files: FoundFile[]; folders: Map<string, string[]> }> {
   const found: FoundFile[] = [];
   const folders = new Map<string, string[]>();
+  const seen = new Set<string>();
+  const pending: [string, string[]][] = [[root, []]];
   async function visit(dir: string, parts: string[]): Promise<void> {
-    let entries;
+    seen.add(dir);
+    let mtime: number;
     try {
-      entries = await fs.readdir(dir, { withFileTypes: true });
+      mtime = Math.floor((await fs.stat(dir)).mtimeMs);
     } catch {
       return;
     }
-    const names = entries.filter(entry => entry.isFile()).map(entry => entry.name);
-    for (const entry of entries) {
-      if (entry.name.startsWith('.')) continue;
-      const full = path.join(dir, entry.name);
-      if (entry.isDirectory()) {
-        if (!IGNORED_FOLDERS.test(entry.name)) await visit(full, [...parts, entry.name]);
-      } else if (entry.isFile() && VIDEO_EXTENSIONS.has(path.extname(entry.name).toLowerCase()) && !/\bsample\b/i.test(entry.name) && !isTrailerFile(entry.name)) {
-        const stat = await fs.stat(full);
-        folders.set(dir, names);
-        found.push({ file: full, relative: [...parts, entry.name], size: stat.size, mtime: Math.floor(stat.mtimeMs), addedAt: fileAddedAt(stat) });
+    let snapshot = cache?.get(dir);
+    if (!snapshot || snapshot.mtime !== mtime) {
+      let entries;
+      try {
+        entries = await fs.readdir(dir, { withFileTypes: true });
+      } catch {
+        return;
       }
+      const names = entries.filter(entry => entry.isFile()).map(entry => entry.name);
+      const subfolders = entries.filter(entry => entry.isDirectory() && !entry.name.startsWith('.') && !IGNORED_FOLDERS.test(entry.name)).map(entry => entry.name);
+      const videoNames = entries.filter(entry => entry.isFile() && !entry.name.startsWith('.') && VIDEO_EXTENSIONS.has(path.extname(entry.name).toLowerCase()) && !/\bsample\b/i.test(entry.name) && !isTrailerFile(entry.name)).map(entry => entry.name);
+      const videos = (await Promise.all(videoNames.map(async name => {
+        const full = path.join(dir, name);
+        try {
+          const stat = await fs.stat(full);
+          return { file: full, relative: [...parts, name], size: stat.size, mtime: Math.floor(stat.mtimeMs), addedAt: fileAddedAt(stat) };
+        } catch {
+          return null;
+        }
+      }))).filter((video): video is FoundFile => video !== null);
+      snapshot = { mtime, names, folders: subfolders, videos };
+      cache?.set(dir, snapshot);
     }
+    if (snapshot.videos.length) folders.set(dir, snapshot.names);
+    found.push(...snapshot.videos);
+    for (const name of snapshot.folders) pending.push([path.join(dir, name), [...parts, name]]);
   }
-  await visit(root, []);
+  const running = new Set<Promise<void>>();
+  while (pending.length || running.size) {
+    while (pending.length && running.size < WALK_CONCURRENCY) {
+      const [dir, parts] = pending.shift()!;
+      const task: Promise<void> = visit(dir, parts).finally(() => running.delete(task));
+      running.add(task);
+    }
+    if (running.size) await Promise.race(running);
+  }
+  if (cache) for (const dir of [...cache.keys()]) if (!seen.has(dir)) cache.delete(dir);
+  found.sort((a, b) => (a.file < b.file ? -1 : a.file > b.file ? 1 : 0));
   return { files: found, folders };
+}
+
+/** Files read by ffprobe at once: enough to keep a NAS busy without swamping it. */
+const PROBE_CONCURRENCY = 4;
+
+/** Runs `work` over `items`, `limit` at a time. */
+async function pool<T>(items: T[], limit: number, work: (item: T) => Promise<void>): Promise<void> {
+  let next = 0;
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, async () => {
+    while (next < items.length) await work(items[next++]!);
+  }));
 }
 
 /** The probe's duration, container, and full stream info, as stored on an item row. */
@@ -224,7 +284,9 @@ async function numberLooseEpisodes(files: FoundFile[], folders: Map<string, stri
         continue;
       }
       taken.add(key);
-      numbered.set(found.file, { season, episode, title: loose?.title ?? (special ? titleFromName(name) : null) });
+      // Outside a season folder, a plain number counts through the whole show; it's placed in a season once the show's season sizes are known.
+      const absolute = !special && seasonFolder === null && loose ? episode : undefined;
+      numbered.set(found.file, { season, episode, title: loose?.title ?? (special ? titleFromName(name) : null), ...(absolute ? { absolute } : {}) });
     }
   }
   return numbered;
@@ -233,13 +295,13 @@ async function numberLooseEpisodes(files: FoundFile[], folders: Map<string, stri
 /** Where a scan is: files handled of all found, and the one being read. */
 export type ScanProgress = (done: number, total: number, current: string | null) => void;
 
-export async function scanLibrary(db: Db, library: Library, ffprobePath: string, onProgress: ScanProgress = () => {}): Promise<ScanResult> {
+export async function scanLibrary(db: Db, library: Library, ffprobePath: string, onProgress: ScanProgress = () => {}, cache: FolderCache | null = null): Promise<ScanResult> {
   try {
     if (!(await fs.stat(library.path)).isDirectory()) throw new Error();
   } catch {
     throw new Error(`Library folder ${library.path} is missing or not a folder.`);
   }
-  const { files, folders } = await walk(library.path);
+  const { files, folders } = await walk(library.path, cache);
   const sidecars = (id: number, file: string) => syncSidecars(db, id, file, folders.get(path.dirname(file)) ?? []);
   const existing = new Map(
     (db.prepare("SELECT id, path, size, mtime, added_at FROM items WHERE library_id = ? AND kind != 'show'").all(library.id) as unknown as ExistingRow[]).map(row => [row.path, row]),
@@ -250,10 +312,26 @@ export async function scanLibrary(db: Db, library: Library, ffprobePath: string,
   const now = Date.now();
   const setAddedAt = db.prepare('UPDATE items SET added_at = ? WHERE id = ?');
 
-  onProgress(0, files.length, null);
-  let handled = 0;
+  // New and changed files are read by ffprobe a few at a time first, which is most of a scan's time.
+  const changed = files.filter(found => {
+    const previous = existing.get(found.file);
+    if (previous && previous.size === found.size && previous.mtime === found.mtime) return false;
+    if (library.kind === 'movies') return true;
+    if (found.relative.length < 2) return false;
+    const fallback = loose.get(found.file);
+    return !!parseEpisode(found.relative.at(-1)!) || (!!fallback && 'season' in fallback);
+  });
+  const probes = new Map<string, MediaInfo | null>();
+  let read = 0;
+  onProgress(0, changed.length, null);
+  await pool(changed, PROBE_CONCURRENCY, async found => {
+    onProgress(read, changed.length, path.basename(found.file));
+    probes.set(found.file, await probe(ffprobePath, found.file));
+    read++;
+  });
+  const probeOf = async (file: string) => (probes.has(file) ? probes.get(file)! : probe(ffprobePath, file));
+
   for (const found of files) {
-    onProgress(handled++, files.length, path.basename(found.file));
     seen.add(found.file);
     const previous = existing.get(found.file);
     if (previous && previous.size === found.size && previous.mtime === found.mtime) {
@@ -265,7 +343,7 @@ export async function scanLibrary(db: Db, library: Library, ffprobePath: string,
 
     if (library.kind === 'movies') {
       const parsed = movieName(found);
-      const info = await probe(ffprobePath, found.file);
+      const info = await probeOf(found.file);
       if (previous) {
         // A replaced file (an upgrade, say) counts as newly added.
         db.prepare('UPDATE items SET size = ?, mtime = ?, duration = ?, container = ?, media_info = ?, added_at = ? WHERE id = ?').run(found.size, found.mtime, ...probed(info), found.addedAt, previous.id);
@@ -295,30 +373,36 @@ export async function scanLibrary(db: Db, library: Library, ffprobePath: string,
     const seasonFromFolder = strict && found.relative.length > 2 ? parseSeasonFolder(found.relative.at(-2)!) : null;
     const showFolder = path.join(library.path, found.relative[0]!);
     const showId = ensureShow(db, library.id, showFolder, found.relative[0]!, now);
+    if (episode.absolute) Object.assign(episode, placeAbsolute(episode.absolute, seasonSizes(db, showId)));
     const season = seasonFromFolder ?? episode.season;
     const title = episode.title ?? `Episode ${episode.episode}`;
-    const info = await probe(ffprobePath, found.file);
+    const info = await probeOf(found.file);
     if (previous) {
-      db.prepare('UPDATE items SET parent_id = ?, season = ?, episode = ?, size = ?, mtime = ?, duration = ?, container = ?, media_info = ?, added_at = ? WHERE id = ?').run(
-        showId, season, episode.episode, found.size, found.mtime, ...probed(info), found.addedAt, previous.id,
+      db.prepare('UPDATE items SET parent_id = ?, season = ?, episode = ?, absolute_episode = ?, size = ?, mtime = ?, duration = ?, container = ?, media_info = ?, added_at = ? WHERE id = ?').run(
+        showId, season, episode.episode, episode.absolute ?? null, found.size, found.mtime, ...probed(info), found.addedAt, previous.id,
       );
       sidecars(previous.id, found.file);
       result.updated++;
     } else {
       const inserted = db.prepare(
-        "INSERT INTO items (library_id, kind, parent_id, title, sort_title, season, episode, path, folder, size, mtime, duration, container, media_info, added_at) VALUES (?, 'episode', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-      ).run(library.id, showId, title, sortTitle(title), season, episode.episode, found.file, path.dirname(found.file), found.size, found.mtime, ...probed(info), found.addedAt);
+        "INSERT INTO items (library_id, kind, parent_id, title, sort_title, season, episode, absolute_episode, path, folder, size, mtime, duration, container, media_info, added_at) VALUES (?, 'episode', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      ).run(library.id, showId, title, sortTitle(title), season, episode.episode, episode.absolute ?? null, found.file, path.dirname(found.file), found.size, found.mtime, ...probed(info), found.addedAt);
       sidecars(Number(inserted.lastInsertRowid), found.file);
       result.added++;
     }
   }
 
   transaction(db, () => {
-    // Unchanged files numbered by date move along when an older video arrives.
-    const renumber = db.prepare('UPDATE items SET season = ?, episode = ? WHERE id = ? AND (season IS NOT ? OR episode IS NOT ?)');
+    // Unchanged files numbered by date move along when an older video arrives; ones numbered straight through follow the show's seasons.
+    const renumber = db.prepare('UPDATE items SET season = ?, episode = ?, absolute_episode = ? WHERE id = ? AND (season IS NOT ? OR episode IS NOT ? OR absolute_episode IS NOT ?)');
+    const parentOf = db.prepare('SELECT parent_id FROM items WHERE id = ?');
     for (const [file, numbering] of loose) {
       const row = existing.get(file);
-      if (row && 'season' in numbering) renumber.run(numbering.season, numbering.episode, row.id, numbering.season, numbering.episode);
+      if (!row || !('season' in numbering)) continue;
+      const parent = (parentOf.get(row.id) as { parent_id: number | null } | undefined)?.parent_id ?? null;
+      const { season, episode } = numbering.absolute && parent ? placeAbsolute(numbering.absolute, seasonSizes(db, parent)) : numbering;
+      const absolute = numbering.absolute ?? null;
+      renumber.run(season, episode, absolute, row.id, season, episode, absolute);
     }
     for (const [file, row] of existing) {
       if (!seen.has(file)) {
@@ -376,6 +460,16 @@ async function markChangedNfos(db: Db, library: Library): Promise<void> {
     }
     const stamp = await newestMtime(files);
     if (stamp !== title.nfo_mtime) db.prepare('UPDATE items SET nfo_mtime = ?, metadata_checked_at = NULL WHERE id = ?').run(stamp, title.id);
+  }
+}
+
+/** A show's season sizes from its source, if it has been matched. */
+function seasonSizes(db: Db, showId: number): Record<number, number> | null {
+  const row = db.prepare('SELECT season_sizes FROM items WHERE id = ?').get(showId) as { season_sizes: string | null } | undefined;
+  try {
+    return row?.season_sizes ? JSON.parse(row.season_sizes) as Record<number, number> : null;
+  } catch {
+    return null;
   }
 }
 

@@ -154,6 +154,16 @@ export function tvmazeProvider(): Provider {
           stillUrl: str(episode.image?.original, 500) ?? str(episode.image?.medium, 500),
         }));
     },
+
+    async seasonSizes(id: string): Promise<Record<number, number>> {
+      if (!/^\d{1,9}$/.test(id)) return {};
+      const list = (await call(`/shows/${id}/episodes`)) as Episode[] | null;
+      const sizes: Record<number, number> = {};
+      for (const episode of Array.isArray(list) ? list : []) {
+        if (Number.isInteger(episode.season) && episode.season! > 0 && Number.isInteger(episode.number)) sizes[episode.season!] = Math.max(sizes[episode.season!] ?? 0, episode.number!);
+      }
+      return sizes;
+    },
   };
 }
 

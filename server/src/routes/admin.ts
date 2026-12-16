@@ -302,7 +302,7 @@ export function adminRoutes(ctx: Context): void {
     ctx.requireAdmin(req);
     const id = ctx.idParam(params.id);
     if (!libraries.get(id)) throw new HttpError(404, 'Library not found.');
-    libraries.scan(id);
+    libraries.scan(id, { full: true });
     sendJson(res, 202, { queued: true });
   });
 
