@@ -197,6 +197,9 @@ export function recordingPath(dir: string, recording: { title: string; subtitle:
 }
 
 export class LiveTv {
+  /** Called when a recording finishes with something recorded: for notifications. */
+  onRecorded: ((recording: { id: number; title: string; subtitle: string | null }) => void) | null = null;
+
   private db: Db;
   private config: Config;
   private transcoder: Transcoder;
@@ -795,6 +798,7 @@ export class LiveTv {
       const ok = size > 0;
       this.db.prepare('UPDATE recordings SET status = ?, size = ?, error = ? WHERE id = ?').run(ok ? 'done' : 'failed', size || null, ok ? null : errors.trim().split('\n').at(-1) || 'Nothing was recorded.', recording.id);
       console.log(`[live] Recording ${recording.id} (${recording.title}) ${ok ? `finished, ${Math.round(size / 1048576)} MB` : 'failed'}.`);
+      if (ok) this.onRecorded?.({ id: recording.id, title: recording.title, subtitle: recording.subtitle });
     };
     process.on('exit', finish);
     process.on('error', error => {
