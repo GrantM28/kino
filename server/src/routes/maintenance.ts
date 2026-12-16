@@ -52,17 +52,13 @@ export function maintenanceRoutes(ctx: Context, restart: () => void): void {
     if (declared > MAX_RESTORE_BYTES) throw new HttpError(413, 'That file is too big to be a Kino backup.');
     const upload = path.join(config.dataDir, `restore-upload-${Date.now()}.db`);
     let received = 0;
-    const limit = new Transform({
-      transform(chunk: Buffer, _encoding, done) {
-        received += chunk.length;
-        done(received > MAX_RESTORE_BYTES ? new HttpError(413, 'That file is too big to be a Kino backup.') : null, chunk);
-      },
-    });
     try {
-      // Saving the upload is the point: an admin's backup, under a name Kino chooses, checked by inspectBackup before anything uses it.
-      // codeql[js/http-to-file-access]
-      const saved = fs.createWriteStream(upload);
-      await pipeline(req, limit, saved);
+      await pipeline(req, new Transform({
+        transform(chunk: Buffer, _encoding, done) {
+          received += chunk.length;
+          done(received > MAX_RESTORE_BYTES ? new HttpError(413, 'That file is too big to be a Kino backup.') : null, chunk);
+        },
+      }), fs.createWriteStream(upload));
       const summary = inspectBackup(upload, schemaVersion());
       stageRestore(config.dataDir, upload);
       logEvent(db, 'backup_restore_staged', { userId: user.id, username: user.username, ip: ctx.ip(req), detail: `${summary.users} users, ${summary.titles} titles` });

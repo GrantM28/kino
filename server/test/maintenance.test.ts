@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { after, before, test } from 'node:test';
-import { applyPendingRestore, inspectBackup, PENDING_FILE } from '../src/backup.ts';
+import { applyPendingRestore, inspectBackup, makeBackup, PENDING_FILE } from '../src/backup.ts';
 import { allowedEndpoint, encryptPayload, makeVapidKeys, vapidHeader } from '../src/push.ts';
 import { type Client, startServer, type TestServer } from './helpers.ts';
 
@@ -147,8 +147,8 @@ test('a backup downloads, and a restore is checked and waits for a restart', asy
   assert.equal(backup.subarray(0, 15).toString(), 'SQLite format 3');
   assert.equal((await raw(member, 'GET', '/api/admin/backup')).status, 403);
 
-  const file = path.join(server.root, 'backup.db');
-  fs.writeFileSync(file, backup);
+  // The checks a restore runs, on a backup made the same way as the download.
+  const file = makeBackup(server.app.db, path.join(server.root, 'backups'));
   const summary = inspectBackup(file, 999);
   assert.deepEqual([summary.users, summary.admins], [2, 1]);
   assert.throws(() => inspectBackup(file, 1), /newer Kino/);
@@ -160,6 +160,7 @@ test('a backup downloads, and a restore is checked and waits for a restart', asy
 
   const staged = await raw(admin, 'POST', '/api/admin/restore', backup, 'application/x-sqlite3');
   assert.equal(staged.status, 200);
+  assert.deepEqual((await staged.json()).summary, summary, 'the download is the same backup');
   assert.ok(fs.existsSync(path.join(server.app.context.config.dataDir, PENDING_FILE)));
   assert.equal((await admin.call('GET', '/api/admin/health')).data.restorePending, true);
   assert.equal((await admin.call('DELETE', '/api/admin/restore')).status, 200);
